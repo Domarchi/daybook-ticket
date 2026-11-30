@@ -1,0 +1,2 @@
+-- Additive only: the contact phone of a person in a workspace and when they last confirmed it (launch, Phase 7). Two nullable text columns, no default, no backfill and no constraint: the format (Chilean mobile, +56 9 XXXX XXXX) is validated in lib/contact-phone.ts, and existing people confirm theirs the next time they sign in.
+ALTER TABLE "members" ADD COLUMN "phone" text, ADD COLUMN "phoneConfirmedAt" text;
