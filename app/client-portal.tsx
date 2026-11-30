@@ -19,6 +19,8 @@ import { TicketSatisfactionPanel } from './satisfaction';
 import { EmailInboundPanel } from './email-inbound';
 import { PublicTicketProgress } from './public-ticket-progress';
 import { ConfirmEquipmentCard, OwnEquipmentStrip, useOwnEquipmentState } from './own-equipment';
+import { ConfirmContactPhoneCard } from './own-contact-phone';
+import { contactPhoneNeedsConfirmation } from '@/lib/contact-phone';
 import { ClientRequirementsList, ClientRequirementTracking } from './client-requirements';
 import { REQUIREMENTS } from '@/lib/ticket-category-model';
 import { equipmentLabel } from '@/lib/client-equipment-model';
@@ -746,6 +748,12 @@ export default function ClientPortal({
                 <p>{isCompanyManager ? `Tus tickets y los de ${companyName || 'tu empresa'}.` : 'Solo tus tickets.'}</p>
               </div>
             </div>
+            <ConfirmContactPhoneCard
+              memberId={data.viewer!.id}
+              phone={data.viewer!.phone ?? null}
+              needed={contactPhoneNeedsConfirmation(data.viewer!)}
+              onSaved={onRefresh}
+            />
             <ConfirmEquipmentCard
               memberId={data.viewer!.id}
               items={ownEquipment}

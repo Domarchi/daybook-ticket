@@ -113,6 +113,8 @@ export const inviteMemberSchema = z
     companyAccess: z.enum(['own', 'manager']).optional(),
     /** Required for clients (F6-A): their equipment by its inventory ID. */
     equipment: inviteEquipmentSchema.optional(),
+    /** Required for clients (launch): their mobile, checked by `contactPhoneProblem` so the message names the rule. */
+    phone: z.string().max(40).optional(),
   })
   .strict();
 export const patchMemberSchema = z

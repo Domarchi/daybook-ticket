@@ -10,6 +10,7 @@
 | L4 | «Confirma tu equipo» en el portal: el empleado completa la serie o registra su equipo | #85 |
 | — | Límite de inicio de sesión por IP pensado para oficinas que comparten una IP pública | #86 |
 | — | «Enlace para nueva contraseña» que crea el administrador, porque el correo está apagado | #88 |
+| — | Celular de contacto chileno obligatorio al invitar y en la planilla; cada empleado lo confirma una vez al entrar (migración 0019) | #103 |
 
 Guías: [administrador](GUIA_ADMINISTRADOR.md) y [empleado](GUIA_EMPLEADO.md). Incidentes: [runbook](RUNBOOK_INCIDENTES.md). Capacidad: [prueba de carga](LOAD_TEST.md).
 
@@ -17,7 +18,6 @@ Guías: [administrador](GUIA_ADMINISTRADOR.md) y [empleado](GUIA_EMPLEADO.md). I
 
 - **L6, serie única en la base (migración 0017):** el código y el ensayo están listos. Aplicarla en producción necesita una ventana y la orden expresa de la persona responsable. Antes hay que correr la comprobación de series repetidas de [EVOLUTION_RELEASE_OPERATOR.md](EVOLUTION_RELEASE_OPERATOR.md). Mientras tanto, el código ya impide series repetidas. Los pasos de la ventana de 0017, 0018 y 0019 están en [VENTANA_0017_0019.md](VENTANA_0017_0019.md).
 - **Auditoría del enlace para nueva contraseña (migración 0018):** suma «Enlace para nueva contraseña creado» y «Contraseña restablecida» a la lista cerrada de acciones de la auditoría. Hoy esos hechos se registran como «Acceso de una cuenta modificado» y «Otras sesiones cerradas». Se puede aplicar en la misma ventana que 0017; el código que usa las acciones nuevas se fusiona después.
-- **Número de contacto (migración 0019):** añade a cada persona su teléfono y la fecha en que lo confirmó. Se aplica en la misma ventana que 0017 y 0018; el código que lo pide al invitar, en el CSV y al entrar se fusiona después.
 
 ## Decisiones pendientes de la persona responsable
 

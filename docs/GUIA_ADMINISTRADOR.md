@@ -5,13 +5,13 @@ Una página para registrar a los empleados y sus equipos en el lanzamiento. Todo
 ## Antes de empezar
 
 1. **Crea las empresas.** Úsalas tal como aparecerán en los informes. También puedes crearlas al importar.
-2. **Junta los datos en una planilla:** nombre, correo, empresa, ID del equipo (etiqueta de inventario), tipo, N° de serie (etiqueta del fabricante) y, si la conoces, marca y modelo. Si no tienes la serie de alguien, el empleado puede completarla después en el portal, siempre que tenga su ID.
+2. **Junta los datos en una planilla:** nombre, correo, empresa, celular, ID del equipo (etiqueta de inventario), tipo, N° de serie (etiqueta del fabricante) y, si la conoces, marca y modelo. El celular es obligatorio y chileno: escríbelo como `9 1234 5678` (en Excel, «+56…» se lee como fórmula). Si no tienes la serie de alguien, el empleado puede completarla después en el portal, siempre que tenga su ID.
 3. **Verifica tu contraseña.** Invitar e importar son acciones sensibles: Daybook te pide la contraseña y la verificación dura 5 minutos.
 
 ## Registrar a muchas personas
 
 1. **Importar clientes → Descargar plantilla.** Ábrela en Excel y completa una fila por persona. Guárdala como CSV.
-2. **Archivo CSV → Revisar archivo.** Nada se crea todavía. Cada fila aparece como «Lista» o con su problema: correo ya registrado, ID o serie repetidos, empresa que no existe, equipo de otra persona, etc.
+2. **Archivo CSV → Revisar archivo.** Nada se crea todavía. Cada fila aparece como «Lista» o con su problema: correo ya registrado, celular que falta o no es chileno, ID o serie repetidos, empresa que no existe, equipo de otra persona, etc.
 3. **Si hay problemas:** usa «Descargar problemas (CSV)», corrige la planilla y vuelve a cargarla. Mientras quede una fila con problemas no se crea nada.
 4. **Crear N invitaciones.** Se crean todas juntas. No se envía ningún correo.
 5. **Descargar enlaces (CSV).** Cada fila trae el enlace de esa persona, que vence a las 72 horas.
@@ -29,6 +29,7 @@ Importa por grupos, por ejemplo un área o una sede por día, de hasta 500 perso
 - **Estado de los enlaces:** el filtro «Invitaciones pendientes» muestra quién falta. Cada fila dice «Enlace vigente hasta el …» o «Enlace vencido».
 - **Renovar:** en «Enlaces de invitación» usa **Renovar vencidos** y descarga el CSV nuevo. «Renovar todos» también anula los enlaces que todavía funcionan, así que primero pide confirmación.
 - **Equipos sin serie:** en **Equipos** usa el filtro «Sin serie». Los empleados ven «Confirma tu equipo» en el portal hasta completarla.
+- **Celular de contacto:** al invitar a un cliente (uno por uno o con la planilla) es obligatorio. La primera vez que la persona entra, el portal le pide **Confirma tu celular**: lo revisa o lo corrige, una sola vez. En el directorio de accesos cada cliente muestra su celular, con «sin confirmar» hasta que lo haga; en cada ticket aparece bajo el solicitante para llamarlo. Las personas creadas antes de este cambio lo escriben al entrar.
 - **Corregir un dato ya registrado** (por ejemplo, una serie mal escrita): hazlo desde el inventario. El empleado no puede cambiarlo.
 
 ## Olvidó su contraseña

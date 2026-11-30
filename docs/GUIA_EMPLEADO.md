@@ -10,9 +10,11 @@ Daybook es el portal para pedir ayuda a soporte TI y seguir tus solicitudes. Est
 
 ¿El enlace dice que venció o no funciona? Pide uno nuevo a tu administrador.
 
-## 2. Confirma tu equipo
+## 2. Confirma tu celular y tu equipo
 
-La primera vez puede aparecer **Confirma tu equipo**. Completa lo que falte:
+La primera vez aparece **Confirma tu celular**. Revisa que sea tu celular actual (por ejemplo `+56 9 1234 5678`); si cambió, corrígelo y toca **Confirmar celular**. Soporte lo usa para contactarte por tus tickets. Se pide una sola vez.
+
+También puede aparecer **Confirma tu equipo**. Completa lo que falte:
 
 - **N° de serie:** está en la etiqueta del fabricante, debajo o detrás del equipo. A veces dice «S/N» o «Serial».
 - **Marca y modelo:** por ejemplo «Dell Latitude 5440». Es opcional.

@@ -149,9 +149,10 @@ export async function applyMemberImport(
       const id = randomUUID(),
         invitation = await prepareInvitation(database, fresh.ownerId, id);
       await tx.query(
-        `INSERT INTO members (id,"organizationId","ownerId","userId",email,name,role,status,"invitedBy","createdAt","updatedAt","customerCompanyId","companyAccess","isTest")
-         VALUES ($1,$2,$3,NULL,$4,$5,'client','invited',$6,$7,$7,$8,'own',false)`,
-        [id, fresh.organizationId, fresh.ownerId, row.email, row.name, fresh.member.id, now, companyId],
+        `INSERT INTO members (id,"organizationId","ownerId","userId",email,name,role,status,"invitedBy","createdAt","updatedAt","customerCompanyId","companyAccess","isTest",phone)
+         VALUES ($1,$2,$3,NULL,$4,$5,'client','invited',$6,$7,$7,$8,'own',false,$9)`,
+        // The checked row holds the normalized mobile (+56 9 XXXX XXXX); the person confirms it at sign-in.
+        [id, fresh.organizationId, fresh.ownerId, row.email, row.name, fresh.member.id, now, companyId, row.phone],
       );
       await assignInviteEquipment(tx, {
         ownerId: fresh.ownerId,

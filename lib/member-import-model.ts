@@ -15,6 +15,7 @@ import {
   serialProblem,
   type EquipmentKind,
 } from './client-equipment-model';
+import { contactPhoneProblem, normalizeContactPhone } from './contact-phone';
 import { z } from 'zod';
 
 /** The same rules as the invite form (`shortText` and `emailAddress` in lib/server.ts, which this pure module cannot import). */
@@ -30,7 +31,7 @@ export const IMPORT_MAX_ROWS = 500;
 /** About 500 rows of generous length. The request body is limited to this plus the JSON envelope. */
 export const IMPORT_MAX_CHARS = 400_000;
 
-export type ImportColumn = 'name' | 'email' | 'company' | 'assetTag' | 'kind' | 'serial' | 'model';
+export type ImportColumn = 'name' | 'email' | 'company' | 'phone' | 'assetTag' | 'kind' | 'serial' | 'model';
 export const IMPORT_COLUMNS: { key: ImportColumn; label: string; required: boolean; aliases: string[] }[] = [
   { key: 'name', label: 'Nombre', required: true, aliases: ['nombre', 'nombre completo', 'nombre y apellido'] },
   {
@@ -40,6 +41,20 @@ export const IMPORT_COLUMNS: { key: ImportColumn; label: string; required: boole
     aliases: ['correo', 'correo de acceso', 'correo electronico', 'email', 'e-mail', 'mail'],
   },
   { key: 'company', label: 'Empresa', required: true, aliases: ['empresa', 'compania'] },
+  {
+    key: 'phone',
+    label: 'Celular',
+    required: true,
+    aliases: [
+      'celular',
+      'celular de contacto',
+      'telefono',
+      'telefono de contacto',
+      'movil',
+      'fono',
+      'numero de contacto',
+    ],
+  },
   {
     key: 'assetTag',
     label: 'ID del equipo',
@@ -192,6 +207,8 @@ export type ImportRowResult = {
   company: string;
   /** Null when the company will be created. */
   companyId: string | null;
+  /** +56 9 XXXX XXXX, or what was written when it is not a valid mobile (the row then has a problem). */
+  phone: string;
   assetTag: string;
   kind: EquipmentKind | null;
   serial: string;
@@ -249,6 +266,9 @@ export function checkImportRows(file: ImportFile, context: ImportContext): Impor
       } else problems.push(`La empresa «${companyName}» no existe. Créala o marca «Crear las empresas que falten».`);
     }
 
+    const phoneIssue = contactPhoneProblem(row.phone);
+    if (phoneIssue) problems.push(row.phone ? `Celular «${row.phone}»: ${phoneIssue}` : phoneIssue);
+
     const tagProblem = assetTagProblem(row.assetTag);
     const tag = normalizeAssetTag(row.assetTag);
     const kind = kindFromText(row.kind);
@@ -295,6 +315,7 @@ export function checkImportRows(file: ImportFile, context: ImportContext): Impor
       email: normalizedEmail,
       company: company?.name ?? newCompanies.get(looseKey(companyName)) ?? companyName,
       companyId: company?.id ?? null,
+      phone: normalizeContactPhone(row.phone) ?? row.phone,
       assetTag: tag,
       kind,
       serial,
@@ -336,7 +357,17 @@ export function importCsv(rows: (string | number)[][]): string {
 export function importTemplateCsv(): string {
   return importCsv([
     IMPORT_COLUMNS.map(column => column.label),
-    ['Rosa Pérez', 'rosa.perez@empresa.cl', 'Constructora Andes', 'NB-0042', 'Computador', '5CG1234XYZ', 'HP 440 G9'],
+    // «9 1234 5678» without «+»: a spreadsheet would read «+56…» as a formula. Both are accepted.
+    [
+      'Rosa Pérez',
+      'rosa.perez@empresa.cl',
+      'Constructora Andes',
+      '9 1234 5678',
+      'NB-0042',
+      'Computador',
+      '5CG1234XYZ',
+      'HP 440 G9',
+    ],
   ]);
 }
 

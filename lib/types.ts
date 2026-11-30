@@ -19,6 +19,10 @@ export interface Member {
   updatedAt: string;
   /** Only in the admin's member list, for a pending invitation: when its current link stops working (Fase 7). */
   invitationExpiresAt?: string | null;
+  /** A client's contact phone (+56 9 XXXX XXXX, migration 0019). Seen by the team and by the person, never by other clients. */
+  phone?: string | null;
+  /** When the person confirmed that phone at sign-in. Null until then: the portal asks for it. */
+  phoneConfirmedAt?: string | null;
 }
 export interface MailStatus {
   configured: boolean;

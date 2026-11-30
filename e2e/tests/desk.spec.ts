@@ -569,13 +569,14 @@ test.describe('the support desk', () => {
     await page.getByRole('button', { name: 'Guardar empresa' }).click();
     await expect(page.locator('.company-list strong', { hasText: 'Constructora Andes' })).toBeVisible();
 
-    const invite = async (name: string, email: string, serial = '5cg  1234x') => {
+    const invite = async (name: string, email: string, serial = '5cg  1234x', phone = '9 1234 5678') => {
       await page.getByRole('button', { name: 'Invitar persona' }).click();
       const form = page.locator('.access-invite form');
       await form.getByLabel('Nombre', { exact: true }).fill(name);
       await form.getByLabel('Correo de acceso').fill(email);
-      await expect(form.getByRole('group', { name: 'Empresa y equipo del cliente' })).toBeVisible();
+      await expect(form.getByRole('group', { name: 'Empresa, contacto y equipo del cliente' })).toBeVisible();
       await form.getByRole('combobox', { name: /^Empresa/ }).selectOption({ label: 'Constructora Andes' });
+      await form.getByLabel('Celular de contacto').fill(phone);
       await form.getByLabel('ID del equipo').fill('  nb-0042 ');
       await form.getByLabel('Tipo de equipo').selectOption({ label: 'Computador' });
       await form.getByLabel('N° de serie').fill(serial);
@@ -583,16 +584,24 @@ test.describe('the support desk', () => {
       return form;
     };
 
-    const form = await invite('Rosa Pérez', 'rosa@example.test');
+    // The contact mobile is required and must be Chilean: a landline is refused and nobody is invited.
+    const form = await invite('Rosa Pérez', 'rosa@example.test', undefined, '2 2345 6789');
     await expectNoSeriousViolations(page, 'Invitar cliente con equipo');
+    await form.getByRole('button', { name: 'Crear invitación' }).click();
+    await expect(page.getByText(/El celular debe ser chileno/)).toBeVisible();
+    await form.getByLabel('Celular de contacto').fill(' +56 9 1234 5678 ');
     await form.getByRole('button', { name: 'Crear invitación' }).click();
     await expect(page.getByRole('heading', { name: 'Invitación para rosa@example.test' })).toBeVisible();
     rosaInvitation = await page.getByRole('textbox', { name: 'Enlace de invitación' }).inputValue();
+    // The team sees it in the list until she confirms it at sign-in.
+    await expect(page.locator('.access-table tr').filter({ hasText: 'rosa@example.test' })).toContainText(
+      '+56 9 1234 5678 · sin confirmar',
+    );
 
     // Staff invitations do not ask for equipment.
     await page.getByRole('button', { name: 'Invitar persona' }).click();
     await page.locator('.access-invite form').getByLabel('Rol').selectOption({ label: 'Agente' });
-    await expect(page.getByRole('group', { name: 'Empresa y equipo del cliente' })).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Empresa, contacto y equipo del cliente' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Cerrar formulario' }).click();
 
     // The same inventory ID, typed differently, is already Rosa's: refused, and nobody is invited.
@@ -1498,7 +1507,9 @@ test.describe('the support desk', () => {
     const template = await (await templateDownload).createReadStream();
     let templateText = '';
     for await (const chunk of template) templateText += chunk.toString('utf8');
-    expect(templateText).toContain('"Nombre";"Correo";"Empresa";"ID del equipo";"Tipo de equipo";"N° de serie"');
+    expect(templateText).toContain(
+      '"Nombre";"Correo";"Empresa";"Celular";"ID del equipo";"Tipo de equipo";"N° de serie"',
+    );
 
     const upload = (lines: string[]) =>
       panel.getByLabel('Archivo CSV').setInputFiles({
@@ -1506,16 +1517,20 @@ test.describe('the support desk', () => {
         mimeType: 'text/csv',
         buffer: Buffer.from(`﻿${lines.join('\r\n')}\r\n`, 'utf8'),
       });
-    const header = 'Nombre;Correo;Empresa;ID del equipo;Tipo de equipo;N° de serie;Marca y modelo';
+    const header = 'Nombre;Correo;Empresa;Celular;ID del equipo;Tipo de equipo;N° de serie;Marca y modelo';
     const good = [
-      'Lucía Rojas;lucia.rojas@example.test;Constructora Andes;nb-0100;Computador;5cg-0100;HP 440 G9',
+      'Lucía Rojas;lucia.rojas@example.test;Constructora Andes;9 1111 2222;nb-0100;Computador;5cg-0100;HP 440 G9',
       // MON-7 is in the inventory without an owner: it is assigned, not duplicated.
-      'Pablo Díaz;pablo.diaz@example.test;constructora andes;MON-7;Monitor;CN-0007;',
-      'Marta Vega;marta.vega@example.test;Minera Sur;NB-0101;Computador;5CG-0101;',
+      'Pablo Díaz;pablo.diaz@example.test;constructora andes;56933334444;MON-7;Monitor;CN-0007;',
+      'Marta Vega;marta.vega@example.test;Minera Sur;9 5555 6666;NB-0101;Computador;5CG-0101;',
     ];
 
     // First file: Rosa already has an account and «Minera Sur» does not exist. Nothing can be created.
-    await upload([header, 'Rosa Pérez;rosa@example.test;Constructora Andes;NB-0200;Computador;S-200;', ...good]);
+    await upload([
+      header,
+      'Rosa Pérez;rosa@example.test;Constructora Andes;9 1234 5678;NB-0200;Computador;S-200;',
+      ...good,
+    ]);
     await panel.getByRole('button', { name: 'Revisar archivo' }).click();
     await expect(panel.getByRole('status')).toContainText('2 de 4 filas listas');
     await expect(panel.getByText('Este correo ya tiene una cuenta o invitación en el espacio.')).toBeVisible();
@@ -1650,6 +1665,24 @@ test.describe('the support desk', () => {
       await pool.query(`UPDATE "customerAssets" SET serial='', model='' WHERE "assetTag"='NB-0100'`);
       const page = await context.newPage();
       await page.goto('/');
+
+      // At sign-in she confirms the mobile from the import once: prefilled, corrected, then not asked again.
+      const phoneCard = page.getByRole('region', { name: 'Confirma tu celular' });
+      await expect(phoneCard.getByLabel('Celular')).toHaveValue('+56 9 1111 2222');
+      await expectNoSeriousViolations(page, 'Confirma tu celular');
+      await phoneCard.getByLabel('Celular').fill('2 2345 6789');
+      await phoneCard.getByRole('button', { name: 'Confirmar celular' }).click();
+      await expect(phoneCard.getByRole('alert')).toHaveText(/El celular debe ser chileno/);
+      await phoneCard.getByLabel('Celular').fill('9 8765 4321');
+      await phoneCard.getByRole('button', { name: 'Confirmar celular' }).click();
+      await expect(page.getByRole('status').filter({ hasText: 'Celular confirmado' })).toBeVisible();
+      await expect(phoneCard).toHaveCount(0);
+      const phone = await pool.query(`SELECT phone, "phoneConfirmedAt" FROM members WHERE id=${lucia}`);
+      expect(phone.rows[0].phone).toBe('+56 9 8765 4321');
+      expect(phone.rows[0].phoneConfirmedAt).toBeTruthy();
+      await page.reload();
+      await expect(page.getByRole('region', { name: 'Mis equipos' })).toBeVisible();
+      await expect(phoneCard).toHaveCount(0);
 
       const card = page.getByRole('region', { name: 'Confirma tu equipo' });
       await expect(card).toContainText('Falta el número de serie de tu equipo');
@@ -1831,10 +1864,11 @@ test.describe('the support desk', () => {
       await expect(page.getByRole('heading', { name: 'Equipo y clientes', level: 1 })).toBeVisible();
       await page.getByRole('button', { name: 'Invitar persona' }).click();
       const form = page.locator('.access-invite form');
-      await expect(form.getByRole('group', { name: 'Empresa y equipo del cliente' })).toBeVisible();
+      await expect(form.getByRole('group', { name: 'Empresa, contacto y equipo del cliente' })).toBeVisible();
       await form.getByLabel('ID del equipo').fill('NB-0099');
       // The fields follow the dark theme instead of staying white with light text.
       await expect(form.getByLabel('ID del equipo')).toHaveCSS('background-color', 'rgb(16, 16, 16)');
+      await expect(form.getByLabel('Celular de contacto')).toHaveCSS('background-color', 'rgb(16, 16, 16)');
       await expectNoSeriousViolations(page, 'Invitar cliente en modo oscuro');
       await page.getByRole('button', { name: 'Cerrar formulario' }).click();
     });

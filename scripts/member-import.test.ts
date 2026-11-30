@@ -19,7 +19,8 @@ import {
 import { emailAddress, shortText } from '../lib/server';
 import { WORKSPACE_ROUTE_REGISTRY } from '../lib/workspace-route-registry';
 
-const HEADER = 'Nombre;Correo;Empresa;ID del equipo;Tipo de equipo;N° de serie;Marca y modelo';
+const HEADER = 'Nombre;Correo;Empresa;Celular;ID del equipo;Tipo de equipo;N° de serie;Marca y modelo';
+const PHONE = '9 1234 5678';
 const file = (...lines: string[]) => readImportFile([HEADER, ...lines].join('\r\n'));
 const empty: ImportContext = {
   companies: [{ id: 'c-andes', name: 'Constructora Andes' }],
@@ -47,7 +48,7 @@ test('the CSV reader handles Excel in Spanish and in English: «;» or «,», qu
 
 test('columns are found by name, in any order and spelling; required ones must be there', () => {
   const read = readImportFile(
-    'Serie,EMPRESA,correo electrónico,Nombre completo,Tipo,ID,Modelo,Área\n5cg1,Constructora Andes,ANA@Example.test,Ana,computador,nb-1,HP,TI',
+    'Serie,EMPRESA,correo electrónico,Nombre completo,Tipo,ID,Modelo,Área,Teléfono\n5cg1,Constructora Andes,ANA@Example.test,Ana,computador,nb-1,HP,TI,+56912345678',
   );
   assert.deepEqual(read.problems, []);
   assert.deepEqual(read.ignoredColumns, ['Área']);
@@ -56,6 +57,7 @@ test('columns are found by name, in any order and spelling; required ones must b
     name: 'Ana',
     email: 'ANA@Example.test',
     company: 'Constructora Andes',
+    phone: '+56912345678',
     assetTag: 'nb-1',
     kind: 'computador',
     serial: '5cg1',
@@ -63,14 +65,14 @@ test('columns are found by name, in any order and spelling; required ones must b
   });
   assert.match(
     readImportFile('Nombre;Correo\nAna;a@example.test').problems[0],
-    /Faltan columnas: «Empresa», «ID del equipo»/,
+    /Faltan columnas: «Empresa», «Celular», «ID del equipo»/,
   );
   assert.match(readImportFile('Nombre;Nombre;Correo').problems[0], /«Nombre» aparece dos veces/);
   assert.match(readImportFile(HEADER).problems[0], /solo el encabezado/);
   assert.match(readImportFile('').problems[0], /vacío/);
   const many = [
     HEADER,
-    ...Array.from({ length: IMPORT_MAX_ROWS + 1 }, (_, i) => `P${i};p${i}@x.test;A;N-${i};Monitor;S${i};`),
+    ...Array.from({ length: IMPORT_MAX_ROWS + 1 }, (_, i) => `P${i};p${i}@x.test;A;${PHONE};N-${i};Monitor;S${i};`),
   ];
   assert.match(readImportFile(many.join('\n')).problems[0], /hasta 500/);
   assert.equal(looseKey('  N° de  Serie '), 'n de serie');
@@ -82,8 +84,8 @@ test('columns are found by name, in any order and spelling; required ones must b
 test('a clean file is ready: names, emails, IDs and serials normalized; the company matched loosely', () => {
   const preview = checkImportRows(
     file(
-      ' Rosa  Pérez ;ROSA@Empresa.cl;constructora andes;nb-0042;Computador; 5cg  1234x ;Dell Latitude 5440',
-      'Tomás Soto;tomas@empresa.cl;Constructora Andes;MON-7;Monitor;CN-7;',
+      ` Rosa  Pérez ;ROSA@Empresa.cl;constructora andes;${PHONE};nb-0042;Computador; 5cg  1234x ;Dell Latitude 5440`,
+      `Tomás Soto;tomas@empresa.cl;Constructora Andes;${PHONE};MON-7;Monitor;CN-7;`,
     ),
     empty,
   );
@@ -105,14 +107,15 @@ test('a clean file is ready: names, emails, IDs and serials normalized; the comp
   assert.equal(rosa.kind, 'computer');
   assert.equal(rosa.serial, '5CG 1234X');
   assert.equal(rosa.model, 'Dell Latitude 5440');
+  assert.equal(rosa.phone, '+56 9 1234 5678', 'the mobile is stored in one format');
 });
 
 test('every row problem is reported with its line, and one problem blocks the whole import', () => {
   const preview = checkImportRows(
     file(
-      ';no-es-correo;Constructora Andes;Ñ-1;Tostadora;;',
-      'Ana;ana@empresa.cl;Empresa Fantasma;NB-1;Monitor;S-1;',
-      'Ana Bis;ANA@empresa.cl;Constructora Andes;nb-1;Monitor;s-1;',
+      `;no-es-correo;Constructora Andes;;Ñ-1;Tostadora;;`,
+      `Ana;ana@empresa.cl;Empresa Fantasma;2 2345 6789;NB-1;Monitor;S-1;`,
+      `Ana Bis;ANA@empresa.cl;Constructora Andes;${PHONE};nb-1;Monitor;s-1;`,
     ),
     empty,
   );
@@ -124,7 +127,9 @@ test('every row problem is reported with its line, and one problem blocks the wh
   assert.match(first, /solo admite/);
   assert.match(first, /Tipo «Tostadora» desconocido/);
   assert.match(first, /número de serie/);
+  assert.match(first, /Indica el número de celular/);
   assert.match(second, /La empresa «Empresa Fantasma» no existe/);
+  assert.match(second, /Celular «2 2345 6789»: El celular debe ser chileno/);
   assert.match(third, /El correo se repite en la línea 3/);
   assert.match(third, /El ID NB-1 se repite en la línea 3/);
   assert.match(third, /La serie S-1 se repite en la línea 3/);
@@ -149,14 +154,14 @@ test('what already exists is checked: accounts, equipment of others, serials els
   };
   const preview = checkImportRows(
     file(
-      'Rosa;rosa@empresa.cl;Constructora Andes;NB-10;Monitor;S10;',
-      'Ana;ana@empresa.cl;Constructora Andes;NB-1;Monitor;S1;',
-      'Luis;luis@empresa.cl;Constructora Andes;NB-2;Monitor;S2;',
-      'Eva;eva@empresa.cl;Constructora Andes;NB-3;Monitor;s3;',
-      'Iván;ivan@empresa.cl;Constructora Andes;NB-3B;Monitor;S3;',
-      'Olga;olga@empresa.cl;Constructora Andes;NB-4;Monitor;S4;',
-      'Raúl;raul@empresa.cl;Constructora Andes;NB-11;Monitor;S9;',
-      'Sara;sara@empresa.cl;Constructora Andes;NB-3;Monitor;OTRA;',
+      `Rosa;rosa@empresa.cl;Constructora Andes;${PHONE};NB-10;Monitor;S10;`,
+      `Ana;ana@empresa.cl;Constructora Andes;${PHONE};NB-1;Monitor;S1;`,
+      `Luis;luis@empresa.cl;Constructora Andes;${PHONE};NB-2;Monitor;S2;`,
+      `Eva;eva@empresa.cl;Constructora Andes;${PHONE};NB-3;Monitor;s3;`,
+      `Iván;ivan@empresa.cl;Constructora Andes;${PHONE};NB-3B;Monitor;S3;`,
+      `Olga;olga@empresa.cl;Constructora Andes;${PHONE};NB-4;Monitor;S4;`,
+      `Raúl;raul@empresa.cl;Constructora Andes;${PHONE};NB-11;Monitor;S9;`,
+      `Sara;sara@empresa.cl;Constructora Andes;${PHONE};NB-3;Monitor;OTRA;`,
     ),
     context,
   );
@@ -173,7 +178,10 @@ test('what already exists is checked: accounts, equipment of others, serials els
 });
 
 test('missing companies are created only when asked, once per name', () => {
-  const rows = ['Ana;ana@x.test;Minera Sur;N-1;Mouse;S-1;', 'Leo;leo@x.test;minera  sur;N-2;Mouse;S-2;'];
+  const rows = [
+    `Ana;ana@x.test;Minera Sur;${PHONE};N-1;Mouse;S-1;`,
+    `Leo;leo@x.test;minera  sur;${PHONE};N-2;Mouse;S-2;`,
+  ];
   assert.equal(importReady(checkImportRows(file(...rows), empty)), false);
   const preview = checkImportRows(file(...rows), { ...empty, createMissingCompanies: true });
   assert.equal(importReady(preview), true);
@@ -185,11 +193,11 @@ test('missing companies are created only when asked, once per name', () => {
 
 test('the pure field rules match the invite form', () => {
   for (const value of ['', '  ', 'Ana', 'x'.repeat(160), 'x'.repeat(161)]) {
-    const row = checkImportRows(file(`${value};a@x.test;Constructora Andes;N-1;Mouse;S-1;`), empty).rows[0];
+    const row = checkImportRows(file(`${value};a@x.test;Constructora Andes;${PHONE};N-1;Mouse;S-1;`), empty).rows[0];
     assert.equal(!row.problems.some(problem => /nombre/.test(problem)), shortText.safeParse(value).success, value);
   }
   for (const value of ['a@x.test', 'A@X.TEST', 'sin-arroba', `${'x'.repeat(250)}@x.test`]) {
-    const row = checkImportRows(file(`Ana;${value};Constructora Andes;N-1;Mouse;S-1;`), empty).rows[0];
+    const row = checkImportRows(file(`Ana;${value};Constructora Andes;${PHONE};N-1;Mouse;S-1;`), empty).rows[0];
     assert.equal(!row.problems.some(problem => /correo/.test(problem)), emailAddress.safeParse(value).success, value);
   }
 });

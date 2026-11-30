@@ -22,6 +22,7 @@ import { PRIORITY, fmtDate, sla, Avatar, Status, Priority, request, DeskRun, Rep
 import { StaffComposer } from './staff-composer';
 import { BitaSuggestions } from '../bita-suggestions';
 import { navigateDesk } from '@/lib/desk-url';
+import { contactPhoneHref } from '@/lib/contact-phone';
 
 export function TicketView({
   data,
@@ -63,6 +64,8 @@ export function TicketView({
   /** Present only when Bita is available for this person. */
   onAskBita?: (text: string) => void;
 }) {
+  // The requester's contact mobile, from the team's member list (clients never receive that list).
+  const requesterPhone = data.members.find(member => member.id === current.requesterMemberId)?.phone ?? null;
   return (
     <>
       <button className="back-button" disabled={busy} onClick={onBack}>
@@ -330,6 +333,11 @@ export function TicketView({
               <strong>{current.requesterName}</strong>
             </div>
             <a href={`mailto:${current.requesterEmail}`}>{current.requesterEmail}</a>
+            {requesterPhone && (
+              <a href={contactPhoneHref(requesterPhone)} aria-label={`Llamar al ${requesterPhone}`}>
+                {requesterPhone}
+              </a>
+            )}
             {data.viewer && (
               <TicketEquipment
                 key={`${data.viewer.id}:${current.id}:${current.version}`}
