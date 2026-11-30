@@ -314,6 +314,11 @@
   height: 100%;
   z-index: -1;
   pointer-events: none;
+  /* Tenue y sin bordes duros: se apaga hacia los lados para que no se lea
+     como papel mural ni marque el rectángulo del contenedor. */
+  opacity: 0.5;
+  -webkit-mask-image: radial-gradient(ellipse 70% 65% at 50% 45%, black 35%, transparent 100%);
+  mask-image: radial-gradient(ellipse 70% 65% at 50% 45%, black 35%, transparent 100%);
 }
 .talon-fondo-boleto { fill: none; stroke: var(--db-border); stroke-width: 1; }
 .talon-fondo-perforado { stroke: var(--db-border); stroke-width: 1; stroke-dasharray: 2 3; }

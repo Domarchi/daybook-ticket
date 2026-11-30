@@ -232,7 +232,7 @@ export function TicketView({
             </label>
             {data.viewer && (
               <AssignmentControls
-                key={`${current.id}:${current.version}`}
+                key={`assignment:${current.id}:${current.version}`}
                 ticket={current}
                 members={data.members}
                 viewerId={data.viewer.id}
@@ -244,7 +244,7 @@ export function TicketView({
               />
             )}
             <TicketCategoryPanel
-              key={`${current.id}:${current.version}`}
+              key={`category:${current.id}:${current.version}`}
               ticket={current}
               disabled={busy}
               onSave={category => {

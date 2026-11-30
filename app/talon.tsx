@@ -84,6 +84,19 @@ export function TicketDispenser({ number, printing = false }: { number?: number 
         </text>
       )}
       <rect className="talon-d-pantalla" x="70" y="64" width="60" height="5" rx="2.5" />
+      {!printing && (
+        // Quieto, con un talón asomado: sin él, sin número en la pantalla, el
+        // dispensador se lee como una caja cualquiera.
+        <svg x="0" y="67" width="200" height="37" overflow="hidden">
+          <g>
+            <rect className="talon-d-boleto" x="78" y="-1" width="44" height="40" rx="2" />
+            <line className="talon-d-perforado" x1="80" y1="11" x2="120" y2="11" />
+            <polygon className="talon-d-rombo" points="100,2 102.16,5 100,8 97.84,5" />
+            <rect className="talon-d-linea" x="88" y="20" width="24" height="3" rx="1.5" />
+            <rect className="talon-d-linea" x="92" y="27" width="16" height="3" rx="1.5" />
+          </g>
+        </svg>
+      )}
       {printing && (
         // El svg anidado recorta lo que queda sobre la ranura: el talón nace en ella.
         <svg x="0" y="67" width="200" height="70" overflow="hidden">
