@@ -15,6 +15,7 @@ import type { CustomerCompany } from '../lib/types';
 import { currentWorkspaceId } from '../lib/workspace-client';
 import { workspaceHome } from '../lib/workspace-model';
 import { fmtDate, Status, type DeskRun } from './desk-parts/shared';
+import { ticketNumber } from '@/lib/ticket-number';
 import './equipment-panel.css';
 
 const FILTER_LABELS: Record<EquipmentFilter, string> = {
@@ -24,7 +25,6 @@ const FILTER_LABELS: Record<EquipmentFilter, string> = {
   incomplete: 'Sin serie',
   archived: 'Dados de baja',
 };
-const ticketNumber = (id: number) => `#${String(id).padStart(4, '0')}`;
 
 async function request<T>(memberId: string, path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await daybookFetch(path, {
@@ -405,7 +405,7 @@ function EquipmentHistoryView({
           {error}
         </p>
       )}
-      {!data && !error && <p className="panel-help">Cargando historial…</p>}
+      {!data && !error && <SkeletonList label="Cargando historial…" rows={3} lines={1} />}
       {data && (
         <>
           <h3>Cambios</h3>

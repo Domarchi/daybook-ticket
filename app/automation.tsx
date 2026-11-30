@@ -32,6 +32,7 @@ import { getDraftOperations } from '@/lib/draft-operations';
 import { orgRequest, useOrgResource } from './work-organization';
 import './automation.css';
 import { SkeletonList } from './estados';
+import { ticketNumber } from '@/lib/ticket-number';
 type Page<T> = { items: T[]; nextCursor: string | null };
 type SettingsResult = {
   settings: { enabled: boolean; version: number; activatedAt: string | null };
@@ -483,8 +484,10 @@ export function AutomationPanel({
                 <div>
                   <strong>{entry.ruleName}</strong>
                   <small>
-                    <a href={workspaceHome(currentWorkspaceId(), entry.ticketId)}>Ticket #{entry.ticketId}</a> ·{' '}
-                    {date(entry.createdAt)} · {entry.attempts} intentos
+                    <a href={workspaceHome(currentWorkspaceId(), entry.ticketId)}>
+                      Ticket {ticketNumber(entry.ticketId)}
+                    </a>{' '}
+                    · {date(entry.createdAt)} · {entry.attempts} intentos
                   </small>
                   <p>{entry.summary.reason ?? entry.summary.summary?.join(' · ') ?? 'Sin cambios.'}</p>
                 </div>
@@ -1110,7 +1113,7 @@ export function TicketRelationsPanel({
             <div>
               <strong>
                 <a href={workspaceHome(currentWorkspaceId(), relation.otherTicket.id)}>
-                  #{relation.otherTicket.id} · {relation.otherTicket.subject}
+                  {ticketNumber(relation.otherTicket.id)} · {relation.otherTicket.subject}
                   <ArrowUpRight size={13} />
                 </a>
               </strong>

@@ -31,6 +31,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import { BitaAvatar } from './bita-avatar';
 import { BitaActionCard } from './bita-action';
 import { BitaReportDownload } from './bita-report';
+import { ticketNumber } from '@/lib/ticket-number';
 import './bita.css';
 
 type ChatEntry = { id: number; role: 'user' | 'assistant'; content: string; actions?: ChatOffer[] };
@@ -316,7 +317,7 @@ export default function Bita({
                                   aria-label={`Abrir el ticket ${id}`}
                                   onClick={() => openTicket(id)}
                                 >
-                                  #{id}
+                                  {ticketNumber(id)}
                                 </button>
                               ))}
                             </span>

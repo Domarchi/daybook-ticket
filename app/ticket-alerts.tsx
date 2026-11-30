@@ -20,6 +20,7 @@ import { SUPPORT_EVENT_LABELS } from '@/lib/notification-event-labels';
 import { PushMenu } from './push-menu';
 import './ticket-alerts.css';
 import { EmptyState, SkeletonList } from './estados';
+import { ticketNumber } from '@/lib/ticket-number';
 
 const alertTitle = (item: TicketAlert) =>
   item.event === 'ticket_created'
@@ -32,7 +33,6 @@ const alertTitle = (item: TicketAlert) =>
           item.event === 'ticket_followed_update'
         ? SUPPORT_EVENT_LABELS[item.event]
         : 'Nuevo mensaje';
-const ticketNumber = (id: number) => `#${String(id).padStart(4, '0')}`;
 const alertDate = (value: string) =>
   new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(
     new Date(value),
@@ -315,6 +315,10 @@ export function TicketAlerts({
               title={alerts.filter === 'unread' ? 'Estás al día' : 'Aún no hay avisos'}
             />
           )}
+          {/* Mientras llegan más avisos se dibuja su silueta, no un «Cargando…» suelto. */}
+          {alerts.hasMore && alerts.loading && alerts.items.length > 0 && (
+            <SkeletonList label="Cargando más avisos…" rows={2} lines={1} />
+          )}
           {alerts.hasMore && (
             <button
               type="button"
@@ -322,14 +326,7 @@ export function TicketAlerts({
               onClick={alerts.loadMore}
               disabled={alerts.loading || alerts.saving}
             >
-              {alerts.loading ? (
-                <>
-                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
-                  Cargando…
-                </>
-              ) : (
-                'Ver más avisos'
-              )}
+              Ver más avisos
             </button>
           )}
           <p className="ticket-alert-persistence">Tu lectura se sincroniza entre tus dispositivos.</p>

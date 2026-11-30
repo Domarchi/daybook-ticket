@@ -4,10 +4,10 @@ import { useEffect, useState } from 'react';
 import { Tags } from 'lucide-react';
 import { describeSuggestion } from '../lib/ticket-backfill-model';
 import type { BackfillPreviewItem } from '../lib/ticket-backfill';
+import { ticketNumber as number } from '../lib/ticket-number';
 import './classify-backfill.css';
 
 type Preview = { total: number; limit: number; items: BackfillPreviewItem[] };
-const number = (id: number) => `#${String(id).padStart(4, '0')}`;
 const HIDDEN_KEY = 'daybook:classify-backfill-hidden';
 
 function hiddenForSession(): boolean {

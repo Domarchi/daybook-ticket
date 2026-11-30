@@ -13,7 +13,8 @@ test('solucionar varios avisa si todo salió bien y la bandeja lleva el foco a l
   const [desk, inbox] = await Promise.all([read('app/desk.tsx'), read('app/desk-parts/inbox-view.tsx')]);
   assert.match(
     desk,
-    /notify\(ids\.length === 1 \? words\.one : `\$\{ids\.length\} \$\{words\.many\}`\);\s*setSelected\(\[\]\);\s*return true;/,
+    // Solving one ticket also hands the notice that ticket, for the talón (app/talon.tsx).
+    /notify\(ids\.length === 1 \? words\.one : `\$\{ids\.length\} \$\{words\.many\}`, null, single \?\? null\);\s*setSelected\(\[\]\);\s*return true;/,
   );
   assert.match(desk, /many: 'tickets solucionados'/);
   assert.match(desk, /many: 'tickets cerrados'/);
