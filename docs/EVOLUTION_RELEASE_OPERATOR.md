@@ -1,10 +1,10 @@
 # Operador de publicación y reversión de la evolución
 
-El operador `scripts/migrate-evolution-production.mjs` migra únicamente un prefijo explícito, contiguo y revisado de 0007 a 0018. No publica una aplicación, activa funciones, crea pilotos, exige MFA, cambia planes ni envía correo o push. No carga archivos de entorno. Las credenciales deben existir previamente como `DATABASE_URL` y `DIRECT_DATABASE_URL` en el entorno privado del proceso autorizado; nunca se pasan como argumentos ni se muestran en los informes.
+El operador `scripts/migrate-evolution-production.mjs` migra únicamente un prefijo explícito, contiguo y revisado de 0007 a 0019. No publica una aplicación, activa funciones, crea pilotos, exige MFA, cambia planes ni envía correo o push. No carga archivos de entorno. Las credenciales deben existir previamente como `DATABASE_URL` y `DIRECT_DATABASE_URL` en el entorno privado del proceso autorizado; nunca se pasan como argumentos ni se muestran en los informes.
 
 ## Estado revisado de esta entrega
 
-`REVIEWED_EVOLUTION_MIGRATIONS` contiene las migraciones `0007_collaboration` a `0018_security_audit_reset_actions`, con sus fechas de diario (`1793912000000` para 0007, +1000 por índice hasta `1793912011000` para 0018) y sus SHA-256 fijados en `scripts/migrate-evolution-production.mjs`. Los archivos 0000 hasta el prefijo solicitado con `--through` se comprueban contra esas constantes antes de consultar la base. Los hashes y fechas 0000–0006 reutilizan el operador de fiabilidad ya revisado, que sigue siendo el único que aplica 0006: este operador exige 0000–0006 ya aplicadas.
+`REVIEWED_EVOLUTION_MIGRATIONS` contiene las migraciones `0007_collaboration` a `0019_member_contact_phone`, con sus fechas de diario (`1793912000000` para 0007, +1000 por índice hasta `1793912012000` para 0019) y sus SHA-256 fijados en `scripts/migrate-evolution-production.mjs`. Los archivos 0000 hasta el prefijo solicitado con `--through` se comprueban contra esas constantes antes de consultar la base. Los hashes y fechas 0000–0006 reutilizan el operador de fiabilidad ya revisado, que sigue siendo el único que aplica 0006: este operador exige 0000–0006 ya aplicadas.
 
 Un objetivo superior falla con `evolution_prefix_not_reviewed` antes de crear una conexión. Cada entrega posterior debe añadir su propia constante revisada a continuación de la anterior, después de integrar y probar su SQL en QA. No se calculan constantes nuevas automáticamente a partir de los archivos locales. La fecha de 0007 es `1793912000000`; las siguientes aumentan exactamente 1000 por índice. Una migración registrada en la base es inmutable: no se corrige su archivo ni su fecha. Una corrección necesita otra migración y revisión.
 
@@ -105,7 +105,18 @@ La gramática adicional rechaza escrituras de datos en la migración, `DO`, cons
   - la auditoría posterior dio `PASS` (`already_applied_no_changes`);
   - después de aplicar, se aceptaron las dos acciones nuevas y una anterior, una acción inventada se rechazó con `23514`, y modificar o borrar filas siguió bloqueado;
   - con la restricción alterada a mano, el ensayo en seco falló con `unexpected_audit_constraint_replacement` y el diario quedó en 18 filas.
-- **En la ventana:** puede aplicarse junto con 0017 con `--through=0018`. El envoltorio privado `prod-run.sh` debe admitir ese prefijo.
+- **En la ventana:** puede aplicarse junto con 0017 y 0019 con `--through=0019`. El envoltorio privado `prod-run.sh` debe admitir ese prefijo.
+
+0019 (lanzamiento, Fase 7) añade a `members` dos columnas `text` nulas, sin valor por defecto, restricción ni índice:
+- **Qué guarda:** `phone`, el número de contacto en formato `+56 9 XXXX XXXX`, y `phoneConfirmedAt`, cuándo la persona lo confirmó al entrar. El formato se valida en el código, no en la base.
+- **Datos existentes:** ninguna fila recibe valor (sin relleno). Las personas ya creadas confirman su número la próxima vez que entran.
+- **Respaldos:** ambas columnas figuran en `ADDED_BACKUP_COLUMNS`, así que los respaldos anteriores a 0019 siguen restaurándose.
+- **Compatibilidad del código:** el código que lee y escribe estas columnas va en un PR aparte, que se fusiona **después** de aplicar 0019: antes, sus consultas fallarían con `42703` (columna inexistente). Volver a un despliegue anterior no exige revertir 0019, porque el código anterior no menciona esas columnas.
+- **Ensayo local** (30 nov 2026, PostgreSQL 17 desechable, operador real):
+  - desde 0018 con 2.010 personas en dos espacios: la auditoría, el ensayo en seco y la aplicación dieron `PASS`; el ensayo en seco no dejó las columnas; después de aplicar, las filas originales quedaron idénticas y ninguna con valor; la auditoría posterior dio `PASS` (`already_applied_no_changes`);
+  - desde 0016, con `--through=0019` (la ventana real): las tres migraciones pendientes se aplicaron en una sola transacción con `PASS`, el diario quedó en 20 filas, con el índice de serie y la lista de auditoría ampliada;
+  - con una columna `phone` añadida a mano antes, el ensayo en seco y la aplicación fallaron con `partial_evolution_schema_without_journal` y el diario quedó en 19 filas.
+- **En la ventana:** se aplica junto con 0017 y 0018 con `--through=0019`. El envoltorio privado `prod-run.sh` debe admitir ese prefijo.
 
 Las tres excepciones estructurales estrechas son:
 
