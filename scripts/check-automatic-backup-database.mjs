@@ -220,6 +220,12 @@ try {
     ),
     false,
   );
+  // The next claim is tomorrow, which on the last day of a month is already the next month: that month's
+  // budget is exhausted too, so the result does not depend on the day the check runs.
+  await pool.query(
+    'INSERT INTO "automaticBackupUsage" ("ownerId",environment,month,"transferBytes") VALUES ($1,$2,$3,0) ON CONFLICT DO NOTHING',
+    [ownerId, config.environment, new Date(now.getTime() + 86400000).toISOString().slice(0, 7)],
+  );
   await pool.query('UPDATE "automaticBackupUsage" SET "transferBytes"=$2 WHERE "ownerId"=$1', [
     ownerId,
     config.monthlyTransferBudgetMiB * 1048576,
