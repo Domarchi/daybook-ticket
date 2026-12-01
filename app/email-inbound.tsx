@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mail, RefreshCw } from 'lucide-react';
 import './email-inbound.css';
 import { SkeletonList } from './estados';
+import { ticketNumber } from '@/lib/ticket-number';
 
 type Receipt = {
   providerId: string;
@@ -206,7 +207,7 @@ export function EmailInboundPanel({ memberId, administrator = false }: { memberI
                   <div>
                     <strong>
                       {STATUSES[job.status]}
-                      {job.ticketId ? ` · ticket #${job.ticketId}` : ''}
+                      {job.ticketId ? ` · ticket ${ticketNumber(job.ticketId)}` : ''}
                     </strong>
                     <span>
                       {date(job.createdAt)} · {job.attempts} intentos
@@ -242,7 +243,7 @@ export function EmailInboundPanel({ memberId, administrator = false }: { memberI
               <li key={receipt.providerId}>
                 <strong>
                   {receipt.status === 'processed'
-                    ? `Incorporado al ticket #${receipt.ticketId}`
+                    ? `Incorporado al ticket${receipt.ticketId === null ? '' : ` ${ticketNumber(receipt.ticketId)}`}`
                     : 'Correo no incorporado'}
                 </strong>
                 <span>{date(receipt.createdAt)}</span>

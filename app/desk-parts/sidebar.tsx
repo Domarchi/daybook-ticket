@@ -2,6 +2,7 @@
 import {
   Activity,
   ArrowUpRight,
+  BarChart3,
   BookOpen,
   ChevronRight,
   Clock3,
@@ -173,7 +174,7 @@ export function Sidebar({
             <RailLink view="operations" current={view} go={go} icon={<Clock3 />} label="Atención y reparto" />
           )}
           {isAdmin && (
-            <RailLink view="metrics" current={view} go={go} icon={<Activity />} label="Métricas del equipo" />
+            <RailLink view="metrics" current={view} go={go} icon={<BarChart3 />} label="Métricas del equipo" />
           )}
         </nav>
         <nav className="db-rail-nav" aria-label="Vistas rápidas">

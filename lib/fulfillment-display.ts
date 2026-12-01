@@ -3,6 +3,7 @@ import { delayReasonLabel, isCalendarDate, isFulfillmentStage, STAGE_LABELS } fr
 import { REQUIREMENTS } from './ticket-category-model';
 import { csvOrganizationCell } from './work-organization-model';
 import type { FulfillmentListItem } from './fulfillment';
+import { ticketNumber } from './ticket-number';
 
 const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sept', 'oct', 'nov', 'dic'];
 /** "2026-11-20" → "20 nov 2026". A calendar day, never shifted by time zones. */
@@ -77,7 +78,7 @@ export function fulfillmentCsv(
       'Entregado el',
     ],
     ...items.map(item => [
-      `#${String(item.ticketId).padStart(4, '0')}`,
+      ticketNumber(item.ticketId),
       item.subject,
       item.requesterName,
       REQUIREMENTS.find(entry => entry.id === item.requirement)?.label ?? 'Requerimiento',

@@ -1,6 +1,7 @@
 'use client';
 import { type Ticket } from '../../lib/types';
-import { isActive } from '../../lib/ticket-status';
+import { isActive, isFinished } from '../../lib/ticket-status';
+import { TicketStub } from '../talon';
 import { Avatar, DeskLink, Priority, Status, since, sla } from './shared';
 
 /**
@@ -50,8 +51,9 @@ export function TicketCards({
                 />
               </label>
               <DeskLink className="ticket-card-main" to={{ ticketId: ticket.id }} onNavigate={() => onOpen(ticket)}>
+                {/* El talón con el número; el rombo perforado, solo si ya está solucionado. */}
+                <TicketStub id={ticket.id} punched={isFinished(ticket.status)} />
                 <span className="ticket-card-top">
-                  <span className="ticket-number">#{String(ticket.id).padStart(4, '0')}</span>
                   <Status ticket={ticket} />
                   <Priority priority={ticket.priority} />
                 </span>

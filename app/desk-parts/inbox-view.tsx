@@ -6,7 +6,6 @@ import { type TicketFilters, useTicketSearch } from '@/hooks/use-ticket-search';
 import {
   ArrowDownToLine,
   ArrowRight,
-  Check,
   CheckCheck,
   CheckCircle2,
   ChevronRight,
@@ -15,7 +14,6 @@ import {
   Inbox,
   LoaderCircle,
   Lock,
-  MessageSquare,
   Plus,
   Search,
   Zap,
@@ -44,7 +42,10 @@ import { Combobox } from '../combobox';
 import { Overview } from './overview';
 import { TicketCards } from './ticket-cards';
 import { ClassifyBackfill } from '../classify-backfill';
-import { SkeletonList } from '../estados';
+import { EmptyState, SkeletonList } from '../estados';
+import { TicketDispenser } from '../talon';
+import { ticketNumber } from '../../lib/ticket-number';
+import { lastAttendedId } from '../../lib/ticket-talon';
 
 // The question before solving the selection, in singular for one ticket: «Vas a marcar 1 ticket como
 // solucionado. Al cliente…» or «Vas a marcar 3 tickets como solucionados. A cada cliente…».
@@ -178,6 +179,17 @@ export function InboxView({
   // fall to nothing (<body>). Focus goes to the active queue tab, the head of the list, which stays put while the list
   // refreshes; the «N tickets solucionados» notice in the status region says what happened.
   const ticketPanel = useRef<HTMLElement>(null);
+  // Nobody waiting: the queues of open work are empty with no search or filter narrowing them. The last attended
+  // number comes from the tickets already loaded (the newest page); without a finished one the line is left out.
+  const waitingQueue =
+    ['unassigned', 'inprogress'].includes(queue) &&
+    !search.trim() &&
+    priority === 'all' &&
+    department === 'all' &&
+    teamFilters.category === 'all' &&
+    teamFilters.company === 'all' &&
+    teamFilters.agent === 'all';
+  const lastAttended = lastAttendedId(data.tickets);
   const [listFocus, setListFocus] = useState(0);
   useEffect(() => {
     if (listFocus) ticketPanel.current?.querySelector<HTMLElement>('.queue-tabs [aria-pressed="true"]')?.focus();
@@ -461,38 +473,47 @@ export function InboxView({
               />
             )}
             {counts.all === 0 ? (
-              <div className="welcome">
-                <div className="welcome-art">
-                  <div className="art-halo" />
-                  <div className="art-envelope">
-                    <MessageSquare size={34} strokeWidth={1.3} />
-                    <span>
-                      <Check size={13} />
-                    </span>
-                  </div>
-                  <span className="art-dot one" />
-                  <span className="art-dot two" />
-                </div>
-                <h2>Aún no hay tickets</h2>
-                <div>
-                  <button className="primary" disabled={busy} onClick={() => setCreate(true)}>
-                    <Plus size={16} />
-                    Crear mi primer ticket
-                  </button>
-                  {isAdmin && (
-                    <button className="text-button" disabled={busy} onClick={loadDemo}>
-                      Cargar ejemplos <ArrowRight size={15} />
-                    </button>
-                  )}
-                </div>
-                {isAdmin && <small>Los ejemplos son datos ficticios y se guardarán en tu espacio.</small>}
-              </div>
+              // La bandeja vacía: el dispensador de números en vez del sobre, con el vacío común de la familia.
+              <EmptyState
+                className="inbox-empty"
+                icon={<TicketDispenser />}
+                title="Nadie esperando"
+                action={
+                  <>
+                    <div className="inbox-empty-actions">
+                      <button className="primary" disabled={busy} onClick={() => setCreate(true)}>
+                        <Plus size={16} />
+                        Crear mi primer ticket
+                      </button>
+                      {isAdmin && (
+                        <button className="text-button" disabled={busy} onClick={loadDemo}>
+                          Cargar ejemplos <ArrowRight size={15} />
+                        </button>
+                      )}
+                    </div>
+                    {isAdmin && <small>Los ejemplos son datos ficticios y se guardarán en tu espacio.</small>}
+                  </>
+                }
+              />
             ) : searchResults.error ? (
               <p className="ticket-search-feedback" role="alert">
                 {searchResults.error}
               </p>
             ) : searchResults.loading && filtered.length === 0 ? (
               <SkeletonList label="Buscando tickets y conversaciones…" rows={4} lines={1} />
+            ) : filtered.length === 0 && waitingQueue && counts.active === 0 ? (
+              <EmptyState
+                className="inbox-empty"
+                icon={<TicketDispenser number={lastAttended} />}
+                title="Nadie esperando"
+                text={
+                  lastAttended !== null && (
+                    <>
+                      Último atendido: <span className="inbox-empty-number">{ticketNumber(lastAttended)}</span>
+                    </>
+                  )
+                }
+              />
             ) : filtered.length === 0 ? (
               <Empty title="No hay tickets en esta vista">Prueba otra búsqueda o ajusta los filtros.</Empty>
             ) : narrow ? (
@@ -546,7 +567,7 @@ export function InboxView({
                         <td className="subject-cell">
                           <DeskLink to={{ ticketId: t.id }} onNavigate={() => openTicket(t)}>
                             <span>
-                              <span className="ticket-number">#{String(t.id).padStart(4, '0')}</span>
+                              <span className="ticket-number">{ticketNumber(t.id)}</span>
                               {t.subject}
                             </span>
                             <small>

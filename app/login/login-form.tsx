@@ -4,6 +4,7 @@ import { daybookFetch } from '@/lib/browser-request';
 import { useState } from 'react';
 import { ArrowRight, ShieldCheck, LoaderCircle } from 'lucide-react';
 import Brand from '../brand';
+import { TicketStubPattern } from '../talon';
 import { safeTicketReturnPath, ticketLoginPath } from '../../lib/return-path';
 import './login.css';
 type Invite = { token: string; email: string; name: string; existingAccount?: boolean };
@@ -130,6 +131,7 @@ export default function LoginForm({
         </a>
       </header>
       <main className="auth-main">
+        <TicketStubPattern />
         <div className="auth-form-wrap">
           <div className="auth-icon">
             <Brand compact large />

@@ -15,6 +15,7 @@ import './mobile-inbox.css';
 import './optimistic.css';
 import './combobox.css';
 import './settings-nav.css';
+import './talon.css';
 import { ThemeBootstrap } from './evolution-controls';
 
 // Geist, the Daybook family typeface (see @daybook/design). The variables go on
@@ -27,9 +28,11 @@ export const metadata: Metadata = {
   description: 'Daybook Ticket, la mesa de ayuda de Servicios Daybook.',
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'Daybook Ticket', statusBarStyle: 'default' },
+  // El sello de la familia con el rombo dorado, en la misma ruta que Daybook Travel
+  // (public/brand/daybook-favicon.svg; Parte Diario usa el mismo archivo).
   icons: {
-    icon: '/favicon.svg',
-    shortcut: '/favicon.svg',
+    icon: '/brand/daybook-favicon.svg',
+    shortcut: '/brand/daybook-favicon.svg',
     apple: '/icons/daybook-192.png',
   },
 };

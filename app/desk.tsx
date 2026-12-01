@@ -11,7 +11,7 @@ import { workspaceHome } from '@/lib/workspace-model';
 import { AlertTriangle, CheckCircle2, ChevronRight, LoaderCircle, Menu, Search, ShieldCheck, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { leaveTicket, navigateDesk, parseDeskLocation } from '@/lib/desk-url';
 import {
@@ -26,12 +26,15 @@ import {
   type Overlay,
   type TicketPatch,
 } from '@/lib/ticket-overlay';
-import { type Ticket } from '../lib/types';
+import { type Ticket, type Workspace } from '../lib/types';
 import ClientPortal from './client-portal';
 import { LiveStatus } from './live-status';
 import { TicketAlerts } from './ticket-alerts';
 import { View, request, Modal, PRIORITY, views, Avatar, ReplyTarget, SignOutDialog } from './desk-parts/shared';
-import { statusLabel } from '../lib/ticket-status';
+import { isFinished, statusLabel } from '../lib/ticket-status';
+import { ticketNumber } from '../lib/ticket-number';
+import { elapsedLabel } from '../lib/ticket-talon';
+import { PunchedTicket, TicketDispenser } from './talon';
 import { faultLabel, requirementLabel, storedCategory } from '../lib/ticket-category-model';
 import { TicketView } from './desk-parts/ticket-view';
 import { InboxView } from './desk-parts/inbox-view';
@@ -56,6 +59,43 @@ const BULK_WORDS = {
   },
   closed: { one: 'Ticket cerrado', many: 'tickets cerrados', done: 'Se cerraron', failed: 'No se pudieron cerrar' },
 } as const;
+/** What the «Ticket solucionado» notice draws: the ticket's real number, subject and data, and the state it left. */
+type SolvedMoment = { key: number; id: number; subject: string; meta: string; before: string };
+function solvedMomentFor(ticket: Ticket, companies: Workspace['companies'], key: number): SolvedMoment {
+  const company = companies.find(item => item.id === ticket.customerCompanyId)?.name;
+  return {
+    key,
+    id: ticket.id,
+    subject: ticket.subject,
+    meta: [company || ticket.requesterName, ticket.department, elapsedLabel(ticket.createdAt, Date.now())]
+      .filter(Boolean)
+      .join(' · '),
+    before: statusLabel(ticket),
+  };
+}
+/**
+ * The family notice. With a solved ticket the talón goes in a slot above the usual row (icon, text, «Deshacer»); the
+ * drawing is aria-hidden, so the region still announces only the notice's text.
+ */
+function ToastFrame({ moment, children }: { moment: SolvedMoment | null; children: ReactNode }) {
+  if (!moment) return <div className="toast">{children}</div>;
+  return (
+    <div className="toast toast--dibujo">
+      <div className="toast-dibujo" aria-hidden="true">
+        <PunchedTicket
+          key={moment.key}
+          id={moment.id}
+          subject={moment.subject}
+          meta={moment.meta}
+          before={moment.before}
+          after="Solucionado"
+          play
+        />
+      </div>
+      <div className="toast-fila">{children}</div>
+    </div>
+  );
+}
 export default function Desk({
   displayName,
   email,
@@ -129,8 +169,12 @@ export default function Desk({
   const staffMembers = data.members.filter(member => member.role !== 'client' && member.status === 'active');
   const clientMembers = data.members.filter(member => member.role === 'client' && member.status !== 'revoked');
   const [undoAction, setUndoAction] = useState<{ run: () => void } | null>(null);
-  const notify = (message: string, undo: { run: () => void } | null = null) => {
+  // «Ticket solucionado» lleva arriba el talón perforado (app/talon.tsx); los demás avisos van sin dibujo.
+  const [solvedMoment, setSolvedMoment] = useState<SolvedMoment | null>(null);
+  const momentSeq = useRef(0);
+  const notify = (message: string, undo: { run: () => void } | null = null, solved: Ticket | null = null) => {
     setUndoAction(undo);
+    setSolvedMoment(solved ? solvedMomentFor(solved, data.companies, ++momentSeq.current) : null);
     setToast(message);
   };
   useEffect(() => {
@@ -140,12 +184,13 @@ export default function Desk({
         () => {
           setToast('');
           setUndoAction(null);
+          setSolvedMoment(null);
         },
         undoAction ? 10_000 : 4000,
       );
       return () => clearTimeout(t);
     }
-  }, [toast, undoAction]);
+  }, [toast, undoAction, solvedMoment]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
@@ -253,6 +298,7 @@ export default function Desk({
               },
             }
           : null,
+        body.status === 'resolved' && !isFinished(ticket.status) ? ticket : null,
       );
       refresh().catch(() => setError('Cambio guardado. La vista se actualizará sola; no lo reenvíes.'));
       return true;
@@ -268,6 +314,8 @@ export default function Desk({
   const resolveSelected = async (status: 'resolved' | 'closed' = 'resolved') => {
     const ids = [...visibleSelected];
     const words = BULK_WORDS[status];
+    // Solving one ticket from the bar is the same moment as solving it from the ticket: the talón gets punched.
+    const single = status === 'resolved' && ids.length === 1 ? filtered.find(t => t.id === ids[0]) : undefined;
     setBusy(true);
     setError('');
     const results = await Promise.allSettled(ids.map(id => request(`/api/tickets/${id}`, 'PATCH', { status })));
@@ -279,12 +327,12 @@ export default function Desk({
     }
     setBusy(false);
     if (failed.length === 0) {
-      notify(ids.length === 1 ? words.one : `${ids.length} ${words.many}`);
+      notify(ids.length === 1 ? words.one : `${ids.length} ${words.many}`, null, single ?? null);
       setSelected([]);
       return true;
     } else {
       setError(
-        `${words.done} ${ids.length - failed.length} de ${ids.length}. ${words.failed}: ${failed.map(id => `#${String(id).padStart(4, '0')}`).join(', ')}.`,
+        `${words.done} ${ids.length - failed.length} de ${ids.length}. ${words.failed}: ${failed.map(ticketNumber).join(', ')}.`,
       );
       setSelected(failed);
       return false;
@@ -470,8 +518,8 @@ export default function Desk({
           {/* La vista nueva entra con el fundido común (db-view-enter); la key es la vista, no los datos. */}
           <div className="db-view-enter" key={ticketId ? `ticket:${ticketId}` : view}>
             {loading ? (
-              <div className="loading">
-                <LoaderCircle className="spin" />
+              <div className="loading" role="status">
+                <TicketDispenser printing />
                 <p>Preparando tu espacio…</p>
               </div>
             ) : ticketId && !current ? (
@@ -645,7 +693,7 @@ export default function Desk({
       )}
       <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
         {toast && !error && (
-          <div className="toast">
+          <ToastFrame moment={solvedMoment}>
             <CheckCircle2 size={18} aria-hidden="true" />
             {toast}
             {undoAction && (
@@ -662,7 +710,7 @@ export default function Desk({
                 Deshacer
               </button>
             )}
-          </div>
+          </ToastFrame>
         )}
       </div>
       {busy && (
