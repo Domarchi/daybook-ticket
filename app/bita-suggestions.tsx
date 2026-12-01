@@ -23,6 +23,7 @@ import { LoaderCircle } from 'lucide-react';
 import { useState } from 'react';
 import { BitaAvatar } from './bita-avatar';
 import './bita.css';
+import { ticketNumber } from '@/lib/ticket-number';
 
 export function BitaSuggestions({
   ticketId,
@@ -149,10 +150,10 @@ export function BitaSuggestions({
                   <button
                     type="button"
                     className="bita-link"
-                    aria-label={`Abrir el ticket ${item.numero}`}
+                    aria-label={`Abrir el ticket ${ticketNumber(item.numero)}`}
                     onClick={() => onOpenTicket(item.numero)}
                   >
-                    #{item.numero}
+                    {ticketNumber(item.numero)}
                   </button>{' '}
                   {item.asunto}
                   {item.misma_categoria && <span className="bita-tag">misma categoría</span>}

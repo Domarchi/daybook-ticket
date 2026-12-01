@@ -7,9 +7,9 @@ import { describeFulfillmentEvent, formatDay } from '../lib/fulfillment-display'
 import { REQUIREMENTS } from '../lib/ticket-category-model';
 import type { FulfillmentView, OwnFulfillment } from '../lib/fulfillment';
 import { TrackingLine } from './fulfillment-panel';
+import { ticketNumber as number } from '@/lib/ticket-number';
 import './fulfillment-panel.css';
 
-const number = (id: number) => `#${String(id).padStart(4, '0')}`;
 const requirementName = (id: string | null) => REQUIREMENTS.find(item => item.id === id)?.label ?? 'Requerimiento';
 
 function useJson<T>(memberId: string, path: string, refreshKey: string | number | undefined): T | null {

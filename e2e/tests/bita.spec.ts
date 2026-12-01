@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import pg from 'pg';
+import { ticketNumber } from '../../lib/ticket-number';
 import { expectNoSeriousViolations } from '../support/axe';
 import { ASSISTANT_DAILY_LIMIT, BASE_URL, DATABASE_URL, FAKE_ANTHROPIC_PORT } from '../support/env';
 
@@ -369,7 +370,7 @@ test.describe('Bita, the staff assistant', () => {
     await expectNoSeriousViolations(page, 'Bita abierta');
     await page.screenshot({ path: testInfo.outputPath('bita-resumen.png') });
     await panel
-      .getByRole('button', { name: `Abrir el ticket ${overdueId}` })
+      .getByRole('button', { name: `Abrir el ticket ${ticketNumber(overdueId)}` })
       .first()
       .click();
     await expect(page).toHaveURL(new RegExp(`ticket=${overdueId}$`));
@@ -380,7 +381,7 @@ test.describe('Bita, the staff assistant', () => {
     await page.goto(`/?ticket=${targetId}`);
     const suggestions = page.getByRole('region', { name: 'Sugerencias de Bita' });
     await suggestions.getByRole('button', { name: 'Sugerir solución' }).click();
-    await expect(suggestions.getByRole('button', { name: `Abrir el ticket ${similarId}` })).toBeVisible();
+    await expect(suggestions.getByRole('button', { name: `Abrir el ticket ${ticketNumber(similarId)}` })).toBeVisible();
     await expect(suggestions).toContainText('Impresora que no imprime');
     await expectNoSeriousViolations(page, 'Sugerencias de Bita en el ticket');
     await page.screenshot({ path: testInfo.outputPath('bita-sugerencias.png'), fullPage: true });
@@ -390,7 +391,7 @@ test.describe('Bita, the staff assistant', () => {
     await expect(panel.getByText('Revisa la cola de impresión')).toBeVisible();
     await expect(panel).toContainText(`Te quedan ${ASSISTANT_DAILY_LIMIT - 2} mensajes hoy.`);
     await page.screenshot({ path: testInfo.outputPath('bita-pasos.png') });
-    await panel.getByRole('button', { name: `Abrir el ticket ${similarId}` }).click();
+    await panel.getByRole('button', { name: `Abrir el ticket #${similarId}` }).click();
     await expect(page).toHaveURL(new RegExp(`ticket=${similarId}$`));
     await expect(page.getByRole('heading', { name: 'Impresora del segundo piso no imprime', level: 1 })).toBeVisible();
   });

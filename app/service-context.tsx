@@ -40,6 +40,7 @@ import { getDraftOperations } from '@/lib/draft-operations';
 import { AttachmentComposer, MessageAttachments } from './attachments';
 import './service-context.css';
 import { EmptyState, SkeletonList } from './estados';
+import { ticketNumber } from '@/lib/ticket-number';
 
 const LABELS: Record<ServiceResource, string> = {
   profiles: 'Ficha de empresa',
@@ -761,7 +762,7 @@ function AssetHistory({ memberId, asset, onClose }: { memberId: string; asset: E
           {state.items.map(ticket => (
             <li key={ticket.id}>
               <a href={workspaceHome(currentWorkspaceId(), ticket.id)}>
-                #{ticket.id} · {ticket.subject}
+                {ticketNumber(ticket.id)} · {ticket.subject}
               </a>
               <small>{statusLabelCoarse(ticket.status)}</small>
             </li>

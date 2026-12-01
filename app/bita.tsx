@@ -31,6 +31,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEven
 import { BitaAvatar } from './bita-avatar';
 import { BitaActionCard } from './bita-action';
 import { BitaReportDownload } from './bita-report';
+import { ticketNumber } from '@/lib/ticket-number';
 import './bita.css';
 
 type ChatEntry = { id: number; role: 'user' | 'assistant'; content: string; actions?: ChatOffer[] };
@@ -61,7 +62,8 @@ function TextWithLinks({
             key={index}
             type="button"
             className="bita-link"
-            aria-label={`Abrir el ticket ${piece.id}`}
+            // El nombre accesible contiene lo que se lee («#23», «ticket 23»), como pide WCAG 2.5.3.
+            aria-label={piece.text.startsWith('#') ? `Abrir el ticket ${piece.text}` : `Abrir ${piece.text}`}
             onClick={() => onOpenTicket(piece.id)}
           >
             {piece.text}
@@ -313,10 +315,10 @@ export default function Bita({
                                   key={id}
                                   type="button"
                                   className="bita-link"
-                                  aria-label={`Abrir el ticket ${id}`}
+                                  aria-label={`Abrir el ticket ${ticketNumber(id)}`}
                                   onClick={() => openTicket(id)}
                                 >
-                                  #{id}
+                                  {ticketNumber(id)}
                                 </button>
                               ))}
                             </span>

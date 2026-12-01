@@ -1,6 +1,15 @@
 'use client';
 import { readDaybookJson } from '@/lib/browser-json';
-import { STATUS_VIEW_CLASS, STATUS_VIEW_LABELS, solvedCount, statusLabel, statusView } from '@/lib/ticket-status';
+import {
+  STATUS_VIEW_CLASS,
+  STATUS_VIEW_LABELS,
+  isFinished,
+  solvedCount,
+  statusLabel,
+  statusView,
+} from '@/lib/ticket-status';
+import { ticketNumber as number } from '@/lib/ticket-number';
+import { PunchedTicket, TicketStub } from './talon';
 import { domainResponseValidator } from '@/lib/domain-response';
 import { WorkspaceSwitcher } from './workspace-navigation';
 import { currentWorkspaceId } from '@/lib/workspace-client';
@@ -80,7 +89,6 @@ const date = (value: string) =>
   new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(
     new Date(value),
   );
-const number = (id: number) => `#${String(id).padStart(4, '0')}`;
 
 async function post<T = unknown>(path: string, body: unknown): Promise<T> {
   const response = await daybookFetch(
@@ -651,6 +659,17 @@ export default function ClientPortal({
                     refreshKey={current.version}
                   />
                 )}
+                {isFinished(current.status) && (
+                  // El talón perforado, quieto, antes de «¿Cómo fue la atención?».
+                  <div className="client-talon">
+                    <PunchedTicket
+                      id={current.id}
+                      subject={current.subject}
+                      meta={`${current.department} · ${date(current.updatedAt)}`}
+                      after={statusLabel(current)}
+                    />
+                  </div>
+                )}
                 <TicketSatisfactionPanel
                   key={`satisfaction:${data.viewer!.id}:${current.id}`}
                   ticketId={current.id}
@@ -857,11 +876,8 @@ export default function ClientPortal({
                       onClick={() => openTicket(ticket)}
                       disabled={busy}
                     >
-                      <span className="client-row-icon">
-                        <TicketIcon size={20} />
-                      </span>
+                      <TicketStub id={ticket.id} punched={isFinished(ticket.status)} />
                       <span className="client-row-main">
-                        <span className="client-ticket-number">{number(ticket.id)}</span>
                         <strong>{ticket.subject}</strong>
                         <small>
                           {isCompanyManager && `${ticket.requesterName} · `}

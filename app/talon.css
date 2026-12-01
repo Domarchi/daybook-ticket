@@ -1,0 +1,374 @@
+/* El talón perforado (app/talon.tsx). Todo color sale de @daybook/design; el dorado tiene un solo alias:
+   --talon-oro es var(--db-brand) en las superficies normales y var(--db-rail-indicator) sobre el aviso oscuro.
+   Funciona igual en los dos temas porque las variables del paquete ya cambian solas con el tema. */
+
+/* ---- El ticket entero: aviso «Ticket solucionado» y portal del cliente ---- */
+.talon {
+  --talon-oro: var(--db-brand);
+  --talon-fondo: var(--db-surface);
+  --talon-linea: var(--db-border);
+  --talon-muesca: var(--db-surface);
+  --talon-texto: var(--db-text);
+  --talon-suave: var(--db-text-muted);
+  --talon-ok: var(--db-success);
+  --talon-chip: var(--db-success-soft);
+  position: relative;
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr);
+  width: 100%;
+  color: var(--talon-texto);
+  text-align: left;
+}
+.talon-talon,
+.talon-cuerpo {
+  background: var(--talon-fondo);
+  border: 1px solid var(--talon-linea);
+}
+.talon-talon {
+  position: relative;
+  border-right: 0;
+  border-radius: 10px 0 0 10px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--db-space-1);
+  padding: 14px 6px;
+  transform-origin: 100% 0;
+  /* La pose final: perforado y un poco suelto de la línea. */
+  transform: rotate(3deg) translate(-2px, 3px);
+}
+.talon-cuerpo {
+  border-left: 1.5px dashed var(--talon-linea);
+  border-radius: 0 10px 10px 0;
+  padding: 14px 16px;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+/* Las muescas arriba y abajo de la línea perforada. */
+.talon::before,
+.talon::after {
+  content: '';
+  position: absolute;
+  left: 84px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--talon-muesca);
+  border: 1px solid var(--talon-linea);
+  transform: translateX(-50%);
+  z-index: 1;
+}
+.talon::before {
+  top: -8px;
+  clip-path: inset(50% 0 0 0);
+}
+.talon::after {
+  bottom: -8px;
+  clip-path: inset(0 0 50% 0);
+}
+.talon-talon small {
+  font-size: 9px;
+  font-weight: var(--db-weight-semibold);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--talon-suave);
+}
+.talon-num {
+  font-family: var(--db-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--db-weight-semibold);
+  letter-spacing: -0.01em;
+}
+.talon .talon-num {
+  font-size: 17px;
+}
+.talon-hueco {
+  display: block;
+  width: 12px;
+  height: 17px;
+  margin-top: var(--db-space-1);
+  background: var(--talon-oro);
+  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+}
+.talon-golpe {
+  position: absolute;
+  left: 50%;
+  top: -6px;
+  width: 20px;
+  height: 30px;
+  margin-left: -10px;
+  border-radius: 4px 4px 2px 2px;
+  background: var(--talon-texto);
+  opacity: 0;
+}
+.talon-golpe::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  background: var(--talon-texto);
+  clip-path: polygon(50% 100%, 100% 0, 0 0);
+}
+.talon-chip {
+  display: inline-grid;
+  justify-self: start;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--db-space-2);
+  border-radius: var(--db-radius-pill);
+  background: var(--talon-chip);
+  font-size: var(--db-text-overline);
+  font-weight: var(--db-weight-semibold);
+}
+.talon-chip > span {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.talon-chip > span::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.talon-antes {
+  color: var(--talon-suave);
+  opacity: 0;
+}
+.talon-despues {
+  color: var(--talon-ok);
+}
+.talon-asunto {
+  font-weight: var(--db-weight-semibold);
+  font-size: var(--db-text-body);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.talon-meta {
+  font-size: var(--db-text-caption);
+  color: var(--talon-suave);
+}
+
+/* ---- El momento: el aviso de la familia con el dibujo arriba ---- */
+.toast.toast--dibujo {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: var(--db-toast-max-width);
+  padding: 0;
+  overflow: hidden;
+}
+.toast-dibujo {
+  padding: 22px 18px 18px;
+}
+.toast-fila {
+  display: flex;
+  align-items: center;
+  gap: var(--db-space-3);
+  min-height: var(--db-toast-min-height);
+  padding: var(--db-toast-padding-y) var(--db-toast-padding-x);
+  border-top: 1px solid var(--db-toast-border);
+}
+.toast-fila > svg {
+  flex: 0 0 auto;
+  width: var(--db-toast-icon);
+  height: var(--db-toast-icon);
+  color: var(--db-toast-success);
+}
+.toast .talon {
+  --talon-oro: var(--db-rail-indicator);
+  --talon-fondo: var(--db-rail-hover);
+  --talon-linea: var(--db-toast-border);
+  --talon-muesca: var(--db-toast-bg);
+  --talon-texto: var(--db-toast-text);
+  --talon-suave: var(--db-rail-text-muted);
+  --talon-ok: var(--db-toast-success);
+  --talon-chip: var(--db-rail-hover);
+}
+.talon--play .talon-golpe {
+  animation: talon-golpe 0.55s ease-in both;
+}
+.talon--play .talon-hueco {
+  animation: talon-hueco 0.9s ease-out both;
+}
+.talon--play .talon-antes {
+  animation: talon-sale 1s both;
+}
+.talon--play .talon-despues {
+  animation: talon-entra 1s both;
+}
+.talon--play .talon-talon {
+  animation: talon-suelta 1.4s ease-out both;
+}
+@keyframes talon-golpe {
+  0% { transform: translateY(-34px); opacity: 0; }
+  20% { opacity: 1; }
+  50% { transform: translateY(10px); opacity: 1; }
+  100% { transform: translateY(-34px); opacity: 0; }
+}
+@keyframes talon-hueco {
+  0%, 48% { transform: scale(0); }
+  62% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+@keyframes talon-sale {
+  0%, 55% { opacity: 1; }
+  70%, 100% { opacity: 0; }
+}
+@keyframes talon-entra {
+  0%, 55% { opacity: 0; }
+  70%, 100% { opacity: 1; }
+}
+@keyframes talon-suelta {
+  0%, 62% { transform: none; }
+  100% { transform: rotate(3deg) translate(-2px, 3px); }
+}
+
+/* ---- El talón de las listas: tarjetas del celular y «Mis tickets» ---- */
+.talon-stub {
+  --talon-oro: var(--db-brand);
+  --talon-muesca: var(--db-surface);
+  position: relative;
+  display: inline-grid;
+  flex: 0 0 auto;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-width: 56px;
+  min-height: 44px;
+  padding: var(--db-space-2) 6px;
+  border: 1px solid var(--db-border);
+  border-right: 1.5px dashed var(--db-border);
+  border-radius: 7px 0 0 7px;
+  background: var(--db-surface-subtle);
+  color: var(--db-text);
+  line-height: 1;
+}
+.talon-stub .talon-num {
+  font-size: var(--db-text-caption);
+}
+.talon-stub .talon-hueco {
+  width: 7px;
+  height: 10px;
+  margin-top: 1px;
+}
+/* Media muesca en cada punta de la línea perforada. */
+.talon-stub::before,
+.talon-stub::after {
+  content: '';
+  position: absolute;
+  right: -7px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--talon-muesca);
+  border: 1px solid var(--db-border);
+}
+.talon-stub::before {
+  top: -8px;
+  clip-path: inset(50% 50% 0 0);
+}
+.talon-stub::after {
+  bottom: -8px;
+  clip-path: inset(0 50% 50% 0);
+}
+
+/* ---- El dispensador: bandeja vacía y primera carga ---- */
+.talon-dispensador {
+  display: block;
+  margin-inline: auto;
+}
+.talon-d-cuerpo { fill: var(--db-text-soft); }
+.talon-d-pantalla { fill: var(--db-rail-bg); }
+.talon-d-numero {
+  fill: var(--db-rail-indicator);
+  font-family: var(--db-font-mono);
+  font-size: 16px;
+  font-weight: var(--db-weight-semibold);
+}
+.talon-d-boleto { fill: var(--db-surface); stroke: var(--db-border); }
+.talon-d-perforado { stroke: var(--db-border); stroke-dasharray: 2 2.5; }
+.talon-d-rombo { fill: var(--db-brand); }
+.talon-d-linea { fill: var(--db-border); }
+.talon-imprime {
+  animation: talon-imprime 1.8s var(--db-ease-out) infinite;
+}
+@keyframes talon-imprime {
+  0% { transform: translateY(-30px); }
+  45%, 80% { transform: none; }
+  100% { transform: translateY(40px); opacity: 0; }
+}
+
+/* ---- El fondo del acceso ---- */
+.talon-fondo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  /* Tenue y sin bordes duros: se apaga hacia los lados para que no se lea
+     como papel mural ni marque el rectángulo del contenedor. */
+  opacity: 0.5;
+  -webkit-mask-image: radial-gradient(ellipse 70% 65% at 50% 45%, black 35%, transparent 100%);
+  mask-image: radial-gradient(ellipse 70% 65% at 50% 45%, black 35%, transparent 100%);
+}
+.talon-fondo-boleto { fill: none; stroke: var(--db-border); stroke-width: 1; }
+.talon-fondo-perforado { stroke: var(--db-border); stroke-width: 1; stroke-dasharray: 2 3; }
+
+/* Con «reducir movimiento» el dibujo aparece quieto en su pose final; el aviso sale igual. */
+@media (prefers-reduced-motion: reduce) {
+  .talon--play .talon-golpe,
+  .talon--play .talon-hueco,
+  .talon--play .talon-antes,
+  .talon--play .talon-despues,
+  .talon--play .talon-talon,
+  .talon-imprime {
+    animation: none;
+  }
+}
+
+/* ---- Dónde va cada dibujo ---- */
+/* Acceso: los talones quedan detrás de la tarjeta, que no cambia. */
+.auth-main:has(> .talon-fondo) {
+  position: relative;
+  isolation: isolate;
+}
+/* Primera carga: el dispensador imprime mientras el texto de siempre dice qué pasa. */
+.loading > .talon-dispensador {
+  margin-bottom: var(--db-space-1);
+}
+/* Bandeja vacía: el dispensador ocupa el lugar del ícono del vacío común. */
+.inbox-empty .db-empty__icon {
+  width: auto;
+  height: auto;
+  background: none;
+  border-radius: 0;
+}
+.inbox-empty .db-empty__action {
+  flex-direction: column;
+  align-items: center;
+}
+.inbox-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--db-space-2) var(--db-space-4);
+}
+.inbox-empty .db-empty__action small {
+  font-size: var(--db-text-caption);
+  color: var(--db-text-muted);
+}
+.inbox-empty-number {
+  font-family: var(--db-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--db-text);
+}

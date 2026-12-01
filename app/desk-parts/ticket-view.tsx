@@ -23,6 +23,7 @@ import { StaffComposer } from './staff-composer';
 import { BitaSuggestions } from '../bita-suggestions';
 import { navigateDesk } from '@/lib/desk-url';
 import { contactPhoneHref } from '@/lib/contact-phone';
+import { ticketNumber } from '@/lib/ticket-number';
 
 export function TicketView({
   data,
@@ -75,7 +76,7 @@ export function TicketView({
       <div className="page-heading">
         <div>
           <div className="ticket-meta">
-            <span>#{String(current.id).padStart(4, '0')}</span>
+            <span>{ticketNumber(current.id)}</span>
             <Status ticket={current} />
             <Priority priority={current.priority} />
           </div>
@@ -234,7 +235,7 @@ export function TicketView({
             </label>
             {data.viewer && (
               <AssignmentControls
-                key={`${current.id}:${current.version}`}
+                key={`assignment:${current.id}:${current.version}`}
                 ticket={current}
                 members={data.members}
                 viewerId={data.viewer.id}
@@ -246,7 +247,7 @@ export function TicketView({
               />
             )}
             <TicketCategoryPanel
-              key={`${current.id}:${current.version}`}
+              key={`category:${current.id}:${current.version}`}
               ticket={current}
               disabled={busy}
               onSave={category => {

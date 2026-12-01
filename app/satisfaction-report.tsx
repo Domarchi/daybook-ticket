@@ -8,6 +8,7 @@ import { metricsCsvCell, metricsDate, shiftMetricsDate } from '@/lib/agent-metri
 import type { SatisfactionAggregate, SatisfactionReport } from '@/lib/satisfaction-model';
 import './satisfaction.css';
 import { SkeletonList } from './estados';
+import { ticketNumber } from '@/lib/ticket-number';
 
 const number = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 1 });
 const format = (value: number | null, suffix = '') =>
@@ -261,7 +262,7 @@ export function SatisfactionReportPanel({
                 {report.recent.map(row => (
                   <article key={row.id}>
                     <strong>
-                      Ticket #{row.ticketId} · {row.score}/5
+                      Ticket {ticketNumber(row.ticketId)} · {row.score}/5
                     </strong>
                     <small>
                       {row.agent} · {row.company}
