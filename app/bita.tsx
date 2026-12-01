@@ -62,7 +62,8 @@ function TextWithLinks({
             key={index}
             type="button"
             className="bita-link"
-            aria-label={`Abrir el ticket ${piece.id}`}
+            // El nombre accesible contiene lo que se lee («#23», «ticket 23»), como pide WCAG 2.5.3.
+            aria-label={piece.text.startsWith('#') ? `Abrir el ticket ${piece.text}` : `Abrir ${piece.text}`}
             onClick={() => onOpenTicket(piece.id)}
           >
             {piece.text}
@@ -314,7 +315,7 @@ export default function Bita({
                                   key={id}
                                   type="button"
                                   className="bita-link"
-                                  aria-label={`Abrir el ticket ${id}`}
+                                  aria-label={`Abrir el ticket ${ticketNumber(id)}`}
                                   onClick={() => openTicket(id)}
                                 >
                                   {ticketNumber(id)}
