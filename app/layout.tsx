@@ -4,6 +4,7 @@ import '@daybook/design/tokens.css';
 import '@daybook/design/estados.css';
 import '@daybook/design/marca.css';
 import '@daybook/design/riel.css';
+import '@daybook/design/movimiento.css';
 import './globals.css';
 import './service-plus.css';
 import './ticket-chat.css';

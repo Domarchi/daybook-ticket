@@ -32,7 +32,7 @@ import { ClientRequirementsList, ClientRequirementTracking } from './client-requ
 import { REQUIREMENTS } from '@/lib/ticket-category-model';
 import { equipmentLabel } from '@/lib/client-equipment-model';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
@@ -81,7 +81,7 @@ import { useTicketSearch, useTicketConversation, type TicketFilters } from '@/ho
 import { TicketPagination } from './ticket-pagination';
 import { EmptyState, SkeletonList } from './estados';
 import { SignOutDialog } from './desk-parts/shared';
-import { usePrimeraVista } from '@/hooks/use-movimiento';
+import { useCascada, usePrimeraVista } from '@/hooks/use-movimiento';
 
 const PRIORITY: Record<TicketPriority, string> = { low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente' };
 const date = (value: string) =>
@@ -209,6 +209,12 @@ export default function ClientPortal({
     section === 'tickets' && !creating && selectedId === null,
   );
   const visibleTickets = searchResults.items;
+  // La lista de la primera carga entra en cascada (@daybook/design 0.11), una vez; al buscar o filtrar, no.
+  const cascade = useCascada(
+    visibleTickets,
+    searchResults.loading,
+    section === 'tickets' && !creating && selectedId === null,
+  );
   const counts = data.ticketCounts ?? { all: data.tickets.length, active: 0, resolved: 0, closed: 0 };
   const openCount = counts.active;
 
@@ -876,7 +882,10 @@ export default function ClientPortal({
                 <div>
                   {visibleTickets.map(ticket => (
                     <button
-                      className="client-ticket-row"
+                      className={cascade.has(ticket.id) ? 'client-ticket-row db-row-in' : 'client-ticket-row'}
+                      style={
+                        cascade.has(ticket.id) ? ({ '--db-i': cascade.get(ticket.id) } as CSSProperties) : undefined
+                      }
                       key={ticket.id}
                       onClick={() => openTicket(ticket)}
                       disabled={busy}

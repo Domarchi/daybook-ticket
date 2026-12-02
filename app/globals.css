@@ -90,7 +90,6 @@ button.primary,button.secondary,.primary,.secondary{display:inline-flex;align-it
 .queue-tabs{display:flex;align-items:center;gap:25px;padding:0 21px;border-bottom:1px solid var(--line);min-height:56px;overflow-x:auto}
 .queue-tabs button{display:flex;align-items:center;gap:8px;white-space:nowrap;height:56px;padding:2px 0 0;font-size:var(--db-text-caption);position:relative;color:var(--muted)}
 .queue-tabs button.active{color:#11120f;font-weight:var(--db-weight-semibold)}
-.queue-tabs button.active:after{content:'';position:absolute;bottom:0;left:0;right:0;height:2px;background:#11120f}
 .queue-tabs span{font-size:var(--db-text-caption);background:#f7f8f9;color:var(--muted);padding:2px 5px;border-radius:var(--db-radius-small);min-width:19px}
 .queue-tabs .active span{background:#f7f8f9;color:var(--muted)}
 .table-tools{padding:15px 18px;display:flex;align-items:center;justify-content:space-between;gap:10px}

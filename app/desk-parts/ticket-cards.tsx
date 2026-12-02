@@ -1,4 +1,5 @@
 'use client';
+import { type CSSProperties } from 'react';
 import { type Ticket } from '../../lib/types';
 import { isActive, isFinished } from '../../lib/ticket-status';
 import { TicketStub } from '../talon';
@@ -15,6 +16,7 @@ export function TicketCards({
   now,
   onOpen,
   arrived,
+  rowIn,
 }: {
   tickets: Ticket[];
   selected: number[];
@@ -23,6 +25,8 @@ export function TicketCards({
   onOpen: (ticket: Ticket) => void;
   /** Tickets que acaban de llegar por el feed en vivo: salen impresos (app/adentro.css). */
   arrived?: ReadonlySet<number>;
+  /** La cascada de la primera carga (`.db-row-in` de @daybook/design), por ticket. */
+  rowIn?: (id: number) => { className: string; style: CSSProperties } | null;
 }) {
   const allSelected = tickets.length > 0 && tickets.every(ticket => selected.includes(ticket.id));
   return (
@@ -39,10 +43,13 @@ export function TicketCards({
         {tickets.map(ticket => {
           const checked = selected.includes(ticket.id);
           const late = isActive(ticket.status) && sla(ticket, now) === 'Vencido';
+          const printed = arrived?.has(ticket.id);
+          const enter = printed ? null : rowIn?.(ticket.id);
           return (
             <li
               key={ticket.id}
-              className={`ticket-card${checked ? ' is-selected' : ''}${arrived?.has(ticket.id) ? ' is-printed' : ''}`}
+              className={`ticket-card${checked ? ' is-selected' : ''}${printed ? ' is-printed' : ''}${enter ? ` ${enter.className}` : ''}`}
+              style={enter?.style}
             >
               <label className="ticket-card-check">
                 <input

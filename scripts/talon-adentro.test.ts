@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { PLAZO_CERCA, plazoConsumido, plazoDelTicket, plazoTexto } from '../lib/ticket-plazo';
 import { LLEGADAS_MAX, LLEGADA_HOLGURA_MS, ticketsLlegados } from '../lib/ticket-llegadas';
 import { TicketStub } from '../app/talon';
-import { AssigneeBadge, Status } from '../app/desk-parts/shared';
+import { AssigneeBadge, Cifra, Status } from '../app/desk-parts/shared';
 
 const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 const H = 3_600_000;
@@ -111,4 +111,29 @@ test('las duraciones son cortas, solo se anima posición, opacidad y trazo, y ha
   const globals = await read('app/globals.css');
   assert.doesNotMatch(globals, /animation:none!important/);
   assert.doesNotMatch(globals, /transition:none!important/);
+});
+
+test('las piezas comunes de @daybook/design 0.11 están conectadas donde corresponde', async () => {
+  const pkg = JSON.parse(await read('package.json'));
+  assert.equal(pkg.dependencies['@daybook/design'], 'github:Domarchi/daybook-design#v0.11.0');
+  assert.match(await read('app/layout.tsx'), /import '@daybook\/design\/movimiento\.css';/);
+  // La raya del riel va primera dentro de .db-rail-scroll, para cruzar de una sección a otra.
+  assert.match(
+    await read('app/desk-parts/sidebar.tsx'),
+    /<div className="db-rail-scroll">\s*<span ref=\{marker\} className="db-rail-marker" aria-hidden="true" \/>/,
+  );
+  // Las pestañas: el subrayado que se desliza reemplaza al ::after de la pestaña activa.
+  const inbox = await read('app/desk-parts/inbox-view.tsx');
+  assert.match(
+    inbox,
+    /className="queue-tabs db-seg"[\s\S]*?className="db-seg-thumb db-seg-thumb--line" aria-hidden="true"/,
+  );
+  assert.doesNotMatch(await read('app/globals.css'), /\.queue-tabs button\.active:after/);
+  // La cascada es de la primera carga; un ticket que llega por el feed sale impreso, no en cascada.
+  assert.match(inbox, /cascade\.has\(id\) && !arrived\.has\(id\)/);
+});
+
+test('la cifra que cambia va sin clase al montar: no se cuenta desde cero', () => {
+  const html = renderToStaticMarkup(createElement(Cifra, { value: 13 }));
+  assert.equal(html, '<span class="db-cifra"><span>13</span></span>');
 });

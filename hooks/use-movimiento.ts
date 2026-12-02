@@ -1,7 +1,7 @@
 'use client';
 // Los ganchos del movimiento de Ticket por dentro (app/adentro.css). Todos distinguen un cambio real de la primera
 // pintura: lo que ya estaba al montar no se anima, y nada se anima al escribir, buscar, filtrar ni paginar.
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LLEGADA_MS, ticketsLlegados } from '@/lib/ticket-llegadas';
 import { workspaceStorageKey } from '@/lib/workspace-client';
 
@@ -99,4 +99,115 @@ export function usePrimeraVista(scope: string): boolean {
     }
   }, [scope]);
   return primera;
+}
+
+/** Lo que tarda la cascada de @daybook/design (movimiento.css): 180 ms, 30 ms entre filas, hasta la octava. */
+const CASCADA_MS = 180 + 7 * 30 + 100;
+
+/**
+ * Las filas de la primera carga entran en cascada (`.db-row-in` del paquete): cuando reemplazan al esqueleto, una
+ * sola vez por montaje. Devuelve el número de fila de cada ticket de esa carga; al terminar la cascada se vacía.
+ * Lo que llega después (paginar, buscar, filtrar, el feed en vivo) no la usa: un ticket nuevo sale impreso.
+ * `active` es false mientras la lista no se está pidiendo (otra sección): esa espera no cuenta como carga.
+ */
+export function useCascada(
+  items: readonly { id: number }[],
+  loading: boolean,
+  active = true,
+): ReadonlyMap<number, number> {
+  const [cascada, setCascada] = useState<{ hecha: boolean; filas: ReadonlyMap<number, number> }>({
+    hecha: false,
+    filas: new Map(),
+  });
+  let actual = cascada;
+  if (!cascada.hecha && active && !loading) {
+    actual = { hecha: true, filas: new Map(items.map((ticket, index) => [ticket.id, index])) };
+    setCascada(actual);
+  }
+  const { filas } = actual;
+  useEffect(() => {
+    if (!filas.size) return;
+    const timer = setTimeout(() => setCascada(previo => ({ ...previo, filas: new Map() })), CASCADA_MS);
+    return () => clearTimeout(timer);
+  }, [filas]);
+  return filas;
+}
+
+/**
+ * Mide la pieza que se desliza del paquete (la raya del riel o el fondo de un segmentado) hasta el elemento marcado.
+ * Primero pone las variables, después fuerza el cálculo y recién entonces `data-ready`, como pide el contrato de
+ * @daybook/design 0.11: así entra deslizándose y nunca hay un cuadro sin marca. Vuelve a medir cuando cambia
+ * `activo` y cuando cambia el tamaño de lo que se observa.
+ */
+function usePiezaDeslizante<T extends HTMLElement>(
+  activo: string,
+  medir: (pieza: T, contenedor: HTMLElement) => boolean,
+  observar: (contenedor: HTMLElement) => Element[],
+) {
+  const ref = useRef<T>(null);
+  const medirRef = useRef(medir);
+  const observarRef = useRef(observar);
+  useLayoutEffect(() => {
+    medirRef.current = medir;
+    observarRef.current = observar;
+  });
+  useLayoutEffect(() => {
+    const pieza = ref.current;
+    const contenedor = pieza?.parentElement;
+    if (!pieza || !contenedor) return;
+    const ajustar = () => {
+      if (!medirRef.current(pieza, contenedor)) {
+        pieza.removeAttribute('data-ready');
+        return;
+      }
+      if (!pieza.hasAttribute('data-ready')) {
+        void pieza.offsetHeight; // la pieza toma su lugar antes de poder moverse
+        pieza.setAttribute('data-ready', '');
+      }
+    };
+    ajustar();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observador = new ResizeObserver(ajustar);
+    for (const elemento of observarRef.current(contenedor)) observador.observe(elemento);
+    return () => observador.disconnect();
+  }, [activo]);
+  return ref;
+}
+
+/**
+ * La raya dorada del riel (`.db-rail-marker`, primer hijo de `.db-rail-scroll`). Mide la fila marcada respecto de
+ * `.db-rail-scroll`, así cruza de una sección a otra, y observa las tres listas: si una crece (las filas de admin
+ * llegan con los datos), vuelve a medir.
+ */
+export function useRailMarker(activo: string) {
+  return usePiezaDeslizante<HTMLSpanElement>(
+    activo,
+    (pieza, riel) => {
+      const fila = riel.querySelector<HTMLElement>('.db-rail-link[aria-current="page"]');
+      if (!fila) return false;
+      // Nada entre las listas y .db-rail-scroll tiene position: offsetTop ya es respecto del riel.
+      pieza.style.setProperty('--db-rail-marker-y', `${fila.offsetTop}px`);
+      pieza.style.setProperty('--db-rail-marker-h', `${fila.offsetHeight}px`);
+      return true;
+    },
+    riel => [riel, ...riel.querySelectorAll('.db-rail-nav')],
+  );
+}
+
+/**
+ * El subrayado que se desliza en unas pestañas (`.db-seg` + `.db-seg-thumb--line`): mide la pestaña marcada
+ * (`aria-pressed="true"`) respecto del contenedor, que es el que se desplaza en el teléfono.
+ */
+export function useSegThumb(activo: string) {
+  return usePiezaDeslizante<HTMLSpanElement>(
+    activo,
+    (pieza, grupo) => {
+      const opcion = grupo.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (!opcion) return false;
+      pieza.style.setProperty('--db-seg-x', `${opcion.offsetLeft}px`);
+      pieza.style.setProperty('--db-seg-w', `${opcion.offsetWidth}px`);
+      return true;
+    },
+    grupo => [grupo, ...grupo.querySelectorAll('[aria-pressed]')],
+  );
 }

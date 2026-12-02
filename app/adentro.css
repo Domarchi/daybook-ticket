@@ -211,6 +211,44 @@
   }
 }
 
+/* ---- Piezas comunes de @daybook/design 0.11 (movimiento.css y riel.css) ----
+   La raya del riel, la cascada de la primera carga y los números que cambian se pintan como manda el paquete; acá
+   solo va lo que Ticket necesita para alojarlas. */
+
+/* El subrayado de la pestaña marcada se desliza (.db-seg-thumb--line). `.queue-tabs span` pinta las píldoras de
+   los conteos; estas reglas lo apartan del subrayado y de las cifras. En oscuro, el subrayado va en el dorado, como
+   el texto de la pestaña. */
+.queue-tabs {
+  --db-seg-thumb-bg: var(--db-text);
+}
+:root[data-theme='dark'] .queue-tabs {
+  --db-seg-thumb-bg: var(--db-brand);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .queue-tabs {
+    --db-seg-thumb-bg: var(--db-brand);
+  }
+}
+.queue-tabs > .db-seg-thumb {
+  min-width: 0;
+  padding: 0;
+  border-radius: 1px;
+  background: var(--db-seg-thumb-bg);
+}
+.queue-tabs button .db-cifra,
+.queue-tabs button .db-cifra > span {
+  min-width: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+}
+/* La cifra dentro de la píldora del conteo queda centrada, como el número solo de antes. */
+.queue-tabs button > span:has(> .db-cifra) {
+  display: inline-flex;
+  justify-content: center;
+}
+
 /* ---- Movimiento reducido: sin desplazamientos ni escalas; los fundidos cortos quedan, porque dicen qué apareció
    y qué se fue (como riel.css del paquete). Lo demás queda en su pose final. ---- */
 @media (prefers-reduced-motion: reduce) {
