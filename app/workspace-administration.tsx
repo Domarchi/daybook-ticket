@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { workspaceApiPath, workspaceHome, DEFAULT_PILOT_LIMITS, limitsSchema } from '@/lib/workspace-model';
@@ -459,10 +460,7 @@ export function PlatformOperatorConsole() {
             )}
             <p className="commercial-usage-caption">Uso actual / límite acordado</p>
             <QuotaSummary limits={row.limits} usage={row} />
-            <p>
-              Última pasada del programador:{' '}
-              {row.lastJobAt ? new Date(row.lastJobAt).toLocaleString('es-CL') : 'Pendiente'}
-            </p>
+            <p>Última pasada del programador: {row.lastJobAt ? formatDateTime(row.lastJobAt) : 'Pendiente'}</p>
             <form
               key={`${row.workspaceId}:${row.version}`}
               onSubmit={event => {

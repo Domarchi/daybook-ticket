@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { daybookFetch } from '@/lib/browser-request';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -15,14 +16,7 @@ type Health = {
   lastErrorCode?: string | null;
 };
 type State = { config: { remindersEnabled: boolean; remindersActivatedAt: string | null }; health: Health };
-const date = (value?: string | null) =>
-  value
-    ? new Intl.DateTimeFormat('es-CL', {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-        timeZone: 'America/Santiago',
-      }).format(new Date(value))
-    : 'Aún no registrada';
+const date = (value?: string | null) => (value ? formatDateTime(value) : 'Aún no registrada');
 
 async function readSettings(enabled?: boolean): Promise<State> {
   const response = await daybookFetch('/api/notifications/settings', {

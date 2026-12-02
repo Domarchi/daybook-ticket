@@ -4,15 +4,20 @@
  * same corner. Layers: the launcher is 28, under the phone menu's scrim (29) and drawer (30) and under the alert
  * panels (35-60), above the page; the open panel is 70; toasts (90-100) and modal dialogs (top layer) cover both.
  */
+/* The launcher's size and distance from the bottom edge, shared with the room the page keeps free under it. */
+:root {
+  --bita-launcher-height: 48px;
+  --bita-launcher-bottom: var(--space-5);
+}
 .bita-launcher {
   position: fixed;
   right: var(--space-5);
-  bottom: var(--space-5);
+  bottom: var(--bita-launcher-bottom);
   z-index: 28;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 48px;
+  min-height: var(--bita-launcher-height);
   padding: 0 var(--space-4) 0 var(--space-2);
   border: 1px solid var(--color-accent);
   border-radius: var(--db-radius-pill);
@@ -25,9 +30,10 @@
 }
 .bita-launcher:hover { filter: brightness(1.08); }
 .bita-launcher:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-/* Room under the page so its last line (and the reply button) can always scroll above the launcher. */
+/* Room under the page so its last line (and the reply button) can always scroll above the launcher: the launcher's
+   distance from the edge, its height and 24 px of air. On a phone that distance includes the home-indicator area. */
 body:has(.bita-launcher, .bita-panel) .content {
-  padding-bottom: calc(48px + 2 * var(--space-5));
+  padding-bottom: calc(var(--bita-launcher-bottom) + var(--bita-launcher-height) + 24px);
 }
 .bita-avatar { flex: 0 0 auto; display: block; }
 
@@ -168,7 +174,8 @@ body:has(.bita-launcher, .bita-panel) .content {
 .bita-suggestions-note { margin: var(--space-2) 0 0; color: var(--color-text-muted); font-size: var(--db-text-caption); }
 
 @media (max-width: 750px) {
-  .bita-launcher { right: var(--space-4); bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); }
+  :root { --bita-launcher-bottom: calc(var(--space-4) + env(safe-area-inset-bottom)); }
+  .bita-launcher { right: var(--space-4); }
   .bita-panel { inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0; }
   .bita-header { padding-top: max(var(--space-3), env(safe-area-inset-top)); }
   .bita-footer { padding-bottom: max(var(--space-3), env(safe-area-inset-bottom)); }

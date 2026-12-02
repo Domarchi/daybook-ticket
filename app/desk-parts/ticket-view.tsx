@@ -388,6 +388,7 @@ export function TicketView({
       <TicketActivity
         key={`activity:${accessKey}:${current.id}:${current.version}`}
         ticketId={current.id}
+        assigneeMemberId={current.assigneeMemberId ?? null}
         members={data.members}
         companies={data.companies || []}
       />

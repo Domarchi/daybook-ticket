@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { readDaybookJson } from '@/lib/browser-json';
 import { domainResponseValidator } from '@/lib/domain-response';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -994,9 +995,7 @@ function TicketTasksPanel({
               <small>
                 {task.assigneeName ?? 'Sin responsable'} ·{' '}
                 {task.status === 'done' ? 'Completada' : task.status === 'cancelled' ? 'Cancelada' : 'Pendiente'}
-                {task.dueAt
-                  ? ` · ${new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Santiago' }).format(new Date(task.dueAt))}`
-                  : ''}
+                {task.dueAt ? ` · ${formatDateTime(task.dueAt)}` : ''}
               </small>
             </div>
             <button type="button" className="text-button" disabled={busy} onClick={() => setEditing(task)}>

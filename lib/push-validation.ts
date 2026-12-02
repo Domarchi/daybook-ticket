@@ -63,6 +63,7 @@ export const PUSH_EVENTS = [
   'client_replied',
   'member_mentioned',
   'ticket_followed_update',
+  'ticket_assigned',
 ] as const;
 export function classifyPushFailure(
   error: unknown,

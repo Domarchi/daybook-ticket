@@ -1,11 +1,12 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { readDaybookJson } from '@/lib/browser-json';
 import {
+  CLIENT_STATUS_FILTERS,
   STATUS_VIEW_CLASS,
-  STATUS_VIEW_LABELS,
+  clientStatusLabel,
   isFinished,
   solvedCount,
-  statusLabel,
   statusView,
 } from '@/lib/ticket-status';
 import { ticketNumber as number } from '@/lib/ticket-number';
@@ -84,10 +85,7 @@ import { SignOutDialog } from './desk-parts/shared';
 import { useCascada, usePrimeraVista } from '@/hooks/use-movimiento';
 
 const PRIORITY: Record<TicketPriority, string> = { low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente' };
-const date = (value: string) =>
-  new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(
-    new Date(value),
-  );
+const date = (value: string) => formatDateTime(value, 'compact');
 
 /**
  * El talón perforado de un ticket terminado, antes de «¿Cómo fue la atención?». La primera vez que el cliente lo ve
@@ -101,7 +99,7 @@ function PortalTalon({ ticket, memberId }: { ticket: Ticket; memberId: string })
       id={ticket.id}
       subject={ticket.subject}
       meta={`${ticket.department} · ${date(ticket.updatedAt)}`}
-      after={statusLabel(ticket)}
+      after={clientStatusLabel(ticket)}
       play={play}
     />
   );
@@ -120,7 +118,7 @@ function Badge({ ticket }: { ticket: Pick<Ticket, 'status' | 'assigneeMemberId'>
   return (
     <span className={`status ${STATUS_VIEW_CLASS[statusView(ticket)]}`}>
       <span />
-      {statusLabel(ticket)}
+      {clientStatusLabel(ticket)}
     </span>
   );
 }
@@ -194,6 +192,9 @@ export default function ClientPortal({
   const [replyTarget, setReplyTarget] = useState<{ memberId: string; ticketId: number; message: Message } | null>(null);
   const conversation = useTicketConversation(data.viewer?.id, accessKey, selectedId, feedKey);
   const current = conversation.ticket;
+  // The help centre is the knowledge base: while that feature is paused the tab would lead to an empty page.
+  const helpAvailable = Boolean(data.evolution?.features.knowledge);
+  const shown = section === 'help' && !helpAvailable ? 'tickets' : section;
   const searchResults = useTicketSearch(
     data.viewer?.id,
     {
@@ -206,14 +207,14 @@ export default function ClientPortal({
       agent: 'all',
     },
     feedKey,
-    section === 'tickets' && !creating && selectedId === null,
+    shown === 'tickets' && !creating && selectedId === null,
   );
   const visibleTickets = searchResults.items;
   // La lista de la primera carga entra en cascada (@daybook/design 0.11), una vez; al buscar o filtrar, no.
   const cascade = useCascada(
     visibleTickets,
     searchResults.loading,
-    section === 'tickets' && !creating && selectedId === null,
+    shown === 'tickets' && !creating && selectedId === null,
   );
   const counts = data.ticketCounts ?? { all: data.tickets.length, active: 0, resolved: 0, closed: 0 };
   const openCount = counts.active;
@@ -372,19 +373,21 @@ export default function ClientPortal({
         </button>
         <nav aria-label="Portal de clientes">
           <button
-            className={section === 'tickets' ? 'is-active' : ''}
+            className={shown === 'tickets' ? 'is-active' : ''}
             onClick={() => navigate('tickets')}
             disabled={busy}
           >
             <TicketIcon size={17} />
             {isCompanyManager ? 'Tickets de mi empresa' : 'Mis tickets'}
           </button>
-          <button className={section === 'help' ? 'is-active' : ''} onClick={() => navigate('help')} disabled={busy}>
-            <BookOpen size={17} />
-            Centro de ayuda
-          </button>
+          {helpAvailable && (
+            <button className={shown === 'help' ? 'is-active' : ''} onClick={() => navigate('help')} disabled={busy}>
+              <BookOpen size={17} />
+              Centro de ayuda
+            </button>
+          )}
           <button
-            className={section === 'security' ? 'is-active' : ''}
+            className={shown === 'security' ? 'is-active' : ''}
             onClick={() => navigate('security')}
             disabled={busy}
           >
@@ -440,7 +443,7 @@ export default function ClientPortal({
           />
         </div>
 
-        {section === 'security' ? (
+        {shown === 'security' ? (
           <>
             <div className="client-heading">
               <h1 ref={headingRef} tabIndex={-1}>
@@ -725,7 +728,7 @@ export default function ClientPortal({
               </aside>
             </div>
           </>
-        ) : section === 'help' ? (
+        ) : shown === 'help' ? (
           <>
             <div className="client-heading">
               <div>
@@ -852,10 +855,11 @@ export default function ClientPortal({
                   onChange={event => setFilter(event.target.value)}
                 >
                   <option value="all">Todos los estados</option>
-                  <option value="unassigned">{STATUS_VIEW_LABELS.unassigned}</option>
-                  <option value="inprogress">{STATUS_VIEW_LABELS.in_progress}</option>
-                  <option value="resolved">{STATUS_VIEW_LABELS.resolved}</option>
-                  <option value="closed">{STATUS_VIEW_LABELS.closed}</option>
+                  {CLIENT_STATUS_FILTERS.map(option => (
+                    <option key={option.queue} value={option.queue}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
               </div>
               {searchResults.error ? (
@@ -916,11 +920,13 @@ export default function ClientPortal({
               />
             </section>
             <EmailInboundPanel key={`inbound:${data.viewer!.id}`} memberId={data.viewer!.id} />
-            <button className="client-resource-link" onClick={() => navigate('help')}>
-              <BookOpen size={19} />
-              <span>Ir al centro de ayuda</span>
-              <ArrowRight size={17} />
-            </button>
+            {helpAvailable && (
+              <button className="client-resource-link" onClick={() => navigate('help')}>
+                <BookOpen size={19} />
+                <span>Ir al centro de ayuda</span>
+                <ArrowRight size={17} />
+              </button>
+            )}
           </>
         )}
         <footer className="client-footer">
