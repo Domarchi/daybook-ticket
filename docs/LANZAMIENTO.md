@@ -24,7 +24,9 @@ Guías: [administrador](GUIA_ADMINISTRADOR.md) y [empleado](GUIA_EMPLEADO.md). I
 - [x] **Recuperar contraseñas:** se eligió el enlace que crea el administrador ([guía](GUIA_ADMINISTRADOR.md#olvidó-su-contraseña)). El correo sigue apagado.
 - [ ] **Capacidad de Neon:** comparar el ritmo de horas activas con el cómputo mensual del plan y decidir si se permite autoescalar sobre 0,25 CU ([LOAD_TEST.md](LOAD_TEST.md)).
 - [ ] **Uso de empresa en Vercel:** revisar que el plan de Vercel permita uso comercial y el volumen de despliegues.
-- [ ] **Grupo piloto:** un área de 10 a 30 personas durante una semana antes de sumar al resto.
+- [x] **Cómo llega a cada persona** (30 nov): enlace personal por correo corporativo con combinación de correspondencia, anuncio previo de cada empresa cliente, dominio propio y piloto antes del resto. Textos y orden en [KIT_LANZAMIENTO.md](KIT_LANZAMIENTO.md).
+- [ ] **Grupo piloto:** elegir el área (10 a 30 personas) y la empresa.
+- [ ] **Dominio propio:** elegir la dirección y configurarla antes del piloto ([DOMINIO_PROPIO.md](DOMINIO_PROPIO.md)).
 
 ## Antes del día del lanzamiento
 
@@ -33,15 +35,15 @@ Guías: [administrador](GUIA_ADMINISTRADOR.md) y [empleado](GUIA_EMPLEADO.md). I
 - [ ] **Respaldos:** hacer un respaldo nuevo y copiarlo **fuera** de este computador.
 - [ ] **Empresas:** crearlas con el nombre que aparecerá en los informes.
 - [ ] **Planillas por grupo:** con ID, tipo y serie de cada equipo. Revisarlas con «Revisar archivo» antes de crear las invitaciones.
-- [ ] **Canal de entrega de los enlaces:** acordar por dónde llegan (correo corporativo, chat). Nunca un archivo compartido.
-- [ ] **Guía del empleado:** enviarla junto con el enlace.
+- [ ] **Anuncio de cada empresa:** enviado al menos un día antes de los enlaces (texto 1 del [kit](KIT_LANZAMIENTO.md)).
+- [ ] **Guía del empleado:** enviarla junto con el anuncio.
 - [ ] **Equipo de soporte:** confirmar quiénes atienden la bandeja la primera semana y que tienen su cuenta activa.
 
 ## El día del lanzamiento
 
-1. **Comprobar producción:** `curl https://daybook-ticket.vercel.app/api/health` (y `?deep=1`).
+1. **Comprobar producción:** `curl https://[dominio]/api/health` (y `?deep=1`), con el dominio propio ya activo.
 2. **Importar** el grupo del día y descargar los enlaces.
-3. **Repartir los enlaces** y la guía del empleado.
+3. **Enviar los enlaces** por correo corporativo, uno por persona (texto 2 del [kit](KIT_LANZAMIENTO.md)).
 4. **Durante el día,** revisar «Invitaciones pendientes» y el filtro «Sin serie» en Equipos.
 5. **Al final del día,** renovar los enlaces vencidos de quienes no alcanzaron a entrar.
 
