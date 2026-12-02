@@ -80,9 +80,17 @@ test('los dibujos solo usan colores del paquete de diseño', async () => {
   const read = (file: string) => readFile(new URL(`../${file}`, import.meta.url), 'utf8');
   // El talón y el mesón del acceso. En las hojas no cabe ningún hexadecimal; en el código, ninguno de seis cifras
   // (los números de ticket como #0042 sí).
-  for (const sheet of ['app/talon.css', 'app/meson.css'])
+  // También el movimiento de Ticket por dentro (app/adentro.css y sus ganchos y cuentas).
+  for (const sheet of ['app/talon.css', 'app/meson.css', 'app/adentro.css'])
     assert.doesNotMatch(await read(sheet), /#[0-9a-f]{3,8}\b/i, `${sheet} sin hexadecimales`);
-  for (const code of ['app/talon.tsx', 'app/meson.tsx', 'lib/ticket-meson.ts'])
+  for (const code of [
+    'app/talon.tsx',
+    'app/meson.tsx',
+    'lib/ticket-meson.ts',
+    'hooks/use-movimiento.ts',
+    'lib/ticket-plazo.ts',
+    'lib/ticket-llegadas.ts',
+  ])
     assert.doesNotMatch(await read(code), /#[0-9a-f]{6}\b/i, `${code} sin hexadecimales`);
   const css = await read('app/talon.css');
   assert.match(css, /--talon-oro: var\(--db-brand\)/);

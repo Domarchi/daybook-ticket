@@ -4,6 +4,7 @@ import '@daybook/design/tokens.css';
 import '@daybook/design/estados.css';
 import '@daybook/design/marca.css';
 import '@daybook/design/riel.css';
+import '@daybook/design/movimiento.css';
 import './globals.css';
 import './service-plus.css';
 import './ticket-chat.css';
@@ -17,6 +18,7 @@ import './combobox.css';
 import './settings-nav.css';
 import './talon.css';
 import './meson.css';
+import './adentro.css';
 import { ThemeBootstrap } from './evolution-controls';
 
 // Geist, the Daybook family typeface (see @daybook/design). The variables go on

@@ -7,10 +7,26 @@
 // colores sueltos: todo sale de @daybook/design) y se importan en app/layout.tsx.
 import { ticketDigits, ticketNumber } from '@/lib/ticket-number';
 
-/** El talón de las listas: el número y, si el ticket ya se solucionó, el hueco en forma de rombo. */
-export function TicketStub({ id, punched }: { id: number; punched: boolean }) {
+/**
+ * El talón de las listas: el número y, si el ticket ya se solucionó, el hueco en forma de rombo. `mini` es el talón
+ * chico de la cabecera del ticket; con `play` el rombo se perfora (300 ms) en vez de aparecer ya hecho.
+ */
+export function TicketStub({
+  id,
+  punched,
+  mini = false,
+  play = false,
+}: {
+  id: number;
+  punched: boolean;
+  mini?: boolean;
+  play?: boolean;
+}) {
+  const className = ['talon-stub', mini && 'talon-stub--mini', punched && 'is-punched', punched && play && 'is-playing']
+    .filter(Boolean)
+    .join(' ');
   return (
-    <span className={punched ? 'talon-stub is-punched' : 'talon-stub'}>
+    <span className={className}>
       <span className="talon-num">{ticketNumber(id)}</span>
       {punched && <span className="talon-hueco" aria-hidden="true" />}
     </span>

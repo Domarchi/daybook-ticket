@@ -32,8 +32,9 @@ test('la tarjeta «SLA vencido» usa el color de peligro y lleva a la cola de ve
     /\.stat-card-link::after\{content:"";position:absolute;inset:0;/,
     'toda la tarjeta se puede pulsar',
   );
-  // Las cifras, tal cual: «3», no «03».
-  assert.match(shared, /<strong>\{value\}<\/strong>/);
+  // Las cifras, tal cual: «3», no «03». Cambian con la cifra común del paquete (.db-cifra).
+  assert.match(shared, /<strong>\s*<Cifra value=\{value\} \/>\s*<\/strong>/);
+  assert.match(shared, /<span key=\{value\}[^>]*>\s*\{value\}\s*<\/span>/);
   assert.doesNotMatch(shared, /padStart\(2, '0'\)/);
 });
 

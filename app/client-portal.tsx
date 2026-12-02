@@ -32,7 +32,7 @@ import { ClientRequirementsList, ClientRequirementTracking } from './client-requ
 import { REQUIREMENTS } from '@/lib/ticket-category-model';
 import { equipmentLabel } from '@/lib/client-equipment-model';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
@@ -81,12 +81,31 @@ import { useTicketSearch, useTicketConversation, type TicketFilters } from '@/ho
 import { TicketPagination } from './ticket-pagination';
 import { EmptyState, SkeletonList } from './estados';
 import { SignOutDialog } from './desk-parts/shared';
+import { useCascada, usePrimeraVista } from '@/hooks/use-movimiento';
 
 const PRIORITY: Record<TicketPriority, string> = { low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente' };
 const date = (value: string) =>
   new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(
     new Date(value),
   );
+
+/**
+ * El talón perforado de un ticket terminado, antes de «¿Cómo fue la atención?». La primera vez que el cliente lo ve
+ * en este navegador, la perforadora baja y deja el rombo; las siguientes, está quieto en su pose final. Se monta con
+ * `key` por ticket.
+ */
+function PortalTalon({ ticket, memberId }: { ticket: Ticket; memberId: string }) {
+  const play = usePrimeraVista(`${memberId}.${ticket.id}`);
+  return (
+    <PunchedTicket
+      id={ticket.id}
+      subject={ticket.subject}
+      meta={`${ticket.department} · ${date(ticket.updatedAt)}`}
+      after={statusLabel(ticket)}
+      play={play}
+    />
+  );
+}
 
 async function post<T = unknown>(path: string, body: unknown): Promise<T> {
   const response = await daybookFetch(
@@ -190,6 +209,12 @@ export default function ClientPortal({
     section === 'tickets' && !creating && selectedId === null,
   );
   const visibleTickets = searchResults.items;
+  // La lista de la primera carga entra en cascada (@daybook/design 0.11), una vez; al buscar o filtrar, no.
+  const cascade = useCascada(
+    visibleTickets,
+    searchResults.loading,
+    section === 'tickets' && !creating && selectedId === null,
+  );
   const counts = data.ticketCounts ?? { all: data.tickets.length, active: 0, resolved: 0, closed: 0 };
   const openCount = counts.active;
 
@@ -657,15 +682,9 @@ export default function ClientPortal({
                     refreshKey={current.version}
                   />
                 )}
-                {isFinished(current.status) && (
-                  // El talón perforado, quieto, antes de «¿Cómo fue la atención?».
+                {isFinished(current.status) && data.viewer && (
                   <div className="client-talon">
-                    <PunchedTicket
-                      id={current.id}
-                      subject={current.subject}
-                      meta={`${current.department} · ${date(current.updatedAt)}`}
-                      after={statusLabel(current)}
-                    />
+                    <PortalTalon key={current.id} ticket={current} memberId={data.viewer.id} />
                   </div>
                 )}
                 <TicketSatisfactionPanel
@@ -863,7 +882,10 @@ export default function ClientPortal({
                 <div>
                   {visibleTickets.map(ticket => (
                     <button
-                      className="client-ticket-row"
+                      className={cascade.has(ticket.id) ? 'client-ticket-row db-row-in' : 'client-ticket-row'}
+                      style={
+                        cascade.has(ticket.id) ? ({ '--db-i': cascade.get(ticket.id) } as CSSProperties) : undefined
+                      }
                       key={ticket.id}
                       onClick={() => openTicket(ticket)}
                       disabled={busy}
