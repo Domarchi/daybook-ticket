@@ -4,8 +4,8 @@
 
 .fondo-meson {
   --talon-oro: var(--db-brand);
-  --fondo-foco: 6%;
-  --fondo-patron: 0.3;
+  --fondo-foco: 10%;
+  --fondo-patron: 0.5;
   position: fixed;
   inset: 0;
   z-index: -1;
@@ -14,13 +14,11 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .fondo-meson {
-    --fondo-foco: 10%;
-    --fondo-patron: 0.45;
+    --fondo-patron: 0.55;
   }
 }
 :root[data-theme='dark'] .fondo-meson {
-  --fondo-foco: 10%;
-  --fondo-patron: 0.45;
+  --fondo-patron: 0.55;
 }
 
 /* El foco: el mismo dorado del acceso, arriba a la derecha, donde no hay datos. Su centro queda un poco bajo la
@@ -49,7 +47,7 @@
 /* En el teléfono, solo la esquina de arriba: menos talones y un foco más chico. */
 @media (max-width: 750px) {
   .fondo-meson {
-    --fondo-patron: 0.24;
+    --fondo-patron: 0.4;
   }
   .fondo-meson-foco {
     background: radial-gradient(
@@ -63,12 +61,12 @@
     mask-image: radial-gradient(ellipse 85% 38% at 100% 0%, black 10%, transparent 100%);
   }
   :root[data-theme='dark'] .fondo-meson {
-    --fondo-patron: 0.36;
+    --fondo-patron: 0.44;
   }
 }
 @media (max-width: 750px) and (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .fondo-meson {
-    --fondo-patron: 0.36;
+    --fondo-patron: 0.44;
   }
 }
 
