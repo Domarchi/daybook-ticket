@@ -6,6 +6,7 @@ import {
   type IntakeSubmission,
 } from './access-request-model';
 import type { FormIntake, IntakeResult, PulledInvitation } from './access-requests';
+import { buildInvitationEmail, DAYBOOK_MARK_CID, DAYBOOK_MARK_PNG_BASE64 } from './invitation-email';
 
 export interface FormIntakeDependencies {
   findIntake: (keyHash: string) => Promise<FormIntake | null>;
@@ -75,14 +76,32 @@ export function createFormIntakeHandler(dependencies: FormIntakeDependencies) {
     await dependencies.rateLimit(intake);
     if ('pull' in parsed.data) {
       const pulled = await dependencies.pull(intake, parsed.data.max);
-      return reply({
-        invitations: pulled.invitations.map(item => ({
+      const invitations = pulled.invitations.map(item => {
+        // The finished email travels with the link, so every Daybook invitation looks the
+        // same whether the app or the form's script sends it (lib/invitation-email.ts).
+        const mail = buildInvitationEmail({
+          product: 'ticket',
+          name: item.name,
+          email: item.email,
+          url: item.url,
+          expiresAt: item.expiresAt,
+          siteUrl: dependencies.siteUrl || new URL(item.url).origin,
+        });
+        return {
           responseId: item.responseId,
           name: item.name,
           email: item.email,
           inviteUrl: item.url,
           expiresAtText: invitationExpiryText(item.expiresAt),
-        })),
+          subject: mail.subject,
+          text: mail.text,
+          html: mail.html,
+        };
+      });
+      return reply({
+        invitations,
+        // Sent once per batch; the script attaches it under this Content-ID.
+        mark: invitations.length ? { cid: DAYBOOK_MARK_CID, pngBase64: DAYBOOK_MARK_PNG_BASE64 } : null,
         remaining: pulled.remaining,
         siteUrl: dependencies.siteUrl ?? null,
       });

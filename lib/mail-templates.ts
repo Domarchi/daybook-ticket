@@ -1,6 +1,7 @@
 import type { NotificationEvent } from './mail';
 import { REMINDER_REASON_LABELS } from './reminders-policy';
 import { ESCALATION_LABELS } from './escalation-policy';
+import { buildInvitationEmail, DAYBOOK_MARK_CID, DAYBOOK_MARK_PNG_BASE64 } from './invitation-email';
 
 export type MailEnvironment = 'production' | 'qa';
 export interface MailPayload {
@@ -72,8 +73,43 @@ export function buildMailPayload(input: {
   metadata?: MailMetadata;
   replyTo?: string;
   brandName?: string;
+  /** Invitations only: when the link expires. With it, the family invitation mould is used. */
+  expiresAt?: string | null;
 }): MailPayload {
   const brand = (input.brandName || 'Daybook Ticket').slice(0, 120);
+  if (input.event === 'invitation' && input.expiresAt && Number.isFinite(Date.parse(input.expiresAt))) {
+    const mail = buildInvitationEmail({
+      product: 'ticket',
+      email: input.to,
+      url: input.url,
+      expiresAt: input.expiresAt,
+      siteUrl: new URL(input.url).origin,
+      organization: brand === 'Daybook Ticket' ? null : brand,
+      signature: brand === 'Daybook Ticket' ? 'Soporte TI' : brand,
+      // App mail comes from the notification sender; replies do not reach whoever invited.
+      replyable: false,
+    });
+    return {
+      from: input.from,
+      to: [input.to],
+      subject: mail.subject,
+      text: mail.text,
+      html: mail.html,
+      attachments: [
+        {
+          filename: 'daybook.png',
+          content: DAYBOOK_MARK_PNG_BASE64,
+          content_type: 'image/png',
+          content_id: DAYBOOK_MARK_CID,
+        },
+      ],
+      tags: [
+        { name: 'app', value: 'daybook_ticket' },
+        { name: 'environment', value: input.environment },
+        { name: 'outbox_id', value: input.id },
+      ],
+    };
+  }
   const brandHeader =
     brand === 'Daybook Ticket'
       ? 'DAYBOOK<br><span style="font-size:12px;letter-spacing:3px;color:#efc56e">TICKET</span>'

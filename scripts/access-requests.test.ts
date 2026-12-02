@@ -117,7 +117,9 @@ const pulled = [
   },
 ];
 
-function handler(overrides: { intake?: FormIntake | null; result?: IntakeResult; limited?: boolean } = {}) {
+function handler(
+  overrides: { intake?: FormIntake | null; result?: IntakeResult; limited?: boolean; pulled?: typeof pulled } = {},
+) {
   const { key, hash } = generateIntakeKey();
   const calls = { find: [] as string[], receive: 0, rate: 0, pull: [] as number[] };
   const intake: FormIntake | null =
@@ -139,7 +141,7 @@ function handler(overrides: { intake?: FormIntake | null; result?: IntakeResult;
     },
     pull: async (_intake, max) => {
       calls.pull.push(max);
-      return { invitations: pulled, remaining: 3 };
+      return { invitations: overrides.pulled ?? pulled, remaining: 3 };
     },
     siteUrl: 'https://daybook.example',
   });
@@ -199,4 +201,13 @@ test('an answer is only stored; links come back only when the script picks up ap
   assert.equal(pickup.invitations[0].inviteUrl, 'https://daybook.example/login?invite=x');
   assert.equal(pickup.invitations[0].email, 'ana.perez@gmail.com');
   assert.match(pickup.invitations[0].expiresAtText, /^5 de diciembre de 2026\D+18:30$/);
+  // The finished family email travels with the link; the symbol only once per batch.
+  assert.equal(pickup.invitations[0].subject, 'Activa tu cuenta de Daybook Ticket');
+  assert.match(pickup.invitations[0].html, /href="https:\/\/daybook\.example\/login\?invite=x"/);
+  assert.match(pickup.invitations[0].html, /cid:daybook-mark/);
+  assert.match(pickup.invitations[0].text, /^Hola Ana:/);
+  assert.equal(pickup.mark.cid, 'daybook-mark');
+  assert.ok(pickup.mark.pngBase64.length > 1000);
+  const empty = handler({ pulled: [] });
+  assert.equal((await (await empty.post({ pull: true, max: 10 })).json()).mark, null);
 });

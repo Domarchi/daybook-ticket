@@ -25,6 +25,8 @@ var PREGUNTAS = {
   company: 'Empresa u obra',
 };
 var POR_TANDA = 25;
+/** Nombre con el que llegan las invitaciones (el correo sigue siendo el tuyo). */
+var NOMBRE_REMITENTE = 'Soporte TI · Daybook';
 
 /** Ejecuta una vez a mano: crea el aviso al enviar el formulario y la revisión de cada hora. */
 function instalar() {
@@ -105,7 +107,7 @@ function enviarAprobadasAhora() {
       }
       r.body.invitations.forEach(function (invitacion) {
         try {
-          escribirInvitacion(invitacion, r.body.siteUrl);
+          escribirInvitacion(invitacion, r.body.siteUrl, r.body.mark);
         } catch (err) {
           // El enlace no se guarda en ningún lado: en Daybook, «Renovar enlace» en la fila de esa persona.
           Logger.log('No se pudo escribir a la respuesta %s: %s', invitacion.responseId, String(err));
@@ -164,7 +166,24 @@ function llamarDaybook(payload) {
   }
 }
 
-function escribirInvitacion(invitacion, siteUrl) {
+function escribirInvitacion(invitacion, siteUrl, marca) {
+  // Daybook manda el correo ya armado (el mismo molde de las invitaciones de la app):
+  // aquí solo se adjunta el símbolo y se envía o se deja en borradores.
+  if (invitacion.html && invitacion.subject && invitacion.text) {
+    var opciones = { htmlBody: invitacion.html, name: NOMBRE_REMITENTE };
+    if (marca && marca.cid && marca.pngBase64) {
+      opciones.inlineImages = {};
+      opciones.inlineImages[marca.cid] = Utilities.newBlob(
+        Utilities.base64Decode(marca.pngBase64),
+        'image/png',
+        'daybook.png',
+      );
+    }
+    if (modoCorreo() === 'enviar') GmailApp.sendEmail(invitacion.email, invitacion.subject, invitacion.text, opciones);
+    else GmailApp.createDraft(invitacion.email, invitacion.subject, invitacion.text, opciones);
+    return;
+  }
+  // Respaldo para un Daybook anterior que solo manda el enlace.
   var nombre = invitacion.name.split(/\s+/)[0] || invitacion.name;
   var asunto = 'Activa tu cuenta de Daybook Ticket';
   var texto =
@@ -177,13 +196,10 @@ function escribirInvitacion(invitacion, siteUrl) {
     'Vence el ' +
     invitacion.expiresAtText +
     '. No lo reenvíes: quien lo abra puede crear tu cuenta.\n\n' +
-    '1. Abre el enlace y elige una contraseña.\n' +
-    '2. Registra tu equipo: el número de serie está en la etiqueta del fabricante, debajo o detrás del equipo.\n' +
-    '3. Para pedir ayuda, toca «Nuevo ticket».\n\n' +
     'Después entra siempre por ' +
     siteUrl +
     ' con este correo y tu contraseña.\n\n' +
-    '¿El enlace venció o no funciona? Responde este correo y te enviamos uno nuevo.';
-  if (modoCorreo() === 'enviar') GmailApp.sendEmail(invitacion.email, asunto, texto);
-  else GmailApp.createDraft(invitacion.email, asunto, texto);
+    '¿El enlace venció? Responde este correo y te enviamos uno nuevo.';
+  if (modoCorreo() === 'enviar') GmailApp.sendEmail(invitacion.email, asunto, texto, { name: NOMBRE_REMITENTE });
+  else GmailApp.createDraft(invitacion.email, asunto, texto, { name: NOMBRE_REMITENTE });
 }

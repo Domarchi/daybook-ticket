@@ -1,3 +1,4 @@
+import { invitationExpiryText } from './invitation-email';
 import { z } from 'zod';
 import { looseKey } from './member-import-model';
 
@@ -114,14 +115,7 @@ export function approvalProblem(input: { email: string | null; companyId: string
 }
 
 /** «5 de diciembre de 2026 a las 18:30», Chile time, 24 h. */
-export function invitationExpiryText(expiresAt: string): string {
-  return new Intl.DateTimeFormat('es-CL', {
-    timeZone: 'America/Santiago',
-    dateStyle: 'long',
-    timeStyle: 'short',
-    hourCycle: 'h23',
-  }).format(new Date(expiresAt));
-}
+export { invitationExpiryText };
 
 /** Text the administrator copies into WhatsApp for someone who left no Gmail. */
 export function invitationMessage(input: { name: string; url: string; expiresAt: string; siteUrl: string }): string {
