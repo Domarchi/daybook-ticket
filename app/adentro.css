@@ -131,6 +131,10 @@
 }
 
 /* ---- Resumen: las barras y el anillo se llenan al abrir ---- */
+/* El riel de la barra seguía en el gris claro fijo de globals.css y en oscuro se veía blanco. */
+.bar-track {
+  background: var(--db-bg);
+}
 .bar-track > span {
   transform-origin: 0 50%;
   animation: adentro-llena 280ms var(--db-ease-out) backwards;
