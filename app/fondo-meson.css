@@ -1,0 +1,91 @@
+/* El fondo de Ticket por dentro (app/fondo-meson.tsx): el mesón del acceso, quieto. Todo color sale de
+   @daybook/design, el dorado por --talon-oro como en talon.css y meson.css. Aquí no se anima nada: el patrón queda
+   en su pose de partida y el foco no late. */
+
+.fondo-meson {
+  --talon-oro: var(--db-brand);
+  --fondo-foco: 6%;
+  --fondo-patron: 0.3;
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .fondo-meson {
+    --fondo-foco: 10%;
+    --fondo-patron: 0.45;
+  }
+}
+:root[data-theme='dark'] .fondo-meson {
+  --fondo-foco: 10%;
+  --fondo-patron: 0.45;
+}
+
+/* El foco: el mismo dorado del acceso, arriba a la derecha, donde no hay datos. Su centro queda un poco bajo la
+   barra de arriba para que el brillo asome justo debajo de ella. */
+.fondo-meson-foco {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    48% 62% at 92% 6%,
+    color-mix(in srgb, var(--talon-oro) var(--fondo-foco), transparent),
+    transparent
+  );
+}
+
+/* El patrón del acceso, quieto y más tenue. Se apaga desde arriba a la derecha hacia abajo a la izquierda, así la
+   bandeja y los formularios quedan sobre el gris de siempre. */
+.fondo-meson .talon-fondo {
+  opacity: var(--fondo-patron);
+  -webkit-mask-image: radial-gradient(ellipse 70% 75% at 100% 0%, black 15%, transparent 100%);
+  mask-image: radial-gradient(ellipse 70% 75% at 100% 0%, black 15%, transparent 100%);
+}
+.fondo-meson .talon-fondo-lamina {
+  animation: none;
+}
+
+/* En el teléfono, solo la esquina de arriba: menos talones y un foco más chico. */
+@media (max-width: 750px) {
+  .fondo-meson {
+    --fondo-patron: 0.24;
+  }
+  .fondo-meson-foco {
+    background: radial-gradient(
+      70% 34% at 100% 0%,
+      color-mix(in srgb, var(--talon-oro) var(--fondo-foco), transparent),
+      transparent
+    );
+  }
+  .fondo-meson .talon-fondo {
+    -webkit-mask-image: radial-gradient(ellipse 85% 38% at 100% 0%, black 10%, transparent 100%);
+    mask-image: radial-gradient(ellipse 85% 38% at 100% 0%, black 10%, transparent 100%);
+  }
+  :root[data-theme='dark'] .fondo-meson {
+    --fondo-patron: 0.36;
+  }
+}
+@media (max-width: 750px) and (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .fondo-meson {
+    --fondo-patron: 0.36;
+  }
+}
+
+/* El fondo va con z-index -1 dentro del armazón: sobre el gris de la página y bajo todo lo demás. El riel, las tablas,
+   las tarjetas y los diálogos tienen fondo propio y lo tapan; se ve solo en los márgenes y entre bloques. En oscuro
+   evolution-theme.css pinta de negro el área de trabajo; aquí queda transparente para que el negro lo ponga la
+   página y el fondo quede entre ambos. */
+.app-shell {
+  isolation: isolate;
+}
+:root .app-shell > .main,
+:root .app-shell > .main > .content {
+  background: transparent;
+}
+
+@media print {
+  .fondo-meson {
+    display: none;
+  }
+}

@@ -35,6 +35,7 @@ import { isFinished, statusLabel } from '../lib/ticket-status';
 import { ticketNumber } from '../lib/ticket-number';
 import { elapsedLabel } from '../lib/ticket-talon';
 import { PunchedTicket, TicketDispenser } from './talon';
+import { CounterBackground } from './fondo-meson';
 import { faultLabel, requirementLabel, storedCategory } from '../lib/ticket-category-model';
 import { TicketView } from './desk-parts/ticket-view';
 import { InboxView } from './desk-parts/inbox-view';
@@ -483,6 +484,8 @@ export default function Desk({
     );
   return (
     <div className="app-shell">
+      {/* El mesón del acceso, quieto, detrás del área de trabajo (app/fondo-meson.css). */}
+      <CounterBackground />
       <Sidebar
         view={view}
         narrow={narrow}
