@@ -1,0 +1,118 @@
+/* El mesón de atención: el fondo del acceso a Ticket (app/meson.tsx). Todo color sale de @daybook/design, el dorado
+   por --talon-oro como en talon.css. Solo se animan transform y opacity. Los tiempos y porcentajes salen de
+   lib/ticket-meson.ts; scripts/ticket-meson.test.ts comprueba que coincidan. */
+
+.meson {
+  --talon-oro: var(--db-brand);
+  --meson-foco: 7%;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .meson { --meson-foco: 11%; }
+}
+:root[data-theme='dark'] .meson { --meson-foco: 11%; }
+
+/* ---- El foco: un dorado muy suave detrás de la tarjeta, para que no quede flotando ---- */
+.meson-foco {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    42% 42% at 50% 48%,
+    color-mix(in srgb, var(--talon-oro) var(--meson-foco), transparent),
+    transparent
+  );
+}
+@media (max-width: 600px) {
+  .meson-foco {
+    background: radial-gradient(
+      70% 70% at 50% 48%,
+      color-mix(in srgb, var(--talon-oro) var(--meson-foco), transparent),
+      transparent
+    );
+  }
+}
+
+/* ---- Los lados: solo desde 1100 px; en pantallas más angostas no caben junto a la tarjeta ---- */
+.meson-dispensador,
+.meson-ponche {
+  display: none;
+  position: absolute;
+  translate: -50% 0;
+}
+@media (min-width: 1100px) {
+  .meson-dispensador,
+  .meson-ponche { display: block; }
+}
+/* Cada uno al centro del espacio libre a su lado de la tarjeta (430 px de ancho). */
+.meson-dispensador {
+  top: 18%;
+  left: calc(75% + 107px);
+}
+.meson-ponche {
+  top: 36%;
+  left: calc(25% - 107px);
+}
+/* Los dibujos van agrandados (1,8 y 2 veces); el trazo se queda en 1 px como el del patrón. */
+.meson-dispensador :is(rect, line, polygon),
+.meson-ponche :is(rect, line, polygon, path) { vector-effect: non-scaling-stroke; }
+
+/* El dispensador en línea fina, como el patrón: cuerpo y visor del color de la página, número en dorado. */
+.meson .talon-d-cuerpo { fill: var(--db-surface); stroke: var(--db-border); }
+.meson .talon-d-pantalla { fill: var(--db-bg); stroke: var(--db-border); }
+.meson .talon-d-ranura { fill: var(--db-text); opacity: 0.7; }
+.meson .talon-d-numero { fill: var(--talon-oro); font-size: 12px; font-variant-numeric: tabular-nums; }
+.meson-ponchadora { fill: var(--db-text); opacity: 0.85; }
+
+/* ---- El movimiento ----
+   El servidor entrega data-modo="quieto": el talón cuelga, el visor está en el primer número y el rombo se ve. Esa
+   misma pose queda con «reducir movimiento». Al hidratar pasa a "vivo"; con la pestaña oculta, a "pausado". Los
+   retrasos negativos hacen que cada animación arranque justo en esa pose, sin salto. */
+.meson:not([data-modo='quieto']) .talon-entrega {
+  transform-box: fill-box;
+  transform-origin: 0 0;
+  animation:
+    talon-entrega 7s linear -4.2s infinite,
+    talon-entrega-luz 7s linear -4.2s infinite;
+}
+.meson:not([data-modo='quieto']) .meson-ponchadora { animation: meson-ponchadora 6s linear -4.4s infinite; }
+.meson:not([data-modo='quieto']) .meson-arriba { animation: meson-hunde 6s linear -4.4s infinite; }
+.meson:not([data-modo='quieto']) .meson-arriba .talon-d-rombo { animation: meson-rombo 6s linear -4.4s infinite; }
+.meson[data-modo='pausado'] * { animation-play-state: paused; }
+
+/* El dispensador (7 s). El ciclo empieza en el corte para que animationiteration llegue justo cuando el visor sube:
+   0–11.43 % se corta, gira y cae (0,8 s); queda vacío; 40–60 % sale por la ranura (1,4 s); 60–100 % cuelga (2,8 s).
+   Mientras está apagado vuelve arriba de la ranura, donde el recorte lo esconde. */
+@keyframes talon-entrega {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  11.43% { transform: translateY(16px) rotate(10deg); animation-timing-function: steps(1, end); }
+  20% { transform: translateY(-40px); animation-timing-function: steps(1, end); }
+  40% { transform: translateY(-40px); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  60%, 100% { transform: none; }
+}
+@keyframes talon-entrega-luz {
+  0% { opacity: 1; }
+  11.43% { opacity: 0; animation-timing-function: steps(1, end); }
+  30%, 100% { opacity: 1; }
+}
+
+/* La ponchadora (6 s, 3 s desfasada del dispensador): espera arriba; 20–24.17 % baja; 24.17–27.5 % golpea, el talón
+   de arriba se hunde 1,5 px y aparece el rombo; 27.5–36.67 % sube; desde 90 % el rombo se apaga. */
+@keyframes meson-ponchadora {
+  0%, 20% { transform: none; animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  24.17%, 27.5% { transform: translateY(114px); animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1); }
+  36.67%, 100% { transform: none; }
+}
+@keyframes meson-hunde {
+  0% { transform: none; animation-timing-function: steps(1, end); }
+  24.17% { transform: translateY(1.5px); animation-timing-function: steps(1, end); }
+  27.5%, 100% { transform: none; }
+}
+@keyframes meson-rombo {
+  0% { opacity: 0; animation-timing-function: steps(1, end); }
+  24.17%, 90% { opacity: 1; }
+  100% { opacity: 0; }
+}

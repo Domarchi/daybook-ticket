@@ -286,7 +286,8 @@
   margin-inline: auto;
 }
 .talon-d-cuerpo { fill: var(--db-text-soft); }
-.talon-d-pantalla { fill: var(--db-rail-bg); }
+.talon-d-pantalla,
+.talon-d-ranura { fill: var(--db-rail-bg); }
 .talon-d-numero {
   fill: var(--db-rail-indicator);
   font-family: var(--db-font-mono);
@@ -310,15 +311,28 @@
 .talon-fondo {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: -1;
+  overflow: hidden;
   pointer-events: none;
   /* Tenue y sin bordes duros: se apaga hacia los lados para que no se lea
      como papel mural ni marque el rectángulo del contenedor. */
   opacity: 0.5;
   -webkit-mask-image: radial-gradient(ellipse 70% 65% at 50% 45%, black 35%, transparent 100%);
   mask-image: radial-gradient(ellipse 70% 65% at 50% 45%, black 35%, transparent 100%);
+}
+/* La lámina sobra por todos lados para cubrir el fondo aunque esté girada y corrida. Avanza una baldosa a la
+   izquierda y dos hacia arriba del patrón (64 × 38) por vuelta: al cerrar el ciclo el dibujo es idéntico. */
+.talon-fondo-lamina {
+  position: absolute;
+  top: -30%;
+  left: -30%;
+  width: 160%;
+  height: 160%;
+  transform: rotate(-10deg);
+  animation: talon-fondo-desliza 40s linear infinite;
+}
+@keyframes talon-fondo-desliza {
+  from { transform: rotate(-10deg) translate(0, 0); }
+  to { transform: rotate(-10deg) translate(-64px, -76px); }
 }
 .talon-fondo-boleto { fill: none; stroke: var(--db-border); stroke-width: 1; }
 .talon-fondo-perforado { stroke: var(--db-border); stroke-width: 1; stroke-dasharray: 2 3; }
@@ -330,14 +344,15 @@
   .talon--play .talon-antes,
   .talon--play .talon-despues,
   .talon--play .talon-talon,
-  .talon-imprime {
+  .talon-imprime,
+  .talon-fondo-lamina {
     animation: none;
   }
 }
 
 /* ---- Dónde va cada dibujo ---- */
-/* Acceso: los talones quedan detrás de la tarjeta, que no cambia. */
-.auth-main:has(> .talon-fondo) {
+/* Acceso: el mesón (app/meson.css) queda detrás de la tarjeta, que no cambia. */
+.auth-main:has(> .meson) {
   position: relative;
   isolation: isolate;
 }

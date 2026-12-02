@@ -63,10 +63,71 @@ export function PunchedTicket({
 }
 
 /**
- * El dispensador de números. Su pantalla muestra `number` (el último atendido) o queda vacía si no hay uno real.
- * Con `printing` sale un talón en blanco por la ranura, una y otra vez: es la primera carga.
+ * El talón que entrega el dispensador: el borde, la línea perforada, el rombo y dos renglones. Mide 44 × 40 desde su
+ * esquina superior izquierda. Sin `rombo` es un talón recién sacado, todavía sin perforar.
  */
-export function TicketDispenser({ number, printing = false }: { number?: number | null; printing?: boolean }) {
+export function TicketSlip({ rombo = true }: { rombo?: boolean }) {
+  return (
+    <>
+      <rect className="talon-d-boleto" x="0" y="0" width="44" height="40" rx="2" />
+      <line className="talon-d-perforado" x1="2" y1="12" x2="42" y2="12" />
+      {rombo && <polygon className="talon-d-rombo" points="22,3 24.16,6 22,9 19.84,6" />}
+      <rect className="talon-d-linea" x="10" y="21" width="24" height="3" rx="1.5" />
+      <rect className="talon-d-linea" x="14" y="28" width="16" height="3" rx="1.5" />
+    </>
+  );
+}
+
+/**
+ * El dispensador de números. Su pantalla muestra `number` (el último atendido) o queda vacía si no hay uno real.
+ * Con `printing` sale un talón en blanco por la ranura, una y otra vez: es la primera carga. Con `dispensing` es el
+ * dispensador del acceso: la pantalla muestra `#0042`, el talón sale, cuelga, se corta y cae (el movimiento está en
+ * app/meson.css) y `onDispensed` avisa cada vez que se corta uno.
+ */
+export function TicketDispenser({
+  number,
+  printing = false,
+  dispensing = false,
+  onDispensed,
+}: {
+  number?: number | null;
+  printing?: boolean;
+  dispensing?: boolean;
+  onDispensed?: () => void;
+}) {
+  if (dispensing)
+    return (
+      <svg
+        className="talon-dispensador talon-dispensador--entrega"
+        viewBox="40 0 120 150"
+        width={216}
+        height={270}
+        aria-hidden="true"
+        focusable="false"
+      >
+        <rect className="talon-d-cuerpo" x="50" y="8" width="100" height="74" rx="12" />
+        <rect className="talon-d-pantalla" x="64" y="20" width="72" height="28" rx="4" />
+        {number != null && (
+          <text className="talon-d-numero" x="100" y="38.5" textAnchor="middle">
+            {ticketNumber(number)}
+          </text>
+        )}
+        <rect className="talon-d-ranura" x="70" y="64" width="60" height="5" rx="2.5" />
+        {/* El svg anidado recorta lo que queda sobre la ranura: el talón nace en ella y cae dentro del dibujo. */}
+        <svg x="0" y="67" width="200" height="83" overflow="hidden">
+          <g
+            className="talon-entrega"
+            onAnimationIteration={event => {
+              if (event.animationName === 'talon-entrega') onDispensed?.();
+            }}
+          >
+            <g transform="translate(78 -1)">
+              <TicketSlip rombo={false} />
+            </g>
+          </g>
+        </svg>
+      </svg>
+    );
   return (
     <svg
       className="talon-dispensador"
@@ -83,17 +144,13 @@ export function TicketDispenser({ number, printing = false }: { number?: number 
           {ticketDigits(number)}
         </text>
       )}
-      <rect className="talon-d-pantalla" x="70" y="64" width="60" height="5" rx="2.5" />
+      <rect className="talon-d-ranura" x="70" y="64" width="60" height="5" rx="2.5" />
       {!printing && (
         // Quieto, con un talón asomado: sin él, sin número en la pantalla, el
         // dispensador se lee como una caja cualquiera.
         <svg x="0" y="67" width="200" height="37" overflow="hidden">
-          <g>
-            <rect className="talon-d-boleto" x="78" y="-1" width="44" height="40" rx="2" />
-            <line className="talon-d-perforado" x1="80" y1="11" x2="120" y2="11" />
-            <polygon className="talon-d-rombo" points="100,2 102.16,5 100,8 97.84,5" />
-            <rect className="talon-d-linea" x="88" y="20" width="24" height="3" rx="1.5" />
-            <rect className="talon-d-linea" x="92" y="27" width="16" height="3" rx="1.5" />
+          <g transform="translate(78 -1)">
+            <TicketSlip />
           </g>
         </svg>
       )}
@@ -101,11 +158,9 @@ export function TicketDispenser({ number, printing = false }: { number?: number 
         // El svg anidado recorta lo que queda sobre la ranura: el talón nace en ella.
         <svg x="0" y="67" width="200" height="70" overflow="hidden">
           <g className="talon-imprime">
-            <rect className="talon-d-boleto" x="78" y="-1" width="44" height="40" rx="2" />
-            <line className="talon-d-perforado" x1="80" y1="11" x2="120" y2="11" />
-            <polygon className="talon-d-rombo" points="100,2 102.16,5 100,8 97.84,5" />
-            <rect className="talon-d-linea" x="88" y="20" width="24" height="3" rx="1.5" />
-            <rect className="talon-d-linea" x="92" y="27" width="16" height="3" rx="1.5" />
+            <g transform="translate(78 -1)">
+              <TicketSlip />
+            </g>
           </g>
         </svg>
       )}
@@ -113,23 +168,22 @@ export function TicketDispenser({ number, printing = false }: { number?: number 
   );
 }
 
-/** Talones en línea fina detrás de la tarjeta de acceso. Solo adorno. */
+/**
+ * Talones en línea fina detrás de la tarjeta de acceso. Solo adorno. La lámina es más grande que el fondo y se
+ * desliza en diagonal exactamente una baldosa del patrón por vuelta, así el ciclo cierra sin salto.
+ */
 export function TicketStubPattern() {
   return (
-    <svg className="talon-fondo" aria-hidden="true" focusable="false">
-      <defs>
-        <pattern
-          id="talon-fondo-patron"
-          width="64"
-          height="38"
-          patternUnits="userSpaceOnUse"
-          patternTransform="rotate(-10)"
-        >
-          <rect className="talon-fondo-boleto" x="4" y="6" width="54" height="24" rx="3" />
-          <line className="talon-fondo-perforado" x1="20" y1="7" x2="20" y2="29" />
-        </pattern>
-      </defs>
-      <rect width="100%" height="100%" fill="url(#talon-fondo-patron)" />
-    </svg>
+    <div className="talon-fondo" aria-hidden="true">
+      <svg className="talon-fondo-lamina" aria-hidden="true" focusable="false">
+        <defs>
+          <pattern id="talon-fondo-patron" width="64" height="38" patternUnits="userSpaceOnUse">
+            <rect className="talon-fondo-boleto" x="4" y="6" width="54" height="24" rx="3" />
+            <line className="talon-fondo-perforado" x1="20" y1="7" x2="20" y2="29" />
+          </pattern>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#talon-fondo-patron)" />
+      </svg>
+    </div>
   );
 }
