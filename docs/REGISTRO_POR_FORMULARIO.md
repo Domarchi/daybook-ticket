@@ -1,0 +1,48 @@
+# Registro por formulario
+
+Decisiones del 2 de diciembre de 2026: las personas se registran escaneando el QR del formulario de Google «Registro de trabajadores para Daybook». El formulario sirve para Daybook Parte Diario y para Daybook Ticket, y **no todos usan ambos**: el administrador decide quién entra a Ticket. Nadie recibe acceso solo por responder.
+
+Este documento prepara la función: **no la publica ni la activa.** Necesita la migración 0020 aplicada en una ventana, la fusión del PR y que un administrador conecte el formulario, cada paso con la orden expresa de la persona responsable. Las cuentas de Parte Diario quedan fuera de este flujo.
+
+## Cómo funciona
+
+1. Alguien responde el formulario.
+2. El script del formulario (`integrations/google-form/registro-daybook.gs`) manda a Daybook nombre, Gmail, celular, cargo, oficina o terreno, y empresa u obra. **El RUT y la fecha de nacimiento no salen del formulario**: Daybook rechaza cualquier campo que no esté en esa lista.
+3. La respuesta aparece en **Equipo y clientes → Registro por formulario → Por decidir**, con la empresa ya elegida si lo que escribió coincide con una empresa de Daybook.
+4. Decides, de a una o marcando varias:
+   - **Dar acceso a Ticket** (con Gmail): la respuesta pasa a «Aprobada». En la siguiente revisión del script (cada hora, de 8 a 20 h) Daybook crea la invitación y el script le escribe a la persona desde tu Gmail con su enlace. Para no esperar, en el editor de Apps Script ejecuta `enviarAprobadasAhora`.
+   - **Invitar y copiar enlace** (sin Gmail): escribes un correo suyo, Daybook crea la invitación al instante y te muestra el enlace y un mensaje listo para WhatsApp. El enlace se muestra una sola vez.
+   - **No usa Ticket:** la respuesta queda en «No usan Ticket». Puedes cambiar de opinión después.
+5. Si el correo ya tenía cuenta en el espacio, la respuesta queda como «Ya tenía cuenta» y no se crea nada.
+
+- La invitación es de cliente, **sin equipo**: la persona registra su equipo la primera vez que entra («Confirma tu equipo»).
+- Vence a las 72 horas, como todas. Si vence, o si el correo no le llegó, renuévala en «Enlaces de invitación».
+- Daybook no envía correos: los escribe tu Gmail. El correo de la app sigue apagado.
+- Gmail personal limita cuántos correos puede enviar un script por día (alrededor de 100 destinatarios). El script no pide más invitaciones de las que puede enviar ese día y sigue al día siguiente.
+- Las llamadas del script quedan a nombre del administrador que configuró el formulario. Si esa persona deja de administrar el espacio, el script recibe un error hasta que otro administrador lo vuelva a configurar.
+
+## Conectar el formulario
+
+1. **En Daybook,** Equipo y clientes → Registro por formulario → **Generar clave.** Pide verificar tu contraseña. Copia la clave: solo se muestra una vez.
+2. **En el formulario de Google,** menú ⋮ → **Apps Script.** Pega el contenido de `integrations/google-form/registro-daybook.gs` y guarda.
+3. **Configuración del proyecto → Propiedades del script,** agrega:
+   - `DAYBOOK_URL`: la dirección de Daybook, por ejemplo `https://daybook-ticket.vercel.app`, sin barra final.
+   - `DAYBOOK_KEY`: la clave del paso 1.
+   - `MODO_CORREO`: `borrador` (deja los correos en Borradores de tu Gmail para que los revises y envíes) o `enviar`.
+4. En el editor, elige la función **`instalar`** y ejecútala. Google pide permisos para leer el formulario, conectarse a Daybook y usar tu Gmail. Al final, el registro de ejecución muestra `Daybook respondió 200`.
+5. En Daybook, cambia el estado a **Recibiendo respuestas.**
+6. Ejecuta **`mandarPendientes`** una vez para enviar las respuestas que llegaron antes de instalar el script.
+
+Empieza con `MODO_CORREO = borrador`: revisa los primeros borradores en tu Gmail y envíalos. Cuando confíes en el flujo, cambia a `enviar`.
+
+## Cuidados
+
+- **Comparte el QR solo con tu gente.** Aunque nadie entra sin tu decisión, las respuestas traen datos personales.
+- **La clave del formulario es una credencial.** Si alguien más la vio, usa «Cambiar clave» y pega la nueva en el script: la anterior deja de funcionar al instante.
+- **Empresa u obra:** si en el formulario es una lista con los mismos nombres de Daybook, casi todas las respuestas llegan con la empresa elegida.
+- Las solicitudes no forman parte de los respaldos ni de la exportación: son una cola de entrada. Las cuentas que crean sí se respaldan.
+- Para detener todo, cambia a **Apagado**: el script reintenta cada hora y nada se pierde.
+
+## Por qué cada hora
+
+El script avisa a Daybook en el momento en que llega cada respuesta. La revisión de cada hora reintenta lo que falló y recoge las aprobadas; solo corre de 8 a 20 h, para que la base de datos no se despierte de noche.

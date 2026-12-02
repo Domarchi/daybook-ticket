@@ -1,0 +1,21 @@
+/* «Registro por formulario» (app/access-requests-panel.tsx). Shares the import panel's look (member-import.css). */
+.access-requests-mode { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 6px; padding: 0; border: 0; }
+.access-requests-mode legend { margin-bottom: 6px; font-size: var(--db-text-meta); font-weight: 600; color: var(--ink); }
+.access-requests-mode label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--db-radius-control); color: var(--ink); font-size: var(--db-text-meta); cursor: pointer; }
+.access-requests-mode label.is-current { border-color: var(--accent, #805a0e); font-weight: 600; }
+.access-requests-mode input { width: 18px; height: 18px; accent-color: var(--accent, #805a0e); }
+.access-requests-key { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; color: var(--ink); font-size: var(--db-text-meta); }
+.access-requests-key > svg { color: var(--accent, #805a0e); flex: none; }
+.access-requests-key > span { flex: 1; min-width: 220px; }
+.access-requests-key button { min-height: 44px; }
+.access-requests-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 12px; }
+.access-requests-filters button { min-height: 44px; font-size: var(--db-text-meta); }
+.access-requests .member-import-table input,
+.access-requests .member-import-table select { min-height: 40px; width: 100%; min-width: 160px; }
+.access-requests-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.access-requests-row-actions button { min-height: 40px; }
+.access-requests-invited .access-link-field { flex-wrap: wrap; }
+.access-requests-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font-size: var(--db-text-meta); }
+.access-requests-bulk button { min-height: 44px; }
+.access-requests-bulk small { flex-basis: 100%; color: var(--muted); }
+.access-requests .member-import-table input[type='checkbox'] { width: 18px; height: 18px; min-width: 0; min-height: 0; }

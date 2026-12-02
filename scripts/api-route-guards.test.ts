@@ -35,6 +35,10 @@ const otherwiseProtected: Record<string, { marker: RegExp; reason: string }> = {
     reason: "lib/workspaces.ts calls auth(request) and returns only the caller's own active memberships",
   },
   'setup/route.ts': { marker: /status:\s*403/, reason: 'always refuses; owner provisioning is offline' },
+  'access-requests/intake/route.ts': {
+    marker: /createFormIntakeHandler/,
+    reason: 'registration by form: workspace key checked by its hash before any read or write',
+  },
   'webhooks/resend/route.ts': {
     marker: /createResendWebhookHandlers/,
     reason: 'verifies the Svix signature on the raw body',

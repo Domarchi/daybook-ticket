@@ -18,6 +18,7 @@ Guías: [administrador](GUIA_ADMINISTRADOR.md) y [empleado](GUIA_EMPLEADO.md). I
 - **L6, serie única en la base (migración 0017):** el código y el ensayo están listos. Aplicarla en producción necesita una ventana y la orden expresa de la persona responsable. Antes hay que correr la comprobación de series repetidas de [EVOLUTION_RELEASE_OPERATOR.md](EVOLUTION_RELEASE_OPERATOR.md). Mientras tanto, el código ya impide series repetidas. Los pasos de la ventana de 0017, 0018 y 0019 están en [VENTANA_0017_0019.md](VENTANA_0017_0019.md).
 - **Auditoría del enlace para nueva contraseña (migración 0018):** suma «Enlace para nueva contraseña creado» y «Contraseña restablecida» a la lista cerrada de acciones de la auditoría. Hoy esos hechos se registran como «Acceso de una cuenta modificado» y «Otras sesiones cerradas». Se puede aplicar en la misma ventana que 0017; el código que usa las acciones nuevas se fusiona después.
 - **Número de contacto (migración 0019):** añade a cada persona su teléfono y la fecha en que lo confirmó. Se aplica en la misma ventana que 0017 y 0018; el código que lo pide al invitar, en el CSV y al entrar se fusiona después.
+- **Registro por formulario (migración 0020):** las respuestas del formulario de Google llegan a Daybook y el administrador decide quién entra a Ticket ([REGISTRO_POR_FORMULARIO.md](REGISTRO_POR_FORMULARIO.md)). Se aplica en la misma ventana con `--through=0020`; el código se fusiona después y el registro empieza Apagado.
 
 ## Decisiones pendientes de la persona responsable
 

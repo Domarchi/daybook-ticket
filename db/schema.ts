@@ -1567,3 +1567,56 @@ export const workspaceProfiles = pgTable('workspaceProfiles', {
   updatedAt: text('updatedAt').notNull(),
   lastJobAt: text('lastJobAt'),
 });
+/** Registration by form (migration 0020): one row per workspace with the form key's hash. Rules: lib/access-request-model.ts. */
+export const accessRequestIntake = pgTable(
+  'accessRequestIntake',
+  {
+    ownerId: text('ownerId').primaryKey(),
+    organizationId: text('organizationId').notNull(),
+    mode: text('mode').notNull().default('off'),
+    keyHash: text('keyHash'),
+    keyHint: text('keyHint'),
+    keyCreatedAt: text('keyCreatedAt'),
+    connectedBy: text('connectedBy'),
+    createdAt: text('createdAt').notNull(),
+    updatedAt: text('updatedAt').notNull(),
+  },
+  t => [
+    uniqueIndex('access_request_intake_key').on(t.keyHash),
+    check('access_request_intake_mode', sql`${t.mode} IN ('off', 'on')`),
+  ],
+);
+/** Each form answer that reached Daybook and the administrator's decision (migration 0020). */
+export const accessRequests = pgTable(
+  'accessRequests',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('ownerId').notNull(),
+    organizationId: text('organizationId').notNull(),
+    source: text('source').notNull(),
+    externalId: text('externalId').notNull(),
+    name: text('name').notNull(),
+    email: text('email'),
+    phone: text('phone'),
+    jobTitle: text('jobTitle'),
+    workType: text('workType'),
+    companyName: text('companyName'),
+    companyId: text('companyId'),
+    status: text('status').notNull(),
+    memberId: text('memberId'),
+    submittedAt: text('submittedAt'),
+    decidedBy: text('decidedBy'),
+    decidedAt: text('decidedAt'),
+    version: integer('version').notNull().default(0),
+    createdAt: text('createdAt').notNull(),
+    updatedAt: text('updatedAt').notNull(),
+  },
+  t => [
+    uniqueIndex('access_requests_owner_external').on(t.ownerId, t.source, t.externalId),
+    index('access_requests_owner_status').on(t.ownerId, t.status, t.createdAt),
+    check(
+      'access_requests_status',
+      sql`${t.status} IN ('pending', 'approved', 'invited', 'not_ticket', 'already_member')`,
+    ),
+  ],
+);
