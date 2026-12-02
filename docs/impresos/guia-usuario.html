@@ -1,244 +1,768 @@
 <!doctype html>
 <html lang="es">
-<head>
-<meta charset="utf-8">
-<title>Daybook: guía de uso</title>
-<!-- Guía impresa para entregar en la oficina (A4, dos caras), con los colores de @daybook/design.
+  <head>
+    <meta charset="utf-8" />
+    <title>Daybook: guía de uso</title>
+    <!-- Guía impresa para entregar en la oficina (A4, dos caras), con los colores de @daybook/design.
      Se genera con: node scripts/print-guide.mjs, que completa el QR, la dirección y el símbolo. -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet">
-<style>
-  @page { size: A4; margin: 0; }
-  :root {
-    --rail: #11120f; --rail-line: #45443b; --gold: #edc879; --gold-deep: #d99b27; --brand: #805a0e;
-    --brand-soft: #faf3e3; --ink: #11120f; --muted: #69675f; --line: #e9ebec; --line-strong: #d9dbdc; --bg: #f7f8f9;
-    --info: #315ca8; --info-soft: #e7edf7; --success: #187a55; --success-soft: #e6f3ea;
-    --warning: #8a6608; --warning-soft: #f7efd6; --neutral-soft: #eef0f1;
-  }
-  * { box-sizing: border-box; }
-  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  body { margin: 0; color: var(--ink); font: 9.7pt/1.45 Geist, "Noto Sans", "Liberation Sans", sans-serif; }
-  b, strong { font-weight: 600; }
-  .page { width: 210mm; height: 297mm; overflow: hidden; display: flex; flex-direction: column; background: #fff; break-after: page; }
-  .page:last-child { break-after: auto; }
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <style>
+      @page {
+        size: A4;
+        margin: 0;
+      }
+      :root {
+        --rail: #11120f;
+        --rail-line: #45443b;
+        --gold: #edc879;
+        --gold-deep: #d99b27;
+        --brand: #805a0e;
+        --brand-soft: #faf3e3;
+        --ink: #11120f;
+        --muted: #69675f;
+        --line: #e9ebec;
+        --line-strong: #d9dbdc;
+        --bg: #f7f8f9;
+        --info: #315ca8;
+        --info-soft: #e7edf7;
+        --success: #187a55;
+        --success-soft: #e6f3ea;
+        --warning: #8a6608;
+        --warning-soft: #f7efd6;
+        --neutral-soft: #eef0f1;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        font:
+          9.7pt/1.45 Geist,
+          'Noto Sans',
+          'Liberation Sans',
+          sans-serif;
+      }
+      b,
+      strong {
+        font-weight: 600;
+      }
+      .page {
+        width: 210mm;
+        height: 297mm;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        background: #fff;
+        break-after: page;
+      }
+      .page:last-child {
+        break-after: auto;
+      }
 
-  /* Cabecera oscura, como el riel de la app. */
-  .hero { flex: none; position: relative; background: var(--rail); color: #f3efe4; padding: 10mm 15mm 8mm; overflow: hidden; }
-  .hero::after { content: ""; position: absolute; right: -30mm; top: -40mm; width: 120mm; height: 120mm; border-radius: 50%;
-    background: radial-gradient(circle, rgba(237,200,121,0.20), rgba(237,200,121,0) 65%); }
-  .hero::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.2mm;
-    background: linear-gradient(90deg, #9d6514, var(--gold-deep) 35%, var(--gold) 65%, #9d6514); }
-  .lockup { position: relative; z-index: 1; display: flex; align-items: center; gap: 3mm; }
-  .lockup svg { width: 13mm; height: 13mm; }
-  .lockup .name { display: block; font-size: 10.5pt; font-weight: 600; letter-spacing: 0.24em; text-transform: uppercase; }
-  .lockup .product { display: block; margin-top: 1mm; font-size: 8.5pt; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gold); }
-  .hero h1 { position: relative; z-index: 1; margin: 6mm 0 2mm; font-size: 23pt; line-height: 1.05; font-weight: 700; letter-spacing: -0.025em; color: #fff; }
-  .hero h1 em { font-style: normal; color: var(--gold); }
-  .hero p { position: relative; z-index: 1; margin: 0; max-width: 140mm; font-size: 11.5pt; color: #d6d1c4; }
-  .hero.small { padding: 9mm 15mm 8mm; display: flex; justify-content: space-between; align-items: center; }
-  .hero.small h1 { margin: 0; font-size: 20pt; }
-  .hero .site { position: relative; z-index: 1; font-size: 9.5pt; color: var(--gold); font-weight: 600; letter-spacing: 0.02em; }
+      /* Cabecera oscura, como el riel de la app. */
+      .hero {
+        flex: none;
+        position: relative;
+        background: var(--rail);
+        color: #f3efe4;
+        padding: 10mm 15mm 8mm;
+        overflow: hidden;
+      }
+      .hero::after {
+        content: '';
+        position: absolute;
+        right: -30mm;
+        top: -40mm;
+        width: 120mm;
+        height: 120mm;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(237, 200, 121, 0.2), rgba(237, 200, 121, 0) 65%);
+      }
+      .hero::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 1.2mm;
+        background: linear-gradient(90deg, #9d6514, var(--gold-deep) 35%, var(--gold) 65%, #9d6514);
+      }
+      .lockup {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 3mm;
+      }
+      .lockup svg {
+        width: 13mm;
+        height: 13mm;
+      }
+      .lockup .name {
+        display: block;
+        font-size: 10.5pt;
+        font-weight: 600;
+        letter-spacing: 0.24em;
+        text-transform: uppercase;
+      }
+      .lockup .product {
+        display: block;
+        margin-top: 1mm;
+        font-size: 8.5pt;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--gold);
+      }
+      .hero h1 {
+        position: relative;
+        z-index: 1;
+        margin: 6mm 0 2mm;
+        font-size: 23pt;
+        line-height: 1.05;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+        color: #fff;
+      }
+      .hero h1 em {
+        font-style: normal;
+        color: var(--gold);
+      }
+      .hero p {
+        position: relative;
+        z-index: 1;
+        margin: 0;
+        max-width: 140mm;
+        font-size: 11.5pt;
+        color: #d6d1c4;
+      }
+      .hero.small {
+        padding: 9mm 15mm 8mm;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .hero.small h1 {
+        margin: 0;
+        font-size: 20pt;
+      }
+      .hero .site {
+        position: relative;
+        z-index: 1;
+        font-size: 9.5pt;
+        color: var(--gold);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
 
-  .content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 5mm; padding: 6mm 15mm 8mm; }
-  section { break-inside: avoid; }
-  h2 { display: flex; align-items: center; gap: 3mm; margin: 0 0 2.5mm; font-size: 13pt; font-weight: 700; letter-spacing: -0.01em; }
-  .n { display: inline-grid; place-items: center; flex: none; width: 8.5mm; height: 8.5mm; border-radius: 50%;
-    background: linear-gradient(160deg, #f6d16f, var(--gold-deep)); color: var(--rail); font-size: 11pt; font-weight: 700; }
-  ol, ul { margin: 0; padding-left: 5.5mm; }
-  li { margin: 0.9mm 0; }
-  li::marker { color: var(--brand); font-weight: 700; }
-  p { margin: 0 0 1.5mm; }
-  .note { color: var(--muted); font-size: 9pt; }
-  .card { border: 0.3mm solid var(--line-strong); border-radius: 3mm; padding: 4.5mm 5mm; background: #fff; }
-  .soft { background: var(--brand-soft); border-color: #efe0bd; }
-  .key { display: flex; gap: 2.5mm; align-items: flex-start; margin-top: 3mm; padding: 2.5mm 3.5mm; border-radius: 2mm;
-    background: var(--warning-soft); color: #5c4405; font-size: 9pt; }
-  .key::before { content: "!"; flex: none; display: inline-grid; place-items: center; width: 4.5mm; height: 4.5mm; border-radius: 50%; background: var(--warning); color: #fff; font-weight: 700; font-size: 8pt; margin-top: 0.4mm; }
+      .content {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 5mm;
+        padding: 6mm 15mm 8mm;
+      }
+      section {
+        break-inside: avoid;
+      }
+      h2 {
+        display: flex;
+        align-items: center;
+        gap: 3mm;
+        margin: 0 0 2.5mm;
+        font-size: 13pt;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      .n {
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        width: 8.5mm;
+        height: 8.5mm;
+        border-radius: 50%;
+        background: linear-gradient(160deg, #f6d16f, var(--gold-deep));
+        color: var(--rail);
+        font-size: 11pt;
+        font-weight: 700;
+      }
+      ol,
+      ul {
+        margin: 0;
+        padding-left: 5.5mm;
+      }
+      li {
+        margin: 0.9mm 0;
+      }
+      li::marker {
+        color: var(--brand);
+        font-weight: 700;
+      }
+      p {
+        margin: 0 0 1.5mm;
+      }
+      .note {
+        color: var(--muted);
+        font-size: 9pt;
+      }
+      .card {
+        border: 0.3mm solid var(--line-strong);
+        border-radius: 3mm;
+        padding: 4.5mm 5mm;
+        background: #fff;
+      }
+      .soft {
+        background: var(--brand-soft);
+        border-color: #efe0bd;
+      }
+      .key {
+        display: flex;
+        gap: 2.5mm;
+        align-items: flex-start;
+        margin-top: 3mm;
+        padding: 2.5mm 3.5mm;
+        border-radius: 2mm;
+        background: var(--warning-soft);
+        color: #5c4405;
+        font-size: 9pt;
+      }
+      .key::before {
+        content: '!';
+        flex: none;
+        display: inline-grid;
+        place-items: center;
+        width: 4.5mm;
+        height: 4.5mm;
+        border-radius: 50%;
+        background: var(--warning);
+        color: #fff;
+        font-weight: 700;
+        font-size: 8pt;
+        margin-top: 0.4mm;
+      }
 
-  .activate { display: grid; grid-template-columns: 30mm 1fr; gap: 5mm; align-items: center; }
-  .ticket { position: relative; height: 30mm; border-radius: 2.5mm; background: var(--rail); display: grid; place-items: center; }
-  .ticket::before, .ticket::after { content: ""; position: absolute; left: -1.8mm; width: 3.6mm; height: 3.6mm; border-radius: 50%; background: #fff; top: 50%; transform: translateY(-50%); }
-  .ticket::after { left: auto; right: -1.8mm; }
-  .ticket .qr { width: 19mm; height: 19mm; border-radius: 1mm; background:
-    repeating-linear-gradient(0deg, transparent 0 1.6mm, rgba(17,18,15,0.9) 1.6mm 2.4mm),
-    repeating-linear-gradient(90deg, #fff 0 1.6mm, rgba(17,18,15,0.6) 1.6mm 2.4mm); border: 1.5mm solid #fff; }
-  .ticket span { position: absolute; bottom: 2mm; font-size: 6.5pt; font-weight: 600; letter-spacing: 0.14em; color: var(--gold); text-transform: uppercase; }
+      .activate {
+        display: grid;
+        grid-template-columns: 30mm 1fr;
+        gap: 5mm;
+        align-items: center;
+      }
+      .ticket {
+        position: relative;
+        height: 30mm;
+        border-radius: 2.5mm;
+        background: var(--rail);
+        display: grid;
+        place-items: center;
+      }
+      .ticket::before,
+      .ticket::after {
+        content: '';
+        position: absolute;
+        left: -1.8mm;
+        width: 3.6mm;
+        height: 3.6mm;
+        border-radius: 50%;
+        background: #fff;
+        top: 50%;
+        transform: translateY(-50%);
+      }
+      .ticket::after {
+        left: auto;
+        right: -1.8mm;
+      }
+      .ticket .qr {
+        width: 19mm;
+        height: 19mm;
+        border-radius: 1mm;
+        background:
+          repeating-linear-gradient(0deg, transparent 0 1.6mm, rgba(17, 18, 15, 0.9) 1.6mm 2.4mm),
+          repeating-linear-gradient(90deg, #fff 0 1.6mm, rgba(17, 18, 15, 0.6) 1.6mm 2.4mm);
+        border: 1.5mm solid #fff;
+      }
+      .ticket span {
+        position: absolute;
+        bottom: 2mm;
+        font-size: 6.5pt;
+        font-weight: 600;
+        letter-spacing: 0.14em;
+        color: var(--gold);
+        text-transform: uppercase;
+      }
 
-  .data { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; }
-  .data div { padding: 3mm 3.5mm; border-radius: 2mm; background: var(--bg); border: 0.25mm solid var(--line); }
-  .data b { display: block; font-size: 9.5pt; margin-bottom: 0.8mm; }
-  .data small { display: block; color: var(--muted); font-size: 8.5pt; line-height: 1.4; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
-  .grid2 h3 { margin: 0 0 1.5mm; font-size: 10.5pt; }
+      .data {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 3mm;
+      }
+      .data div {
+        padding: 3mm 3.5mm;
+        border-radius: 2mm;
+        background: var(--bg);
+        border: 0.25mm solid var(--line);
+      }
+      .data b {
+        display: block;
+        font-size: 9.5pt;
+        margin-bottom: 0.8mm;
+      }
+      .data small {
+        display: block;
+        color: var(--muted);
+        font-size: 8.5pt;
+        line-height: 1.4;
+      }
+      .grid2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4mm;
+      }
+      .grid2 h3 {
+        margin: 0 0 1.5mm;
+        font-size: 10.5pt;
+      }
 
-  .enter { margin-top: auto; display: grid; grid-template-columns: 30mm 1fr; gap: 5mm; align-items: center; padding: 4mm 5mm;
-    border-radius: 3.5mm; background: var(--rail); color: #f3efe4; }
-  .enter .qrbox { background: #fff; border-radius: 2mm; padding: 1.5mm; }
-  .enter svg { display: block; width: 100%; height: auto; }
-  .enter .label { font-size: 8.5pt; color: var(--gold); font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; margin: 0 0 1mm; }
-  .enter .url { font-size: 16pt; font-weight: 700; color: #fff; word-break: break-all; letter-spacing: -0.01em; }
-  .enter p { margin: 1.5mm 0 0; color: #cfc9bb; font-size: 9pt; }
-  footer { text-align: center; color: var(--muted); font-size: 8.5pt; margin-top: -1mm; }
+      .enter {
+        margin-top: auto;
+        display: grid;
+        grid-template-columns: 30mm 1fr;
+        gap: 5mm;
+        align-items: center;
+        padding: 4mm 5mm;
+        border-radius: 3.5mm;
+        background: var(--rail);
+        color: #f3efe4;
+      }
+      .enter .qrbox {
+        background: #fff;
+        border-radius: 2mm;
+        padding: 1.5mm;
+      }
+      .enter svg {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .enter .label {
+        font-size: 8.5pt;
+        color: var(--gold);
+        font-weight: 600;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        margin: 0 0 1mm;
+      }
+      .enter .url {
+        font-size: 16pt;
+        font-weight: 700;
+        color: #fff;
+        word-break: break-all;
+        letter-spacing: -0.01em;
+      }
+      .enter p {
+        margin: 1.5mm 0 0;
+        color: #cfc9bb;
+        font-size: 9pt;
+      }
+      footer {
+        text-align: center;
+        color: var(--muted);
+        font-size: 8.5pt;
+        margin-top: -1mm;
+      }
 
-  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 9.5pt; }
-  td { vertical-align: middle; padding: 1.5mm 3mm; border-bottom: 0.25mm solid var(--line); }
-  tr:last-child td { border-bottom: 0; }
-  td:first-child { width: 33mm; }
-  .pill { display: inline-flex; align-items: center; gap: 1.6mm; padding: 0.8mm 2.6mm; border-radius: 10mm; font-weight: 600; font-size: 8.8pt; white-space: nowrap; }
-  .pill::before { content: ""; width: 1.8mm; height: 1.8mm; border-radius: 50%; background: currentColor; }
-  .p-wait { color: var(--warning); background: var(--warning-soft); }
-  .p-work { color: var(--info); background: var(--info-soft); }
-  .p-done { color: var(--success); background: var(--success-soft); }
-  .p-closed { color: var(--muted); background: var(--neutral-soft); }
+      table {
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+        font-size: 9.5pt;
+      }
+      td {
+        vertical-align: middle;
+        padding: 1.5mm 3mm;
+        border-bottom: 0.25mm solid var(--line);
+      }
+      tr:last-child td {
+        border-bottom: 0;
+      }
+      td:first-child {
+        width: 33mm;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 1.6mm;
+        padding: 0.8mm 2.6mm;
+        border-radius: 10mm;
+        font-weight: 600;
+        font-size: 8.8pt;
+        white-space: nowrap;
+      }
+      .pill::before {
+        content: '';
+        width: 1.8mm;
+        height: 1.8mm;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .p-wait {
+        color: var(--warning);
+        background: var(--warning-soft);
+      }
+      .p-work {
+        color: var(--info);
+        background: var(--info-soft);
+      }
+      .p-done {
+        color: var(--success);
+        background: var(--success-soft);
+      }
+      .p-closed {
+        color: var(--muted);
+        background: var(--neutral-soft);
+      }
 
-  .track { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 2mm; position: relative; }
-  .track::before { content: ""; position: absolute; left: 12.5%; right: 12.5%; top: 2.2mm; height: 0.6mm; background: linear-gradient(90deg, var(--gold-deep), var(--gold)); }
-  .track div { position: relative; text-align: center; font-size: 8.8pt; font-weight: 600; }
-  .track div::before { content: ""; display: block; margin: 0 auto 1.5mm; width: 4.4mm; height: 4.4mm; border-radius: 50%; background: #fff; border: 0.8mm solid var(--gold-deep); }
-  .track div:last-child::before { background: var(--gold-deep); }
+      .track {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        margin-top: 2mm;
+        position: relative;
+      }
+      .track::before {
+        content: '';
+        position: absolute;
+        left: 12.5%;
+        right: 12.5%;
+        top: 2.2mm;
+        height: 0.6mm;
+        background: linear-gradient(90deg, var(--gold-deep), var(--gold));
+      }
+      .track div {
+        position: relative;
+        text-align: center;
+        font-size: 8.8pt;
+        font-weight: 600;
+      }
+      .track div::before {
+        content: '';
+        display: block;
+        margin: 0 auto 1.5mm;
+        width: 4.4mm;
+        height: 4.4mm;
+        border-radius: 50%;
+        background: #fff;
+        border: 0.8mm solid var(--gold-deep);
+      }
+      .track div:last-child::before {
+        background: var(--gold-deep);
+      }
 
-  .faq td:first-child { width: 48mm; font-weight: 600; }
-  .faq tr:nth-child(odd) td { background: var(--bg); }
-  .faq tr td:first-child { border-radius: 2mm 0 0 2mm; }
-  .faq tr td:last-child { border-radius: 0 2mm 2mm 0; }
-  .faq td { border-bottom: 0; }
+      .faq td:first-child {
+        width: 48mm;
+        font-weight: 600;
+      }
+      .faq tr:nth-child(odd) td {
+        background: var(--bg);
+      }
+      .faq tr td:first-child {
+        border-radius: 2mm 0 0 2mm;
+      }
+      .faq tr td:last-child {
+        border-radius: 0 2mm 2mm 0;
+      }
+      .faq td {
+        border-bottom: 0;
+      }
 
-  .contact { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; padding: 3mm 5mm; border-radius: 3mm; background: var(--brand-soft); border: 0.3mm solid #efe0bd; }
-  .contact .label { font-size: 8.5pt; color: var(--brand); font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
-  .contact .line { border-bottom: 0.3mm solid #c9b88f; height: 6mm; }
-  .why { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; }
-  .why div { padding: 3mm 3.2mm; border-radius: 2mm; background: var(--bg); border: 0.25mm solid var(--line); font-size: 8.8pt; line-height: 1.4; }
-  .why b { display: block; font-size: 9.5pt; margin-bottom: 0.8mm; }
-  .kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3mm; }
-  .kinds div { padding: 3mm 3.5mm; border-radius: 2mm; border-left: 1.2mm solid var(--gold-deep); background: var(--brand-soft); font-size: 8.8pt; line-height: 1.4; }
-  .kinds b { display: block; font-size: 9.8pt; margin-bottom: 0.6mm; }
-  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 3mm; margin-top: 2.5mm; font-size: 9pt; line-height: 1.4; }
-  .compare div { padding: 2.8mm 3.5mm; border-radius: 2mm; }
-  .compare .bad { background: var(--neutral-soft); color: #45443b; }
-  .compare .good { background: var(--success-soft); color: #0f4d36; }
-  .compare small { display: block; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; font-size: 7.5pt; margin-bottom: 1mm; }
-</style>
-</head>
-<body>
+      .contact {
+        margin-top: auto;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 5mm;
+        padding: 3mm 5mm;
+        border-radius: 3mm;
+        background: var(--brand-soft);
+        border: 0.3mm solid #efe0bd;
+      }
+      .contact .label {
+        font-size: 8.5pt;
+        color: var(--brand);
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      .contact .line {
+        border-bottom: 0.3mm solid #c9b88f;
+        height: 6mm;
+      }
+      .why {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 3mm;
+      }
+      .why div {
+        padding: 3mm 3.2mm;
+        border-radius: 2mm;
+        background: var(--bg);
+        border: 0.25mm solid var(--line);
+        font-size: 8.8pt;
+        line-height: 1.4;
+      }
+      .why b {
+        display: block;
+        font-size: 9.5pt;
+        margin-bottom: 0.8mm;
+      }
+      .kinds {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 3mm;
+      }
+      .kinds div {
+        padding: 3mm 3.5mm;
+        border-radius: 2mm;
+        border-left: 1.2mm solid var(--gold-deep);
+        background: var(--brand-soft);
+        font-size: 8.8pt;
+        line-height: 1.4;
+      }
+      .kinds b {
+        display: block;
+        font-size: 9.8pt;
+        margin-bottom: 0.6mm;
+      }
+      .compare {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 3mm;
+        margin-top: 2.5mm;
+        font-size: 9pt;
+        line-height: 1.4;
+      }
+      .compare div {
+        padding: 2.8mm 3.5mm;
+        border-radius: 2mm;
+      }
+      .compare .bad {
+        background: var(--neutral-soft);
+        color: #45443b;
+      }
+      .compare .good {
+        background: var(--success-soft);
+        color: #0f4d36;
+      }
+      .compare small {
+        display: block;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        font-size: 7.5pt;
+        margin-bottom: 1mm;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="hero">
+        <div class="lockup">
+          {{MARK}}
+          <div><span class="name">Daybook</span><span class="product">Ticket</span></div>
+        </div>
+        <h1>Desde ahora, la ayuda de<br /><em>soporte TI</em> se pide en Daybook</h1>
+        <p>
+          Cuando algo de tecnología falle o necesites algo, como un equipo, un acceso o un permiso, lo pides en Daybook.
+          Tu solicitud llega al equipo de soporte con un número, y ahí mismo ves en qué va.
+        </p>
+      </header>
 
-<div class="page">
-  <header class="hero">
-    <div class="lockup">{{MARK}}<div><span class="name">Daybook</span><span class="product">Ticket</span></div></div>
-    <h1>Desde ahora, la ayuda de<br><em>soporte TI</em> se pide en Daybook</h1>
-    <p>Cuando algo de tecnología falle o necesites algo, como un equipo, un acceso o un permiso, lo pides en Daybook. Tu solicitud llega al equipo de soporte con un número, y ahí mismo ves en qué va.</p>
-  </header>
+      <div class="content" style="gap: 3.6mm">
+        <section>
+          <h2 style="font-size: 11.5pt">¿Por qué un ticket y no un llamado, un chat o un correo?</h2>
+          <div class="why">
+            <div><b>No se pierde</b>Cada solicitud queda registrada con un número.</div>
+            <div><b>Llega completa</b>Soporte ve tu equipo y tu historial sin volver a preguntarte.</div>
+            <div><b>Sabes en qué va</b>Ves quién la tomó y qué te respondieron.</div>
+            <div><b>Nada queda olvidado</b>Soporte atiende primero lo urgente.</div>
+          </div>
+        </section>
 
-  <div class="content" style="gap:3.6mm">
-    <section>
-      <h2 style="font-size:11.5pt">¿Por qué un ticket y no un llamado, un chat o un correo?</h2>
-      <div class="why">
-        <div><b>No se pierde</b>Cada solicitud queda registrada con un número.</div>
-        <div><b>Llega completa</b>Soporte ve tu equipo y tu historial sin volver a preguntarte.</div>
-        <div><b>Sabes en qué va</b>Ves quién la tomó y qué te respondieron.</div>
-        <div><b>Nada queda olvidado</b>Soporte atiende primero lo urgente.</div>
-      </div>
-    </section>
+        <section>
+          <h2 style="font-size: 11.5pt">¿Qué puedes pedir?</h2>
+          <div class="kinds">
+            <div>
+              <b>Una falla</b>El computador no enciende, no imprime, no hay internet o un programa muestra un error.
+            </div>
+            <div>
+              <b>Un pedido</b>Un equipo o accesorio, una cuenta nueva, permisos de carpetas o instalar un programa.
+            </div>
+            <div><b>Una consulta</b>Cómo hacer algo, o si algo que ves es normal.</div>
+          </div>
+        </section>
 
-    <section>
-      <h2 style="font-size:11.5pt">¿Qué puedes pedir?</h2>
-      <div class="kinds">
-        <div><b>Una falla</b>El computador no enciende, no imprime, no hay internet o un programa muestra un error.</div>
-        <div><b>Un pedido</b>Un equipo o accesorio, una cuenta nueva, permisos de carpetas o instalar un programa.</div>
-        <div><b>Una consulta</b>Cómo hacer algo, o si algo que ves es normal.</div>
-      </div>
-    </section>
+        <section>
+          <h2><span class="n">1</span>Activa tu cuenta (solo la primera vez)</h2>
+          <div class="activate">
+            <div class="ticket">
+              <div class="qr"></div>
+              <span>Tu tarjeta</span>
+            </div>
+            <div>
+              <ol>
+                <li>Soporte te entregará una <b>tarjeta personal con un código QR</b> o un correo con tu enlace.</li>
+                <li>Abre la <b>cámara del celular</b>, apunta al código y toca el enlace que aparece.</li>
+                <li>Elige una contraseña, escríbela de nuevo y toca <b>Activar mi cuenta</b>. Ya estás dentro.</li>
+              </ol>
+              <div class="key">
+                Tu código es personal y vence en 72 horas. Quien lo escanee puede crear tu cuenta, así que no lo
+                compartas ni lo dejes sobre el escritorio.
+              </div>
+            </div>
+          </div>
+        </section>
 
-    <section>
-      <h2><span class="n">1</span>Activa tu cuenta (solo la primera vez)</h2>
-      <div class="activate">
-        <div class="ticket"><div class="qr"></div><span>Tu tarjeta</span></div>
-        <div>
-          <ol>
-            <li>Soporte te entregará una <b>tarjeta personal con un código QR</b> o un correo con tu enlace.</li>
-            <li>Abre la <b>cámara del celular</b>, apunta al código y toca el enlace que aparece.</li>
-            <li>Elige una contraseña, escríbela de nuevo y toca <b>Activar mi cuenta</b>. Ya estás dentro.</li>
-          </ol>
-          <div class="key">Tu código es personal y vence en 72 horas. Quien lo escanee puede crear tu cuenta, así que no lo compartas ni lo dejes sobre el escritorio.</div>
+        <section>
+          <h2><span class="n">2</span>Confirma tus datos</h2>
+          <p>
+            La primera vez que entras, Daybook te pide lo que falte. Así soporte sabe con qué equipo trabajas y cómo
+            ubicarte.
+          </p>
+          <div class="data">
+            <div><b>Celular</b><small>Tu número chileno (+56 9), por si soporte necesita llamarte.</small></div>
+            <div>
+              <b>N° de serie del equipo</b
+              ><small>En la etiqueta del fabricante, debajo o detrás del equipo («S/N»).</small>
+            </div>
+            <div><b>Marca y modelo</b><small>Opcional. Por ejemplo, «Dell Latitude 5440».</small></div>
+          </div>
+        </section>
+
+        <div class="enter">
+          <div class="qrbox">{{QR}}</div>
+          <div>
+            <p class="label">Para entrar las veces siguientes</p>
+            <div class="url">{{SITE}}</div>
+            <p>
+              Con tu correo y tu contraseña, desde el celular o el computador. Este código solo abre la página de
+              inicio: <b style="color: #fff">no crea cuentas</b>. Para dejarlo como ícono en el celular: iPhone,
+              Compartir → Agregar a inicio; Android, menú ⋮ → Agregar a la pantalla principal.
+            </p>
+          </div>
         </div>
       </div>
-    </section>
+    </div>
 
-    <section>
-      <h2><span class="n">2</span>Confirma tus datos</h2>
-      <p>La primera vez que entras, Daybook te pide lo que falte. Así soporte sabe con qué equipo trabajas y cómo ubicarte.</p>
-      <div class="data">
-        <div><b>Celular</b><small>Tu número chileno (+56 9), por si soporte necesita llamarte.</small></div>
-        <div><b>N° de serie del equipo</b><small>En la etiqueta del fabricante, debajo o detrás del equipo («S/N»).</small></div>
-        <div><b>Marca y modelo</b><small>Opcional. Por ejemplo, «Dell Latitude 5440».</small></div>
-      </div>
-    </section>
+    <div class="page">
+      <header class="hero small">
+        <div class="lockup">
+          {{MARK}}
+          <div><h1>Pedir y seguir ayuda</h1></div>
+        </div>
+        <div class="site">{{SITE}}</div>
+      </header>
 
-    <div class="enter">
-      <div class="qrbox">{{QR}}</div>
-      <div>
-        <p class="label">Para entrar las veces siguientes</p>
-        <div class="url">{{SITE}}</div>
-        <p>Con tu correo y tu contraseña, desde el celular o el computador. Este código solo abre la página de inicio: <b style="color:#fff">no crea cuentas</b>. Para dejarlo como ícono en el celular: iPhone, Compartir → Agregar a inicio; Android, menú ⋮ → Agregar a la pantalla principal.</p>
+      <div class="content" style="gap: 3.6mm">
+        <section>
+          <h2><span class="n">3</span>Crea un ticket</h2>
+          <ol>
+            <li>Toca <b>Nuevo ticket</b>.</li>
+            <li>En <b>Asunto</b>, escribe en pocas palabras qué pasa.</li>
+            <li>
+              En <b>Tipo de solicitud</b> elige <b>Una falla o consulta</b>, o <b>Un pedido</b> si necesitas algo nuevo.
+            </li>
+            <li>En <b>¿Sobre qué equipo?</b> elige el tuyo, si el problema es de tu equipo.</li>
+            <li>Cuenta lo que pasó. Si ayuda, adjunta una captura de pantalla o una foto (hasta 5 archivos).</li>
+            <li>Toca <b>Crear ticket</b>. Verás el número de tu solicitud.</li>
+          </ol>
+          <div class="compare">
+            <div class="bad">
+              <small>Así cuesta ayudarte</small>«No funciona el correo.»<br /><br />Y un problema por ticket: si tienes
+              dos, crea dos.
+            </div>
+            <div class="good">
+              <small>Así se resuelve más rápido</small>«Desde esta mañana Outlook dice "Sin conexión" en mi notebook.
+              Reinicié y sigue igual. A mi compañero sí le funciona.»
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2><span class="n">4</span>Sigue tu solicitud</h2>
+          <p>En <b>Mis tickets</b> están todas tus solicitudes. Cada una muestra en qué está:</p>
+          <table>
+            <tr>
+              <td><span class="pill p-wait">Sin asignar</span></td>
+              <td>Llegó a soporte y espera a la persona que la tomará.</td>
+            </tr>
+            <tr>
+              <td><span class="pill p-work">En proceso</span></td>
+              <td>Alguien de soporte la está trabajando.</td>
+            </tr>
+            <tr>
+              <td><span class="pill p-done">Solucionado</span></td>
+              <td>Soporte la dio por resuelta. Si el problema sigue, respóndele en el mismo ticket y se reabre.</td>
+            </tr>
+            <tr>
+              <td><span class="pill p-closed">Cerrado</span></td>
+              <td>Terminó. Si el problema vuelve, crea un ticket nuevo.</td>
+            </tr>
+          </table>
+          <p style="margin-top: 2mm">
+            Si soporte te pregunta algo, <b>contesta dentro del ticket</b>: así la conversación queda junta. Cuando
+            termine, Daybook te preguntará <b>¿Cómo fue la atención?</b>. Tu respuesta ayuda a mejorar el servicio.
+          </p>
+          <p style="margin: 1.5mm 0 0">Los pedidos avanzan como un envío, y ves cada paso:</p>
+          <div class="track">
+            <div>Solicitado</div>
+            <div>En gestión</div>
+            <div>Listo para entregar</div>
+            <div>Entregado</div>
+          </div>
+        </section>
+
+        <section>
+          <h2><span class="n">5</span>Si algo no funciona</h2>
+          <table class="faq">
+            <tr>
+              <td>Mi código o enlace venció</td>
+              <td>Pide uno nuevo a soporte. El anterior deja de servir.</td>
+            </tr>
+            <tr>
+              <td>Olvidé mi contraseña</td>
+              <td>
+                Pide a soporte un <b>enlace para crear una contraseña nueva</b>. Sirve una vez y vence en 24 horas.
+              </td>
+            </tr>
+            <tr>
+              <td>No puedo entrar a Daybook</td>
+              <td>Avisa a soporte por teléfono o en persona. Es el único caso en que no hace falta un ticket.</td>
+            </tr>
+            <tr>
+              <td>Uso un computador compartido</td>
+              <td>Al terminar, toca <b>Cerrar sesión</b> en la barra superior y confirma.</td>
+            </tr>
+          </table>
+        </section>
+
+        <div class="contact">
+          <div>
+            <span class="label">Contacto de soporte TI</span>
+            <div class="line"></div>
+          </div>
+          <div>
+            <span class="label">Horario de atención</span>
+            <div class="line"></div>
+          </div>
+        </div>
+        <footer>
+          Daybook nunca te pedirá tu contraseña por correo, chat ni teléfono. Si alguien te la pide, avisa a soporte.
+        </footer>
       </div>
     </div>
-  </div>
-</div>
-
-<div class="page">
-  <header class="hero small">
-    <div class="lockup">{{MARK}}<div><h1>Pedir y seguir ayuda</h1></div></div>
-    <div class="site">{{SITE}}</div>
-  </header>
-
-  <div class="content" style="gap:3.6mm">
-    <section>
-      <h2><span class="n">3</span>Crea un ticket</h2>
-      <ol>
-        <li>Toca <b>Nuevo ticket</b>.</li>
-        <li>En <b>Asunto</b>, escribe en pocas palabras qué pasa.</li>
-        <li>En <b>Tipo de solicitud</b> elige <b>Una falla o consulta</b>, o <b>Un pedido</b> si necesitas algo nuevo.</li>
-        <li>En <b>¿Sobre qué equipo?</b> elige el tuyo, si el problema es de tu equipo.</li>
-        <li>Cuenta lo que pasó. Si ayuda, adjunta una captura de pantalla o una foto (hasta 5 archivos).</li>
-        <li>Toca <b>Crear ticket</b>. Verás el número de tu solicitud.</li>
-      </ol>
-      <div class="compare">
-        <div class="bad"><small>Así cuesta ayudarte</small>«No funciona el correo.»<br><br>Y un problema por ticket: si tienes dos, crea dos.</div>
-        <div class="good"><small>Así se resuelve más rápido</small>«Desde esta mañana Outlook dice "Sin conexión" en mi notebook. Reinicié y sigue igual. A mi compañero sí le funciona.»</div>
-      </div>
-      
-    </section>
-
-    <section>
-      <h2><span class="n">4</span>Sigue tu solicitud</h2>
-      <p>En <b>Mis tickets</b> están todas tus solicitudes. Cada una muestra en qué está:</p>
-      <table>
-        <tr><td><span class="pill p-wait">Sin asignar</span></td><td>Llegó a soporte y espera a la persona que la tomará.</td></tr>
-        <tr><td><span class="pill p-work">En proceso</span></td><td>Alguien de soporte la está trabajando.</td></tr>
-        <tr><td><span class="pill p-done">Solucionado</span></td><td>Soporte la dio por resuelta. Si el problema sigue, respóndele en el mismo ticket y se reabre.</td></tr>
-        <tr><td><span class="pill p-closed">Cerrado</span></td><td>Terminó. Si el problema vuelve, crea un ticket nuevo.</td></tr>
-      </table>
-      <p style="margin-top:2mm">Si soporte te pregunta algo, <b>contesta dentro del ticket</b>: así la conversación queda junta. Cuando termine, Daybook te preguntará <b>¿Cómo fue la atención?</b>. Tu respuesta ayuda a mejorar el servicio.</p>
-      <p style="margin:1.5mm 0 0">Los pedidos avanzan como un envío, y ves cada paso:</p>
-      <div class="track"><div>Solicitado</div><div>En gestión</div><div>Listo para entregar</div><div>Entregado</div></div>
-    </section>
-
-    <section>
-      <h2><span class="n">5</span>Si algo no funciona</h2>
-      <table class="faq">
-        <tr><td>Mi código o enlace venció</td><td>Pide uno nuevo a soporte. El anterior deja de servir.</td></tr>
-        <tr><td>Olvidé mi contraseña</td><td>Pide a soporte un <b>enlace para crear una contraseña nueva</b>. Sirve una vez y vence en 24 horas.</td></tr>
-        <tr><td>No puedo entrar a Daybook</td><td>Avisa a soporte por teléfono o en persona. Es el único caso en que no hace falta un ticket.</td></tr>
-        <tr><td>Uso un computador compartido</td><td>Al terminar, toca <b>Cerrar sesión</b> en la barra superior y confirma.</td></tr>
-      </table>
-    </section>
-
-    <div class="contact">
-      <div><span class="label">Contacto de soporte TI</span><div class="line"></div></div>
-      <div><span class="label">Horario de atención</span><div class="line"></div></div>
-    </div>
-    <footer>Daybook nunca te pedirá tu contraseña por correo, chat ni teléfono. Si alguien te la pide, avisa a soporte.</footer>
-  </div>
-</div>
-
-</body>
+  </body>
 </html>
