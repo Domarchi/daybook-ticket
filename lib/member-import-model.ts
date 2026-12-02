@@ -1,3 +1,4 @@
+import { spreadsheetDateTime } from './date-format';
 /**
  * Bulk import of client employees with their equipment (Fase 7, L2). Pure: reads the CSV, maps its columns and checks
  * every row against what already exists. The server (`lib/member-import.ts`) loads that context and writes; the screen
@@ -359,7 +360,7 @@ export type ImportedInvitation = {
 };
 /** The links to hand out. Anyone with a link can create that person's account: the screen says so. */
 export function importLinksCsv(invitations: ImportedInvitation[], expiresAt: string): string {
-  const expires = new Date(expiresAt).toLocaleString('es-CL', { timeZone: 'America/Santiago' });
+  const expires = spreadsheetDateTime(expiresAt);
   return importCsv([
     ['Nombre', 'Correo', 'Empresa', 'ID del equipo', 'Enlace de invitación', 'Vence'],
     ...invitations.map(item => [item.name, item.email, item.company, item.assetTag, item.url, expires]),

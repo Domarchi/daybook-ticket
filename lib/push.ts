@@ -158,7 +158,7 @@ async function eligibleEvent(subscription: Subscription, eventId: string): Promi
     JOIN "pushDeliveries" d ON d."eventId" = o.id AND d."subscriptionId" = $1 AND d."ownerId" = o."ownerId"
     WHERE o.id = $2 AND o."ownerId" = $3 AND o."recipientMemberId" = $4 AND m.status = 'active'
       AND m.role IN ('client', 'owner', 'admin', 'agent')
-      AND o.event IN ('ticket_created', 'agent_replied', 'client_replied', 'member_mentioned', 'ticket_followed_update') AND o."createdAt" >= $5
+      AND o.event IN ('ticket_created', 'agent_replied', 'client_replied', 'member_mentioned', 'ticket_followed_update', 'ticket_assigned') AND o."createdAt" >= $5
       AND d.status <> 'cancelled'`,
     )
     .bind(subscription.id, eventId, subscription.ownerId, subscription.memberId, subscription.createdAt)
@@ -234,7 +234,9 @@ export async function pushReceipt(
         ? `Te mencionaron en una nota del ticket #${event.ticketId}.`
         : event.event === 'ticket_created'
           ? `Llegó el ticket #${event.ticketId}.`
-          : `Nuevo mensaje en el ticket #${event.ticketId}.`,
+          : event.event === 'ticket_assigned'
+            ? `Te asignaron el ticket #${event.ticketId}.`
+            : `Nuevo mensaje en el ticket #${event.ticketId}.`,
     url: workspaceHome(access.organizationId, event.ticketId),
     tag: `daybook-${subscription.id}-${event.id}`,
   };

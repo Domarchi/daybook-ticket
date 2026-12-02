@@ -1,4 +1,6 @@
 .ticket-alerts { position: relative; color: var(--ink, #11120f); }
+/* Right-aligned even when the row wraps on a phone, so the panel, anchored to the right of the bell, opens on screen. */
+.workspace-sync > .ticket-alerts { margin-left: auto; }
 .ticket-alert-controls { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 8px; }
 .ticket-alert-control { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 9px 12px; border: 1px solid var(--db-border); border-radius: var(--db-button-radius); background: var(--surface); color: var(--db-text-soft); font-size: var(--db-text-caption); line-height: 1.4; white-space: nowrap; }
 /* Colores del tema (Fase 3): antes eran blancos fijos y en oscuro quedaban como

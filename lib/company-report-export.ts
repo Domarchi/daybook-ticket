@@ -1,3 +1,4 @@
+import { formatDateTime } from './date-format';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { metricsCsvCell } from './agent-metrics-model';
 import { daybookLogoPng } from './mail-templates';
@@ -202,12 +203,7 @@ export async function companyReportPdf(snapshot: CompanyMonthlyReport): Promise<
   text(report.companyName, 16, bold);
   y -= 4;
   text(`${report.period.from} al ${report.period.to}  |  America/Santiago`, 10, regular, muted);
-  text(
-    `Captura: ${new Date(snapshot.createdAt).toLocaleString('es-CL', { timeZone: 'America/Santiago' })}`,
-    9,
-    regular,
-    muted,
-  );
+  text(`Captura: ${formatDateTime(snapshot.createdAt)}`, 9, regular, muted);
   if (report.period.includeTests) text('Incluye datos marcados como prueba.', 9, bold, gold);
   y -= 18;
   const s = report.summary,

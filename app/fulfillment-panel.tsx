@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { daybookFetch } from '@/lib/browser-request';
 import { useEffect, useState, type FormEvent } from 'react';
 import { AlertTriangle, PackageCheck } from 'lucide-react';
@@ -18,8 +19,7 @@ import type { FulfillmentView } from '../lib/fulfillment';
 import type { DeskRun } from './desk-parts/shared';
 import './fulfillment-panel.css';
 
-const when = (value: string) =>
-  new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+const when = (value: string) => formatDateTime(value);
 
 async function call<T>(memberId: string, path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await daybookFetch(path, {
@@ -413,10 +413,7 @@ export function FulfillmentPanel({
               <li key={event.id}>
                 <span>{describeFulfillmentEvent(event.action, event.afterValue)}</span>
                 <small>
-                  {event.actorName} ·{' '}
-                  {new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short' }).format(
-                    new Date(event.createdAt),
-                  )}
+                  {event.actorName} · {formatDateTime(event.createdAt)}
                 </small>
               </li>
             ))}

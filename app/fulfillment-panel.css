@@ -23,7 +23,14 @@
 .fulfillment-inline label { display: grid; gap: 6px; font-size: var(--db-text-caption); color: var(--color-text); min-width: 160px; }
 .fulfillment-inline .fulfillment-wide { flex: 1 1 100%; }
 .fulfillment-inline input, .fulfillment-inline select { min-height: var(--touch-target); padding: 8px 10px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--db-text-meta); }
-.fulfillment-inline button { min-height: var(--touch-target); }
+/* The panel lives in the ticket's side column: nothing in it may be wider than the column, and the action takes the
+   full width and wraps its words instead of running past the card. */
+.fulfillment-panel { min-width: 0; }
+.fulfillment-panel h3 { overflow-wrap: anywhere; }
+.fulfillment-inline > * { min-width: 0; max-width: 100%; }
+.fulfillment-inline label { min-width: min(160px, 100%); }
+.fulfillment-inline input, .fulfillment-inline select { max-width: 100%; }
+.fulfillment-inline button { min-height: var(--touch-target); flex: 1 1 100%; white-space: normal; text-align: center; }
 .fulfillment-delay { padding: 12px; border: 1px dashed var(--color-border-strong); border-radius: var(--radius-md); }
 .fulfillment-actions { display: flex; gap: 8px; flex-basis: 100%; justify-content: flex-end; }
 .fulfillment-panel > .text-button { justify-self: start; min-height: var(--touch-target); }
