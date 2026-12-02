@@ -9,6 +9,20 @@ const BLOCKING = new Set(['critical', 'serious']);
  * element and, for contrast, the colours found, so the report says what to fix without rerunning anything.
  */
 export async function expectNoSeriousViolations(page: Page, screen: string) {
+  // Axe mide la pantalla quieta: un texto a media entrada (una ventana que se funde, una píldora que se sella) no es
+  // el contraste que se lee. Se esperan las animaciones y transiciones que terminan; las que se repiten sin fin (el
+  // punto «en vivo», los puntos de «escribiendo») no tienen texto y no se esperan.
+  await page.evaluate(() =>
+    Promise.race([
+      Promise.all(
+        document
+          .getAnimations()
+          .filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity)
+          .map(animation => animation.finished.catch(() => undefined)),
+      ),
+      new Promise(resolve => setTimeout(resolve, 4000)),
+    ]),
+  );
   const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   const failures = violations
     .filter(violation => BLOCKING.has(violation.impact ?? ''))

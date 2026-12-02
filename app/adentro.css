@@ -1,0 +1,253 @@
+/* Ticket por dentro: detalle y movimiento después del login (propuesta aprobada del 2 de diciembre de 2026).
+   Reglas: duraciones de menos de 300 ms (salvo la marca del ticket nuevo, que solo se apaga), solo se animan
+   transform, opacity y el trazo, nada se anima al escribir, buscar, filtrar ni paginar, y con movimiento reducido
+   todo queda en su pose final o, a lo más, con un fundido corto. Sin colores sueltos: todo sale de @daybook/design.
+   Los ganchos que deciden cuándo animar están en hooks/use-movimiento.ts. */
+
+/* ---- El estado se sella: la píldora entra un poco más chica y el punto cae como un sello ---- */
+.status.is-sealed {
+  animation: adentro-sella 240ms var(--db-ease-out) both;
+}
+.status.is-sealed > span {
+  animation: adentro-punto 280ms var(--db-ease-out) both;
+}
+@keyframes adentro-sella {
+  from {
+    transform: scale(0.92);
+    opacity: 0.4;
+  }
+}
+@keyframes adentro-punto {
+  from {
+    transform: scale(2.2);
+  }
+}
+
+/* ---- El ticket nuevo sale impreso: se despliega desde arriba y deja una marca dorada que se apaga sola ---- */
+.ticket-table tbody tr.is-printed,
+.ticket-card.is-printed {
+  transform-origin: 50% 0;
+  animation: adentro-imprime 260ms var(--db-ease-out) both;
+}
+.ticket-table tbody tr.is-printed > td:first-child,
+.ticket-card.is-printed {
+  position: relative;
+}
+.ticket-table tbody tr.is-printed > td:first-child::before,
+.ticket-card.is-printed::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: var(--db-space-2);
+  bottom: var(--db-space-2);
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--db-brand);
+  pointer-events: none;
+  animation: adentro-marca 3s ease-out both;
+}
+@keyframes adentro-imprime {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: translateY(-6px);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes adentro-marca {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* ---- Plazo consumido: la barra de la tarjeta del plazo, en la vista del ticket ---- */
+.sla-card > div {
+  flex: 1;
+  min-width: 0;
+}
+.sla-progress {
+  display: block;
+  height: 6px;
+  margin-top: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--db-border-subtle);
+}
+.sla-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--db-success);
+  transform-origin: 0 50%;
+  /* Se mueve con el reloj de 30 s de la bandeja; la primera pintura ya llega en su lugar. */
+  transition: transform 300ms var(--db-ease-out);
+}
+.sla-progress[data-tramo='cerca'] > span {
+  background: var(--db-warning);
+}
+.sla-progress[data-tramo='vencido'] > span {
+  background: var(--db-danger);
+}
+
+/* ---- Chat: un mensaje que llega entra con un deslizamiento corto ---- */
+.ticket-chat-message.is-arriving {
+  animation: adentro-llega 200ms var(--db-ease-out) both;
+}
+@keyframes adentro-llega {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* «Escribiendo» con los tres puntos de Bita (bita.css), en el dorado de la marca. Gana a la regla del punto fijo
+   de ticket-presence.css. */
+.ticket-presence-status li.is-typing > .bita-dots {
+  display: inline-flex;
+  gap: 3px;
+  width: auto;
+  height: auto;
+  margin-right: 6px;
+  border-radius: 0;
+  background: none;
+  color: var(--db-brand);
+  vertical-align: middle;
+}
+
+/* ---- Asignar: el avatar nuevo entra en la celda ---- */
+.avatar.is-entering {
+  animation: adentro-avatar 180ms var(--db-ease-out) both;
+}
+@keyframes adentro-avatar {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+}
+
+/* ---- Resumen: las barras y el anillo se llenan al abrir ---- */
+.bar-track > span {
+  transform-origin: 0 50%;
+  animation: adentro-llena 280ms var(--db-ease-out) backwards;
+  transition: transform 300ms var(--db-ease-out);
+}
+@keyframes adentro-llena {
+  from {
+    transform: scaleX(0);
+  }
+}
+.donut {
+  position: relative;
+}
+.donut > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.donut > div {
+  position: relative;
+}
+.donut circle {
+  fill: none;
+  stroke-width: 13.5;
+}
+.donut-track {
+  stroke: var(--db-surface-muted);
+}
+.donut-fill {
+  stroke-dasharray: 100 100;
+  animation: adentro-traza 280ms var(--db-ease-out) backwards;
+  transition: stroke-dashoffset 300ms var(--db-ease-out);
+}
+@keyframes adentro-traza {
+  from {
+    stroke-dashoffset: 100;
+  }
+}
+
+/* ---- Ventanas: entran con un fundido y apenas más chicas; el fondo se funde con ellas ---- */
+.modal {
+  transition:
+    opacity 180ms var(--db-ease-out),
+    transform 180ms var(--db-ease-out);
+}
+.modal::backdrop {
+  transition: opacity 180ms var(--db-ease-out);
+}
+@starting-style {
+  .modal[open] {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  .modal[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+/* ---- El aviso se funde antes de irse ---- */
+.toast.is-leaving {
+  animation: adentro-sale var(--db-duration-exit) var(--db-ease-out) forwards;
+}
+@keyframes adentro-sale {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---- El punto «en vivo» late muy despacio, solo mientras hay conexión ---- */
+.live-dot.is-live {
+  animation: adentro-vivo 2s ease-in-out infinite;
+}
+@keyframes adentro-vivo {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* ---- Movimiento reducido: sin desplazamientos ni escalas; los fundidos cortos quedan, porque dicen qué apareció
+   y qué se fue (como riel.css del paquete). Lo demás queda en su pose final. ---- */
+@media (prefers-reduced-motion: reduce) {
+  .status.is-sealed,
+  .ticket-table tbody tr.is-printed,
+  .ticket-card.is-printed,
+  .ticket-chat-message.is-arriving,
+  .avatar.is-entering {
+    animation: adentro-funde var(--db-duration-fast) linear both;
+  }
+  .status.is-sealed > span,
+  .bar-track > span,
+  .donut-fill,
+  .live-dot.is-live {
+    animation: none;
+  }
+  .sla-progress > span,
+  .bar-track > span,
+  .donut-fill {
+    transition: none;
+  }
+  .modal,
+  .modal::backdrop {
+    transition: opacity var(--db-duration-fast) linear;
+  }
+  @starting-style {
+    .modal[open] {
+      transform: none;
+    }
+  }
+  /* El aviso entra solo con el fundido (la entrada común sube 8 px). */
+  .toast:not(.is-leaving) {
+    animation: adentro-funde var(--db-duration-fast) linear both;
+  }
+}
+@keyframes adentro-funde {
+  from {
+    opacity: 0;
+  }
+}

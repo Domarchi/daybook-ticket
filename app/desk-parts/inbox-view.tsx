@@ -28,7 +28,7 @@ import {
   PRIORITY,
   since,
   sla,
-  Avatar,
+  AssigneeBadge,
   Status,
   Priority,
   SearchShortcut,
@@ -46,6 +46,7 @@ import { EmptyState, SkeletonList } from '../estados';
 import { TicketDispenser } from '../talon';
 import { ticketNumber } from '../../lib/ticket-number';
 import { lastAttendedId } from '../../lib/ticket-talon';
+import { useLlegadas } from '@/hooks/use-movimiento';
 
 // The question before solving the selection, in singular for one ticket: «Vas a marcar 1 ticket como
 // solucionado. Al cliente…» or «Vas a marcar 3 tickets como solucionados. A cada cliente…».
@@ -190,6 +191,8 @@ export function InboxView({
     teamFilters.company === 'all' &&
     teamFilters.agent === 'all';
   const lastAttended = lastAttendedId(data.tickets);
+  // Un ticket que llega por el feed en vivo mientras se mira esta vista sale impreso, en la tabla y en las tarjetas.
+  const arrived = useLlegadas(filtered, searchResults.viewKey, searchResults.loading, now);
   const [listFocus, setListFocus] = useState(0);
   useEffect(() => {
     if (listFocus) ticketPanel.current?.querySelector<HTMLElement>('.queue-tabs [aria-pressed="true"]')?.focus();
@@ -523,6 +526,7 @@ export function InboxView({
                 setSelected={setSelected}
                 now={now}
                 onOpen={openTicket}
+                arrived={arrived}
               />
             ) : (
               <div className="table-scroll">
@@ -549,7 +553,7 @@ export function InboxView({
                   </thead>
                   <tbody>
                     {filtered.map(t => (
-                      <tr key={t.id}>
+                      <tr key={t.id} className={arrived.has(t.id) ? 'is-printed' : undefined}>
                         <td className="check-cell">
                           <input
                             type="checkbox"
@@ -584,14 +588,7 @@ export function InboxView({
                         </td>
                         <td>
                           <div className="assignee">
-                            {t.assignee ? (
-                              <>
-                                <Avatar name={t.assignee} small />
-                                <span>{t.assignee.split(' ')[0]}</span>
-                              </>
-                            ) : (
-                              <span className="unassigned">Sin asignar</span>
-                            )}
+                            <AssigneeBadge name={t.assignee} />
                           </div>
                         </td>
                         <td className="time-cell">

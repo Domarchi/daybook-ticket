@@ -280,6 +280,41 @@
   clip-path: inset(0 50% 50% 0);
 }
 
+/* ---- El talón chico de la cabecera del ticket, junto al estado ---- */
+/* Sin muescas: va sobre el fondo de la página, que cambia con el tema. */
+.talon-stub--mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 var(--db-space-2);
+  border-radius: 5px 0 0 5px;
+  background: var(--db-surface);
+}
+.talon-stub--mini::before,
+.talon-stub--mini::after {
+  content: none;
+}
+.talon-stub--mini .talon-num {
+  font-size: var(--db-text-caption);
+  color: var(--db-text-muted);
+}
+.talon-stub--mini .talon-hueco {
+  width: 6px;
+  height: 9px;
+  margin: 0;
+}
+/* Al pasar a solucionado mientras se mira, el rombo se perfora: 0 → 1,25 → 1 en 300 ms. */
+.talon-stub.is-playing .talon-hueco {
+  animation: talon-perfora 300ms var(--db-ease-out) both;
+}
+@keyframes talon-perfora {
+  0% { transform: scale(0); }
+  60% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+
 /* ---- El dispensador: bandeja vacía y primera carga ---- */
 .talon-dispensador {
   display: block;
@@ -344,6 +379,7 @@
   .talon--play .talon-antes,
   .talon--play .talon-despues,
   .talon--play .talon-talon,
+  .talon-stub.is-playing .talon-hueco,
   .talon-imprime,
   .talon-fondo-lamina {
     animation: none;

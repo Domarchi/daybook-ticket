@@ -2,7 +2,7 @@
 import { type Ticket } from '../../lib/types';
 import { isActive, isFinished } from '../../lib/ticket-status';
 import { TicketStub } from '../talon';
-import { Avatar, DeskLink, Priority, Status, since, sla } from './shared';
+import { AssigneeBadge, DeskLink, Priority, Status, since, sla } from './shared';
 
 /**
  * The inbox on narrow screens: one card per ticket instead of a table that scrolls sideways.
@@ -14,12 +14,15 @@ export function TicketCards({
   setSelected,
   now,
   onOpen,
+  arrived,
 }: {
   tickets: Ticket[];
   selected: number[];
   setSelected: (ids: number[]) => void;
   now: number;
   onOpen: (ticket: Ticket) => void;
+  /** Tickets que acaban de llegar por el feed en vivo: salen impresos (app/adentro.css). */
+  arrived?: ReadonlySet<number>;
 }) {
   const allSelected = tickets.length > 0 && tickets.every(ticket => selected.includes(ticket.id));
   return (
@@ -37,7 +40,10 @@ export function TicketCards({
           const checked = selected.includes(ticket.id);
           const late = isActive(ticket.status) && sla(ticket, now) === 'Vencido';
           return (
-            <li key={ticket.id} className={`ticket-card${checked ? ' is-selected' : ''}`}>
+            <li
+              key={ticket.id}
+              className={`ticket-card${checked ? ' is-selected' : ''}${arrived?.has(ticket.id) ? ' is-printed' : ''}`}
+            >
               <label className="ticket-card-check">
                 <input
                   type="checkbox"
@@ -63,14 +69,7 @@ export function TicketCards({
                 </span>
                 <span className="ticket-card-foot">
                   <span className="assignee">
-                    {ticket.assignee ? (
-                      <>
-                        <Avatar name={ticket.assignee} small />
-                        <span>{ticket.assignee.split(' ')[0]}</span>
-                      </>
-                    ) : (
-                      <span className="unassigned">Sin asignar</span>
-                    )}
+                    <AssigneeBadge name={ticket.assignee} />
                   </span>
                   <span className="ticket-card-time">
                     {since(ticket.updatedAt, now) === 'Ahora'

@@ -81,12 +81,31 @@ import { useTicketSearch, useTicketConversation, type TicketFilters } from '@/ho
 import { TicketPagination } from './ticket-pagination';
 import { EmptyState, SkeletonList } from './estados';
 import { SignOutDialog } from './desk-parts/shared';
+import { usePrimeraVista } from '@/hooks/use-movimiento';
 
 const PRIORITY: Record<TicketPriority, string> = { low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente' };
 const date = (value: string) =>
   new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(
     new Date(value),
   );
+
+/**
+ * El talón perforado de un ticket terminado, antes de «¿Cómo fue la atención?». La primera vez que el cliente lo ve
+ * en este navegador, la perforadora baja y deja el rombo; las siguientes, está quieto en su pose final. Se monta con
+ * `key` por ticket.
+ */
+function PortalTalon({ ticket, memberId }: { ticket: Ticket; memberId: string }) {
+  const play = usePrimeraVista(`${memberId}.${ticket.id}`);
+  return (
+    <PunchedTicket
+      id={ticket.id}
+      subject={ticket.subject}
+      meta={`${ticket.department} · ${date(ticket.updatedAt)}`}
+      after={statusLabel(ticket)}
+      play={play}
+    />
+  );
+}
 
 async function post<T = unknown>(path: string, body: unknown): Promise<T> {
   const response = await daybookFetch(
@@ -657,15 +676,9 @@ export default function ClientPortal({
                     refreshKey={current.version}
                   />
                 )}
-                {isFinished(current.status) && (
-                  // El talón perforado, quieto, antes de «¿Cómo fue la atención?».
+                {isFinished(current.status) && data.viewer && (
                   <div className="client-talon">
-                    <PunchedTicket
-                      id={current.id}
-                      subject={current.subject}
-                      meta={`${current.department} · ${date(current.updatedAt)}`}
-                      after={statusLabel(current)}
-                    />
+                    <PortalTalon key={current.id} ticket={current} memberId={data.viewer.id} />
                   </div>
                 )}
                 <TicketSatisfactionPanel
