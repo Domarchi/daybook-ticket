@@ -1549,6 +1549,27 @@ test.describe('the support desk', () => {
     const lucia = /"(http[^"]+\/login\?invite=[a-f0-9]{64})"/.exec(lines[1])?.[1];
     expect(lucia).toBeTruthy();
 
+    // «Imprimir tarjetas con QR»: one card per person, drawn only for printing, never on screen.
+    await page.evaluate(() => {
+      window.print = () => document.body.setAttribute('data-printed', 'yes');
+    });
+    await panel.getByRole('button', { name: 'Imprimir tarjetas con QR' }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-printed', 'yes');
+    const cards = page.locator('.invitation-cards-print .invitation-card');
+    await expect(cards).toHaveCount(3);
+    await expect(cards.first()).toBeHidden();
+    await expect(cards.first()).toContainText('Hola, Lucía Rojas');
+    await expect(cards.first()).toContainText('(ID NB-0100)');
+    await expect(cards.first()).toContainText('lucia.rojas@example.test');
+    await expect(cards.first()).toContainText('Constructora Andes');
+    await expect(cards.first().locator('svg path')).toHaveAttribute('d', /^M\d+ \d+h\d+v1h-\d+z/);
+    await page.emulateMedia({ media: 'print' });
+    await expect(cards.first()).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Importar clientes desde una planilla' })).toBeHidden();
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await expect(cards).toHaveCount(0);
+
     // The list shows them as pending; the equipment is theirs, with its serial number.
     await expect(page.locator('.access-table')).toContainText('lucia.rojas@example.test');
     await page.goto('/?view=equipment');

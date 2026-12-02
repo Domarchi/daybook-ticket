@@ -1,0 +1,36 @@
+/* «Imprimir tarjetas con QR» (Fase 7). The cards never show on screen; in print they are the whole page, in black on
+   white whatever the theme, two per A4 sheet with a dashed line to cut along. */
+.invitation-cards-print { display: none; }
+
+@page invitation-cards { size: A4 portrait; margin: 10mm; }
+
+@media print {
+  body.printing-invitation-cards { background: #fff !important; }
+  body.printing-invitation-cards > :not(.invitation-cards-print) { display: none !important; }
+  .invitation-cards-print { display: block; page: invitation-cards; color: #111; background: #fff; font-family: inherit; }
+  .invitation-card {
+    box-sizing: border-box;
+    height: 136mm;
+    padding: 9mm 10mm;
+    border: 0.3mm dashed #888;
+    break-inside: avoid;
+    display: flex;
+    flex-direction: column;
+    gap: 3.5mm;
+  }
+  .invitation-card + .invitation-card { margin-top: 4mm; }
+  .invitation-card:nth-child(2n):not(:last-child) { break-after: page; }
+  .invitation-card:nth-child(2n + 1) { margin-top: 0; }
+  .invitation-card header { display: flex; justify-content: space-between; align-items: baseline; gap: 6mm; padding-bottom: 2.5mm; border-bottom: 0.4mm solid #111; font-size: 10pt; }
+  .invitation-card header strong { font-size: 12pt; }
+  .invitation-card header span { color: #444; }
+  .invitation-card h1 { margin: 0; font-size: 17pt; line-height: 1.2; color: #111; }
+  .invitation-card-lead { margin: 0; font-size: 10.5pt; line-height: 1.45; }
+  .invitation-card-body { display: flex; gap: 7mm; align-items: center; }
+  .invitation-card-body svg { flex: 0 0 46mm; width: 46mm; height: 46mm; }
+  .invitation-card ol { margin: 0; padding-left: 5mm; font-size: 10.5pt; line-height: 1.5; display: grid; gap: 2mm; }
+  .invitation-card dl { margin: 0; display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 1mm 8mm; font-size: 9.5pt; }
+  .invitation-card dt { color: #555; }
+  .invitation-card dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .invitation-card-warning { margin: auto 0 0; padding: 2.5mm 3mm; border: 0.3mm solid #999; border-radius: 1.5mm; font-size: 8.5pt; line-height: 1.45; }
+}

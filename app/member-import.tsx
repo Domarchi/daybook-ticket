@@ -13,6 +13,7 @@ import {
   type ImportPreview,
 } from '@/lib/member-import-model';
 import { EQUIPMENT_KINDS, equipmentKindLabel } from '@/lib/client-equipment-model';
+import { PrintCardsButton } from './invitation-cards';
 import './member-import.css';
 
 type Run = (action: () => Promise<unknown>, message: string) => Promise<boolean>;
@@ -57,7 +58,17 @@ export function downloadCsv(name: string, content: string) {
  * nothing is created until the admin confirms; then every invitation is created at once and the links are offered as a
  * CSV to hand out. No mail is sent.
  */
-export function MemberImportPanel({ busy, run, onClose }: { busy: boolean; run: Run; onClose: () => void }) {
+export function MemberImportPanel({
+  busy,
+  run,
+  onClose,
+  brandName,
+}: {
+  busy: boolean;
+  run: Run;
+  onClose: () => void;
+  brandName: string;
+}) {
   const [csv, setCsv] = useState<{ name: string; text: string } | null>(null),
     [createMissingCompanies, setCreateMissing] = useState(false),
     [preview, setPreview] = useState<ImportPreview | null>(null),
@@ -138,6 +149,7 @@ export function MemberImportPanel({ busy, run, onClose }: { busy: boolean; run: 
               <Download size={15} aria-hidden="true" />
               Descargar enlaces (CSV)
             </button>
+            <PrintCardsButton invitations={created.invitations} expiresAt={created.expiresAt} brandName={brandName} />
             <button type="button" className="secondary" onClick={reset}>
               Importar otro archivo
             </button>

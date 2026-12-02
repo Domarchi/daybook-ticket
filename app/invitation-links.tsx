@@ -5,6 +5,7 @@ import { daybookFetch } from '@/lib/browser-request';
 import { invitationState } from '@/lib/invitation-links-model';
 import { importLinksCsv, type ImportedInvitation } from '@/lib/member-import-model';
 import type { Member } from '@/lib/types';
+import { PrintCardsButton } from './invitation-cards';
 import { downloadCsv } from './member-import';
 import './member-import.css';
 
@@ -21,11 +22,13 @@ export function PendingInvitationsPanel({
   now,
   busy,
   run,
+  brandName,
 }: {
   members: Member[];
   now: Date;
   busy: boolean;
   run: Run;
+  brandName: string;
 }) {
   const [confirmingAll, setConfirmingAll] = useState(false),
     [renewed, setRenewed] = useState<Renewed | null>(null),
@@ -92,6 +95,7 @@ export function PendingInvitationsPanel({
               <Download size={15} aria-hidden="true" />
               Descargar enlaces (CSV)
             </button>
+            <PrintCardsButton invitations={renewed.invitations} expiresAt={renewed.expiresAt} brandName={brandName} />
             <button type="button" className="secondary" onClick={() => setRenewed(null)}>
               Listo
             </button>

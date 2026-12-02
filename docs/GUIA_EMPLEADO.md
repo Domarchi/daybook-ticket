@@ -4,7 +4,7 @@ Daybook es el portal para pedir ayuda a soporte TI y seguir tus solicitudes. Est
 
 ## 1. Activa tu cuenta
 
-1. Abre el **enlace de invitación** que te entregó tu administrador. Es personal y vence en 72 horas.
+1. Abre el **enlace de invitación** que te entregó tu administrador, o escanea con la cámara del celular el **código QR de tu tarjeta**. Es personal y vence en 72 horas.
 2. Elige una contraseña y repítela. Toca **Activar mi cuenta**.
 3. Para volver a entrar, usa tu correo y tu contraseña.
 
