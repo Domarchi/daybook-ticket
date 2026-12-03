@@ -1,0 +1,184 @@
+/*
+ * Pulido de interfaz (auditoría de diciembre 2026, sección «Polish»). Va al final de app/layout.tsx para ganarle a las
+ * reglas antiguas sin subir la especificidad. Cada bloque dice qué arregla.
+ */
+
+/* ---- Detalles del ticket: cada campo con su aire, los selectores con el mismo aspecto ---- */
+/* Los rótulos «Clasificación», «Cuenta del cliente», «Empresa del ticket» y «Departamento» quedaban pegados al
+   control de arriba: solo los <label> nativos traían margen. Ahora el espacio lo pone la columna. */
+.detail-aside .detail-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.detail-aside .detail-fields > * {
+  margin: 0;
+}
+/* El mismo rótulo para los dos tipos de campo (select nativo y lista con búsqueda); el espacio entre rótulo y
+   control lo pone cada campo, no un margen heredado. «Clasificación» encabeza su grupo. */
+.detail-aside .detail-fields label,
+.detail-aside .detail-fields .combobox-field > label {
+  margin: 0;
+  font-size: var(--db-text-meta);
+  font-weight: var(--db-weight-medium);
+  color: var(--ink);
+}
+.detail-aside .detail-fields .ticket-category legend {
+  margin-bottom: 8px;
+  font-size: var(--db-text-meta);
+  font-weight: var(--db-weight-semibold);
+  color: var(--ink);
+}
+/* «Tú eres responsable de este ticket.»: el visto en la misma línea que el texto. */
+.detail-aside .ticket-assignment-controls .assignment-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.detail-aside .ticket-assignment-controls .assignment-note svg {
+  flex: 0 0 auto;
+}
+/* Los select nativos toman la flecha ▾ de la lista con búsqueda, en vez de la del sistema. */
+.detail-aside .detail-fields select {
+  appearance: none;
+  min-height: var(--touch-target);
+  padding-right: 40px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--color-text-muted) 50%),
+    linear-gradient(135deg, var(--color-text-muted) 50%, transparent 50%);
+  background-position:
+    right 18px center,
+    right 14px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
+
+/* A 1280 px la columna de detalles medía el doble que la conversación y dejaba la izquierda en blanco. Con dos
+   columnas, los detalles miden lo mismo que la conversación y se desplazan por dentro. */
+@media (min-width: 1001px) {
+  .detail-grid > .detail-aside[open] {
+    max-height: max(550px, min(840px, calc(100dvh - 120px)));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .detail-grid > .detail-aside[open] > summary {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: inherit;
+  }
+}
+
+/* ---- Bandeja: el asunto usa el ancho libre de su columna ---- */
+/* A 1280 px el asunto se cortaba a los 280 px aunque la fila tenía espacio. La columna toma lo que sobra y el
+   asunto se corta con «…» solo al llegar a su borde. Bajo 750 px la bandeja es una lista de tarjetas. */
+@media (min-width: 751px) {
+  .ticket-table .subject-cell {
+    width: 100%;
+    max-width: 0;
+  }
+  .ticket-table .subject-cell :is(button, a) > span {
+    max-width: 100%;
+  }
+}
+
+/* ---- Accesibilidad ---- */
+/* «Saltar al contenido»: la primera parada del tabulador, visible solo con foco. */
+.skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip-link:focus-visible {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 1000;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  padding: 12px 16px;
+  border-radius: var(--db-radius-control);
+  background: var(--db-text);
+  color: var(--db-bg);
+  font-size: var(--db-text-meta);
+  font-weight: var(--db-weight-semibold);
+  text-decoration: none;
+  outline: 2px solid var(--db-focus);
+  outline-offset: 2px;
+}
+/* El destino del salto recibe el foco por programa: sin marco alrededor de toda la página. */
+#contenido:focus {
+  outline: none;
+}
+/* Las tablas que se desplazan de lado se alcanzan con el teclado; que se note dónde está el foco. */
+:is(.agent-metrics-table-wrap, .satisfaction-table-wrap):focus-visible {
+  outline: 2px solid var(--db-focus);
+  outline-offset: 2px;
+}
+
+/* ---- Funciones en pausa abiertas por un enlace antiguo: el aviso trae la salida ---- */
+.paused-feature {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+.paused-feature > p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
+/* ---- Objetivos táctiles de 44 px en el teléfono ---- */
+/* Con el dedo (o a 390 px) cada control mide al menos 44 px. En el escritorio con mouse no cambia nada. */
+@media (pointer: coarse), (max-width: 750px) {
+  .topbar .icon-button,
+  .ticket-chat .ticket-chat-icon-button {
+    min-width: var(--touch-target);
+    min-height: var(--touch-target);
+  }
+  .ticket-alert-control,
+  .back-button,
+  .filter-button,
+  .composer-tabs > button,
+  .ticket-chat-saved-replies > summary,
+  .bita-draft > button,
+  .message-editor-toolbar > button,
+  .contact-card .text-button,
+  .organization-actions .text-button,
+  .security-center .section-head .text-button,
+  .kr-link,
+  .theme-control select {
+    min-height: var(--touch-target);
+  }
+  .filter-button {
+    min-width: var(--touch-target);
+    justify-content: center;
+  }
+  .kr-link {
+    display: inline-flex;
+    align-items: center;
+  }
+  /* Las casillas sueltas (funciones del espacio, ticket de prueba): la fila entera de 44 px se puede tocar. */
+  .evolution-features-panel label:has(> input[type='checkbox']),
+  .test-ticket-control > label:has(> input[type='checkbox']) {
+    min-height: var(--touch-target);
+    display: flex;
+    align-items: center;
+  }
+  .evolution-features-panel input[type='checkbox'],
+  .test-ticket-control input[type='checkbox'] {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+/* Los rótulos ocultos de la tabla de accesos (posición absoluta) se salían de su caja con scroll y, a 390 px,
+   ensanchaban la página unos píxeles. La caja los contiene. */
+.access-table-scroll {
+  position: relative;
+}

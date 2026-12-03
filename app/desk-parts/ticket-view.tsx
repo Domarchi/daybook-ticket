@@ -160,7 +160,8 @@ export function TicketView({
         />
       )}
       <div className="detail-grid">
-        <section className="conversation ticket-chat-panel" aria-label="Conversación del ticket">
+        {/* Only a wrapper: the chat inside is the «Conversación del ticket» region, named by its own heading. */}
+        <div className="conversation ticket-chat-panel">
           <TicketChat
             key={`${data.viewer!.id}:${current.id}`}
             ticketId={current.id}
@@ -199,7 +200,7 @@ export function TicketView({
               />
             )}
           </TicketChat>
-        </section>
+        </div>
         <TicketDetails>
           <div className="detail-fields">
             <label>

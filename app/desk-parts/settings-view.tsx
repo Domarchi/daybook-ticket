@@ -56,6 +56,13 @@ export function SettingsView({
           </DeskLink>
         ))}
       </nav>
+      {requested !== section && (
+        // An old or shared link to a section this space doesn't have: say where the person landed instead.
+        <p className="info-note" role="status">
+          La sección «{SETTINGS_SECTION_LABELS[requested]}» no está disponible en este espacio. Se muestra «
+          {SETTINGS_SECTION_LABELS[section]}».
+        </p>
+      )}
       <div className="settings-section-body" key={section}>
         {section === 'general' && (
           <SettingsForm

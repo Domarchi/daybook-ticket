@@ -1,4 +1,6 @@
 'use client';
+import { type ReactNode } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { type SettingsSection } from '@/lib/desk-url';
 import { type Workspace } from '../../lib/types';
 import { AccessPanel } from '../access-panel';
@@ -16,6 +18,19 @@ import { EquipmentPanel } from '../equipment-panel';
 import { RequirementsPanel } from '../requirements-panel';
 import { PageTitle, DeskRun, View } from './shared';
 import { SettingsView } from './settings-view';
+
+/** A paused feature opened from an old link: say so and offer the way back, instead of a dead end. */
+function PausedFeature({ children, onBack }: { children: ReactNode; onBack: () => void }) {
+  return (
+    <div className="info-note paused-feature">
+      <p>{children}</p>
+      <button type="button" className="secondary" onClick={onBack}>
+        <ArrowLeft size={16} aria-hidden="true" />
+        Volver a la bandeja
+      </button>
+    </div>
+  );
+}
 
 export function SectionView({
   view,
@@ -64,7 +79,9 @@ export function SectionView({
               initialCompanyId={companyParam}
             />
           ) : (
-            <p className="info-note">Esta función está en pausa. Sus datos y documentos se conservan.</p>
+            <PausedFeature onBack={() => go('inbox')}>
+              Empresas y servicios está en pausa. Sus datos y documentos se conservan.
+            </PausedFeature>
           )}
         </>
       ) : view === 'contacts' ? (
@@ -128,7 +145,9 @@ export function SectionView({
               companies={data.companies || []}
             />
           ) : (
-            <p className="info-note">Los informes están en pausa. Sus capturas se conservan.</p>
+            <PausedFeature onBack={() => go('inbox')}>
+              Los informes están en pausa. Sus capturas se conservan.
+            </PausedFeature>
           )}
         </>
       ) : view === 'operations' && isAdmin ? (

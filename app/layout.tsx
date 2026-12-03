@@ -20,6 +20,7 @@ import './talon.css';
 import './meson.css';
 import './adentro.css';
 import './fondo-meson.css';
+import './pulido-interfaz.css';
 import { ThemeBootstrap } from './evolution-controls';
 
 // Geist, the Daybook family typeface (see @daybook/design). The variables go on

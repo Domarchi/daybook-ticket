@@ -1,5 +1,6 @@
 'use client';
 import { daybookFetch } from '@/lib/browser-request';
+import { countOf } from '@/lib/plural';
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
@@ -130,7 +131,7 @@ function SectionHeading({
         {icon}
       </span>
       <div>
-        <h3>{title}</h3>
+        <h2>{title}</h2>
         <p>{detail}</p>
       </div>
       {children}
@@ -837,7 +838,7 @@ function RuleEditor({
   return (
     <form className="ops-rule-editor" onSubmit={submit}>
       <div className="ops-editor-title">
-        <h4>{isNew ? 'Nueva regla de reparto' : 'Editar regla'}</h4>
+        <h3>{isNew ? 'Nueva regla de reparto' : 'Editar regla'}</h3>
         <label className="ops-checkbox">
           <input
             type="checkbox"
@@ -1149,7 +1150,7 @@ function AvailabilityRow({
         </span>
         <div>
           <strong>{agent.name}</strong>
-          <small>{agent.openTickets} tickets abiertos o en espera</small>
+          <small>{countOf(agent.openTickets, 'ticket abierto', 'tickets abiertos')}</small>
         </div>
       </div>
       <label className="ops-checkbox">
@@ -1263,7 +1264,7 @@ function OwnAvailability({ memberId }: { memberId: string }) {
           <UsersRound size={19} />
         </span>
         <div>
-          <h3>Tu disponibilidad</h3>
+          <h2>Tu disponibilidad</h2>
           <p>
             {agent
               ? agent.available
@@ -1284,7 +1285,7 @@ function OwnAvailability({ memberId }: { memberId: string }) {
       {agent ? (
         <div className="ops-my-footer">
           <span>
-            {agent.openTickets} de {agent.capacity} tickets de capacidad automática
+            Capacidad automática: {agent.openTickets} de {countOf(agent.capacity, 'ticket', 'tickets')}
           </span>
           <button className="secondary" type="button" disabled={busy} onClick={() => void toggle()}>
             {busy ? <Loader2 className="ops-spin" size={15} /> : <ChevronDown size={15} />}{' '}

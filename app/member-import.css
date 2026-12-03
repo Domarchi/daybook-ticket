@@ -29,3 +29,8 @@
 @media (max-width: 600px) { .member-import-controls { flex-direction: column; align-items: stretch; } }
 .access-invitation-state { display: block; margin-top: 6px; font-size: var(--db-text-caption); color: var(--muted); }
 .access-invitation-state.is-expired { color: var(--color-danger-text); font-weight: 600; }
+/* El cuerpo de «Importar clientes» y «Enlaces de invitación» va con el mismo aire que su encabezado, también a 390 px. */
+.member-import { padding-bottom: 20px; }
+.member-import > :not(.section-head) { margin-inline: 24px; }
+.member-import > .section-head + * { margin-top: 18px; }
+@media (max-width: 750px) { .member-import > :not(.section-head) { margin-inline: 16px; } }
