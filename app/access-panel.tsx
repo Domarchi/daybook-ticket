@@ -21,6 +21,7 @@ import './access-panel.css';
 import { CompaniesPanel, MemberCompanyEditor } from './team-tools';
 import { EQUIPMENT_KINDS } from '../lib/client-equipment-model';
 import { EmptyState } from './estados';
+import { PrintCardsButton } from './invitation-cards';
 import { MemberImportPanel } from './member-import';
 import { PendingInvitationsPanel } from './invitation-links';
 import { invitationState, invitationStateLabel } from '../lib/invitation-links-model';
@@ -47,6 +48,18 @@ async function request<T = unknown>(path: string, method: string, body: unknown)
     throw new Error(typeof message === 'string' ? message : 'No se pudo completar la operación.');
   }
   return result as T;
+}
+
+/** The single invitation on screen as a card: the person's name and company come from the member list. */
+function printableInvitation(invitation: { memberId: string; email: string; url: string }, data: Workspace) {
+  const member = data.members.find(item => item.id === invitation.memberId);
+  return {
+    name: member?.name || invitation.email,
+    email: invitation.email,
+    company: data.companies?.find(company => company.id === member?.customerCompanyId)?.name || '',
+    assetTag: '',
+    url: invitation.url,
+  };
 }
 
 export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolean; run: Run }) {
@@ -194,7 +207,14 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
           </button>
         </div>
       </div>
-      {importing && <MemberImportPanel busy={busy} run={run} onClose={() => setImporting(false)} />}
+      {importing && (
+        <MemberImportPanel
+          busy={busy}
+          run={run}
+          onClose={() => setImporting(false)}
+          brandName={data.settings.brandName}
+        />
+      )}
       <div className="access-summary">
         <div>
           <Users size={21} />
@@ -390,6 +410,13 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
               {copied ? <Check size={15} /> : <Copy size={15} />}
               {copied ? 'Copiado' : 'Copiar enlace'}
             </button>
+            {invitation.kind !== 'reset' && (
+              <PrintCardsButton
+                label="Imprimir tarjeta con QR"
+                invitations={[printableInvitation(invitation, data)]}
+                brandName={data.settings.brandName}
+              />
+            )}
           </div>
           <small>
             {invitation.kind === 'reset'
@@ -401,7 +428,13 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
         </section>
       )}
       <CompaniesPanel companies={data.companies || []} busy={busy} run={run} />
-      <PendingInvitationsPanel members={data.members.filter(canManage)} now={now} busy={busy} run={run} />
+      <PendingInvitationsPanel
+        members={data.members.filter(canManage)}
+        now={now}
+        busy={busy}
+        run={run}
+        brandName={data.settings.brandName}
+      />
       <section className="panel">
         <div className="access-list-head">
           <h2>Directorio de accesos</h2>

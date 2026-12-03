@@ -24,6 +24,18 @@ Importa por grupos, por ejemplo un área o una sede por día, de hasta 500 perso
 - **No publiques** el archivo completo ni lo dejes en una carpeta compartida. Bórralo cuando termines de repartir.
 - **Al abrir el enlace,** la persona elige su contraseña y entra directo a su portal.
 
+### En papel: tarjetas con QR
+
+Para repartir en la oficina, usa **Imprimir tarjetas con QR** junto a «Descargar enlaces (CSV)», al importar o al renovar enlaces. En una invitación individual, el botón es **Imprimir tarjeta con QR**.
+
+- Sale una tarjeta por persona, dos por hoja A4, con una línea punteada para cortar. Cada una trae su nombre, su correo, su empresa, el ID de su equipo, los pasos y un QR con **su** enlace.
+- El QR es la invitación: quien lo escanee puede crear esa cuenta. Entrega cada tarjeta **en mano** a su persona. No la dejes en un escritorio ni en la bandeja de la impresora.
+- Las tarjetas se dibujan en tu navegador solo para imprimir: no se guardan en Daybook ni se envían a ningún lado. Imprímelas justo después de crear o renovar los enlaces. Si pierdes la hoja, renueva esos enlaces: los anteriores dejan de servir.
+- Vencen igual que el enlace, a las 72 horas. Imprime solo las que vas a entregar en esos días.
+- Junto con la tarjeta, entrega la **guía de uso impresa** (`docs/impresos/guia-usuario.html`, ver abajo). Su QR solo abre el inicio de sesión y no crea cuentas, así que se puede pegar en un mural.
+
+Para generar el PDF de la guía: `node scripts/print-guide.mjs`. Usa la dirección actual de Daybook. Cuando cambie el dominio ([DOMINIO_PROPIO.md](DOMINIO_PROPIO.md)), vuelve a generarla con `--site=https://tu-dominio`.
+
 ## Seguimiento
 
 - **Estado de los enlaces:** el filtro «Invitaciones pendientes» muestra quién falta. Cada fila dice «Enlace vigente hasta el …» o «Enlace vencido».

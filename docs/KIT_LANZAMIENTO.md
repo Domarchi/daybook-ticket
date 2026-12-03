@@ -103,6 +103,15 @@ El CSV de Daybook usa «;» como separador y acentos en UTF-8, como lo abre Exce
 - **Gmail (Google Workspace):** si tu plan incluye la combinación de correspondencia de Gmail, sube el .xlsx a Hojas de cálculo, escribe el texto 2 y usa los campos «@Nombre», «@Enlace de invitación» y «@Vence». Si no la incluye, usa Outlook + Word o envía a mano a los grupos chicos.
 - **Antes de enviar a todos,** combina una sola fila hacia tu propio correo y revisa que el enlace y la fecha se vean completos. No abras ni actives los enlaces de otras personas: el enlace crea la cuenta de quien lo use.
 
+## En la oficina: tarjetas con QR y guía impresa
+
+Para quien no lea el correo corporativo, o si prefieres entregar en mano:
+
+- **Tarjeta personal:** «Imprimir tarjetas con QR» al importar o renovar. Cada tarjeta lleva el QR con el enlace de esa persona, así que se entrega en mano, como una llave ([GUIA_ADMINISTRADOR.md](GUIA_ADMINISTRADOR.md#en-papel-tarjetas-con-qr)).
+- **Guía de uso** (A4, dos caras): `node scripts/print-guide.mjs` genera `outputs/impresos/guia-daybook.pdf`. Su QR general solo abre el inicio de sesión: sirve para el mural o la sala de reuniones, pero no crea cuentas.
+
+No hay un QR único para que cualquiera cree su cuenta. Daybook solo crea cuentas con una invitación a nombre de cada persona.
+
 ## Cuidados con los enlaces
 
 - **Un correo por persona.** Nunca envíes la lista completa ni pongas varios destinatarios en «Para» o «CC».
@@ -112,6 +121,6 @@ El CSV de Daybook usa «;» como separador y acentos en UTF-8, como lo abre Exce
 
 ## Material para entregar
 
-- **A la jefatura del cliente:** el texto 1 y la [guía del empleado](GUIA_EMPLEADO.md), de una página.
+- **A la jefatura del cliente:** el texto 1 y la [guía del empleado](GUIA_EMPLEADO.md), de una página, o la guía impresa (`docs/impresos/guia-usuario.html`).
 - **Al administrador:** este kit y la [guía del administrador](GUIA_ADMINISTRADOR.md).
 - **Al equipo de soporte:** el [runbook de incidentes](RUNBOOK_INCIDENTES.md). En cada ticket, el celular del solicitante aparece bajo su correo.
