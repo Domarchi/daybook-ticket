@@ -1,3 +1,4 @@
+import { formatDateTime } from './date-format';
 import type { NotificationEvent } from './mail';
 import { REMINDER_REASON_LABELS } from './reminders-policy';
 import { ESCALATION_LABELS } from './escalation-policy';
@@ -35,7 +36,7 @@ const FOOTER = 'Responde desde el portal. Las respuestas a este correo no se inc
 const STATUS_LABELS: Record<string, string> = {
   open: 'Abierto',
   pending: 'Pendiente',
-  resolved: 'Resuelto',
+  resolved: 'Solucionado',
   closed: 'Cerrado',
 };
 const PRIORITY_LABELS: Record<string, string> = {
@@ -126,6 +127,11 @@ export function buildMailPayload(input: {
       body: `${ticket} tiene una actualización pública. Entra al portal para continuar la atención.`,
       action: 'Ver actualización',
     },
+    ticket_assigned: {
+      heading: 'Te asignaron un ticket',
+      body: `${ticket} quedó a tu cargo. Entra al portal para revisar la conversación y continuar la atención.`,
+      action: 'Ver ticket',
+    },
     ticket_created: {
       heading: 'Un nuevo ticket te espera',
       body: `${ticket} fue creado. Consulta su estado y continúa la atención desde el portal.`,
@@ -168,7 +174,7 @@ export function buildMailPayload(input: {
     },
     satisfaction_requested: {
       heading: '¿Cómo fue la atención?',
-      body: `${ticket} fue resuelto. Tu opinión nos ayuda a mejorar: califica la atención desde tu portal.`,
+      body: `${ticket} fue solucionado. Tu opinión nos ayuda a mejorar: califica la atención desde tu portal.`,
       action: 'Calificar atención',
     },
   };
@@ -187,14 +193,7 @@ export function buildMailPayload(input: {
   if (input.event !== 'service_due' && input.metadata?.priority && PRIORITY_LABELS[input.metadata.priority])
     metadata.push(['Prioridad', PRIORITY_LABELS[input.metadata.priority]]);
   if (input.event !== 'service_due' && input.metadata?.dueAt && Number.isFinite(Date.parse(input.metadata.dueAt))) {
-    metadata.push([
-      'Vencimiento',
-      new Intl.DateTimeFormat('es-CL', {
-        timeZone: 'America/Santiago',
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      }).format(new Date(input.metadata.dueAt)),
-    ]);
+    metadata.push(['Vencimiento', formatDateTime(input.metadata.dueAt)]);
   }
   if ((input.event === 'reminder' || input.event === 'escalation') && input.metadata?.reasons) {
     const allowed = Object.values(input.event === 'reminder' ? REMINDER_REASON_LABELS : ESCALATION_LABELS);

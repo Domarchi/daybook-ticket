@@ -23,6 +23,8 @@ export function WorkspaceSwitcher() {
       live = false;
     };
   }, []);
+  // With a single workspace there is nothing to switch to: the control would only show internal labels.
+  if (!error && items.length < 2) return null;
   return (
     <div className="workspace-switcher">
       <label>

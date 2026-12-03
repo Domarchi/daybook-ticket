@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { readDaybookJson } from '@/lib/browser-json';
 import { UNCERTAIN_SEND_MESSAGE, daybookFetch } from '@/lib/browser-request';
 import { domainResponseValidator } from '@/lib/domain-response';
@@ -46,9 +47,7 @@ export function initials(name: string) {
     .toUpperCase();
 }
 export function fmtDate(s: string) {
-  return new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(
-    new Date(s),
-  );
+  return formatDateTime(s, 'compact');
 }
 export function since(s: string, now: number) {
   const n = Math.max(0, (now - Date.parse(s)) / 60000);

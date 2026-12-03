@@ -13,11 +13,14 @@ export default function LoginForm({
   invalidInvite,
   resetToken,
   returnTo = '/',
+  recoveryByMail = true,
 }: {
   invite?: Invite;
   invalidInvite: boolean;
   resetToken?: string;
   returnTo?: string;
+  /** False while recovery mail is off: the page says so before anyone types an address. */
+  recoveryByMail?: boolean;
 }) {
   const [mode, setMode] = useState<'login' | 'forgot'>('login');
   const [busy, setBusy] = useState(false),
@@ -38,6 +41,7 @@ export default function LoginForm({
           ? 'Recupera tu acceso.'
           : 'Inicia sesión';
   const destination = safeTicketReturnPath(returnTo);
+  const forgotWithoutMail = mode === 'forgot' && !recoveryByMail && !invite && !resetToken && !secondFactor;
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
@@ -148,7 +152,9 @@ export default function LoginForm({
                   ? `Hola, ${invite.name}. ${signingUp ? 'Crea tu contraseña' : 'Inicia sesión con tu contraseña habitual'} para aceptar esta invitación.`
                   : resetToken
                     ? 'Elige una contraseña de al menos 12 caracteres.'
-                    : 'Te enviaremos un enlace para volver a entrar.'}
+                    : recoveryByMail
+                      ? 'Te enviaremos un enlace para volver a entrar.'
+                      : 'La recuperación por correo no está disponible. Pide a tu administrador un enlace para crear una contraseña nueva.'}
             </p>
           )}
           {invalidInvite && (
@@ -157,95 +163,97 @@ export default function LoginForm({
               nuevo a tu equipo.
             </div>
           )}
-          <form onSubmit={submit}>
-            <fieldset disabled={busy}>
-              {!secondFactor && !resetToken && (
-                <label>
-                  Correo electrónico
-                  <input
-                    name="email"
-                    type="email"
-                    autoComplete="email"
-                    defaultValue={invite?.email}
-                    readOnly={Boolean(invite)}
-                    required
-                    maxLength={254}
-                    placeholder="tu@empresa.com"
-                  />
-                </label>
-              )}
-              {!secondFactor && (invite || resetToken || mode === 'login') && (
-                <label>
-                  Contraseña
-                  <input
-                    name="password"
-                    type="password"
-                    autoComplete={invite || resetToken ? 'new-password' : 'current-password'}
-                    required
-                    minLength={invite || resetToken ? 12 : 1}
-                    maxLength={128}
-                    placeholder={invite || resetToken ? 'Mínimo 12 caracteres' : 'Tu contraseña'}
-                  />
-                </label>
-              )}
-              {!secondFactor && (signingUp || resetToken) && (
-                <label>
-                  Repite tu contraseña
-                  <input
-                    name="confirm"
-                    type="password"
-                    autoComplete="new-password"
-                    required
-                    minLength={12}
-                    maxLength={128}
-                  />
-                </label>
-              )}
-              {secondFactor && (
-                <label>
-                  {useRecovery ? 'Código de recuperación' : 'Código del autenticador'}
-                  <input
-                    key={useRecovery ? 'recovery' : 'totp'}
-                    name="code"
-                    type="text"
-                    inputMode={useRecovery ? 'text' : 'numeric'}
-                    autoComplete="one-time-code"
-                    required
-                    minLength={useRecovery ? 1 : 6}
-                    maxLength={useRecovery ? 64 : 6}
-                    pattern={useRecovery ? undefined : '[0-9]{6}'}
-                    autoFocus
-                  />
-                </label>
-              )}
-              {error && (
-                <div role="alert" className="auth-error">
-                  {error}
-                </div>
-              )}
-              {notice && (
-                <div role="status" className="auth-notice">
-                  {notice}
-                </div>
-              )}
-              <button className="auth-submit" disabled={busy}>
-                {busy ? <LoaderCircle size={18} className="spin" /> : <ArrowRight size={18} />}{' '}
-                {busy
-                  ? 'Un momento…'
-                  : secondFactor
-                    ? 'Verificar código'
-                    : invite
-                      ? signingUp
-                        ? 'Activar mi cuenta'
-                        : 'Entrar y aceptar'
-                      : resetToken
-                        ? 'Guardar contraseña'
-                        : mode === 'forgot'
-                          ? 'Enviar enlace'
-                          : 'Entrar a mi espacio'}
-              </button>
-            </fieldset>
-          </form>
+          {!forgotWithoutMail && (
+            <form onSubmit={submit}>
+              <fieldset disabled={busy}>
+                {!secondFactor && !resetToken && (
+                  <label>
+                    Correo electrónico
+                    <input
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      defaultValue={invite?.email}
+                      readOnly={Boolean(invite)}
+                      required
+                      maxLength={254}
+                      placeholder="tu@empresa.com"
+                    />
+                  </label>
+                )}
+                {!secondFactor && (invite || resetToken || mode === 'login') && (
+                  <label>
+                    Contraseña
+                    <input
+                      name="password"
+                      type="password"
+                      autoComplete={invite || resetToken ? 'new-password' : 'current-password'}
+                      required
+                      minLength={invite || resetToken ? 12 : 1}
+                      maxLength={128}
+                      placeholder={invite || resetToken ? 'Mínimo 12 caracteres' : 'Tu contraseña'}
+                    />
+                  </label>
+                )}
+                {!secondFactor && (signingUp || resetToken) && (
+                  <label>
+                    Repite tu contraseña
+                    <input
+                      name="confirm"
+                      type="password"
+                      autoComplete="new-password"
+                      required
+                      minLength={12}
+                      maxLength={128}
+                    />
+                  </label>
+                )}
+                {secondFactor && (
+                  <label>
+                    {useRecovery ? 'Código de recuperación' : 'Código del autenticador'}
+                    <input
+                      key={useRecovery ? 'recovery' : 'totp'}
+                      name="code"
+                      type="text"
+                      inputMode={useRecovery ? 'text' : 'numeric'}
+                      autoComplete="one-time-code"
+                      required
+                      minLength={useRecovery ? 1 : 6}
+                      maxLength={useRecovery ? 64 : 6}
+                      pattern={useRecovery ? undefined : '[0-9]{6}'}
+                      autoFocus
+                    />
+                  </label>
+                )}
+                {error && (
+                  <div role="alert" className="auth-error">
+                    {error}
+                  </div>
+                )}
+                {notice && (
+                  <div role="status" className="auth-notice">
+                    {notice}
+                  </div>
+                )}
+                <button className="auth-submit" disabled={busy}>
+                  {busy ? <LoaderCircle size={18} className="spin" /> : <ArrowRight size={18} />}{' '}
+                  {busy
+                    ? 'Un momento…'
+                    : secondFactor
+                      ? 'Verificar código'
+                      : invite
+                        ? signingUp
+                          ? 'Activar mi cuenta'
+                          : 'Entrar y aceptar'
+                        : resetToken
+                          ? 'Guardar contraseña'
+                          : mode === 'forgot'
+                            ? 'Enviar enlace'
+                            : 'Entrar a mi espacio'}
+                </button>
+              </fieldset>
+            </form>
+          )}
           {secondFactor && (
             <>
               <button

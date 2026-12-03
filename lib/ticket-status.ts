@@ -29,6 +29,64 @@ export function statusView(ticket: { status: string; assigneeMemberId?: string |
 export function statusLabel(ticket: { status: string; assigneeMemberId?: string | null }): string {
   return STATUS_VIEW_LABELS[statusView(ticket)];
 }
+/**
+ * What a client sees. Who on the team holds the ticket is internal, so the client never reads «Sin asignar»: their
+ * request was «Recibido», then it is «En revisión» once someone works on it. Solved and closed read the same as on the
+ * desk.
+ */
+export type ClientStatusView = 'received' | 'in_review' | 'resolved' | 'closed';
+export const CLIENT_STATUS_LABELS: Record<ClientStatusView, string> = {
+  received: 'Recibido',
+  in_review: 'En revisión',
+  resolved: STATUS_VIEW_LABELS.resolved,
+  closed: STATUS_VIEW_LABELS.closed,
+};
+const CLIENT_VIEW: Record<StatusView, ClientStatusView> = {
+  unassigned: 'received',
+  in_progress: 'in_review',
+  resolved: 'resolved',
+  closed: 'closed',
+};
+export function clientStatusView(ticket: { status: string; assigneeMemberId?: string | null }): ClientStatusView {
+  return CLIENT_VIEW[statusView(ticket)];
+}
+export function clientStatusLabel(ticket: { status: string; assigneeMemberId?: string | null }): string {
+  return CLIENT_STATUS_LABELS[clientStatusView(ticket)];
+}
+/** The portal's filter: each client label, and the inbox queue that holds it. */
+export const CLIENT_STATUS_FILTERS: { queue: 'unassigned' | 'inprogress' | 'resolved' | 'closed'; label: string }[] = [
+  { queue: 'unassigned', label: CLIENT_STATUS_LABELS.received },
+  { queue: 'inprogress', label: CLIENT_STATUS_LABELS.in_review },
+  { queue: 'resolved', label: CLIENT_STATUS_LABELS.resolved },
+  { queue: 'closed', label: CLIENT_STATUS_LABELS.closed },
+];
+
+/**
+ * A stored status in the ticket's history, named as the desk names it today. "open" depends on who was responsible
+ * at that moment, so it reads «Sin asignar» or «En proceso», never a raw «Abierto».
+ */
+export function historyStatusLabel(value: string, assigneeMemberId: string | null): string {
+  if (value === 'pending') return 'En espera (retirado)';
+  return statusLabel({ status: value, assigneeMemberId });
+}
+/**
+ * Who was responsible right after each event of a ticket's history (oldest first), walking back from today's
+ * responsible through the recorded assignment changes.
+ */
+export function assigneesAlongHistory(
+  events: { action: string; beforeValue: string | null }[],
+  currentAssigneeId: string | null,
+): (string | null)[] {
+  const result: (string | null)[] = new Array(events.length);
+  let assignee = currentAssigneeId;
+  for (let index = events.length - 1; index >= 0; index--) {
+    result[index] = assignee;
+    if (events[index].action === 'assigneeMemberId') assignee = events[index].beforeValue;
+    else if (events[index].action === 'automatic_assignment') assignee = null;
+  }
+  return result;
+}
+
 /** For lists that know the status but not who is responsible: open work is just "Abierto". */
 export function statusLabelCoarse(status: string): string {
   return status === 'closed'

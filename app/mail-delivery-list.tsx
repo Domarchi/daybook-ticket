@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/date-format';
 import type { MailDeliveryItem } from '@/lib/mail-delivery';
 import { SUPPORT_EVENT_LABELS } from '@/lib/notification-event-labels';
 
@@ -9,7 +10,7 @@ const EVENTS: Record<string, string> = {
   ...SUPPORT_EVENT_LABELS,
 };
 const STATUS: Record<string, string> = {
-  awaiting_configuration: 'Pendiente de configuración',
+  awaiting_configuration: 'Sin enviar: correo apagado',
   queued: 'En cola',
   processing: 'Enviando',
   accepted: 'Aceptado por proveedor',
@@ -36,8 +37,7 @@ const HISTORY: Record<string, string> = {
   'email.failed': 'Entrega fallida',
   'email.suppressed': 'Entrega bloqueada',
 };
-const date = (value: string) =>
-  new Intl.DateTimeFormat('es-CL', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value));
+const date = (value: string) => formatDateTime(value, 'numeric');
 
 /** Presentation only: delivery state and safe metadata never include message bodies or frozen payloads. */
 export function MailTrackingList({ messages }: { messages: MailDeliveryItem[] }) {

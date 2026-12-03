@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { useState } from 'react';
 import { Download, KeyRound, Link2, RefreshCw } from 'lucide-react';
 import { daybookFetch } from '@/lib/browser-request';
@@ -73,9 +74,8 @@ export function PendingInvitationsPanel({
       {renewed ? (
         <div className="member-import-result" role="status">
           <p className="member-import-done">
-            Se renovaron {renewed.invitations.length} enlaces. Vencen el{' '}
-            {new Date(renewed.expiresAt).toLocaleString('es-CL', { dateStyle: 'long', timeStyle: 'short' })}; los
-            anteriores ya no funcionan.
+            Se renovaron {renewed.invitations.length} enlaces. Vencen el {formatDateTime(renewed.expiresAt, 'long')};
+            los anteriores ya no funcionan.
           </p>
           <p className="member-import-warning">
             <KeyRound size={16} aria-hidden="true" />

@@ -33,6 +33,8 @@ import { TicketAlerts } from './ticket-alerts';
 import { View, request, Modal, PRIORITY, views, Avatar, ReplyTarget, SignOutDialog } from './desk-parts/shared';
 import { isFinished, statusLabel } from '../lib/ticket-status';
 import { ticketNumber } from '../lib/ticket-number';
+import { spreadsheetCsv } from '../lib/spreadsheet-csv';
+import { spreadsheetDateTime } from '../lib/date-format';
 import { elapsedLabel } from '../lib/ticket-talon';
 import { PunchedTicket, TicketDispenser } from './talon';
 import { CounterBackground } from './fondo-meson';
@@ -378,7 +380,7 @@ export default function Desk({
           'Correo',
           'Estado',
           'Prioridad',
-          'Equipo',
+          'Departamento',
           'Responsable',
           'Creación',
           'Vencimiento',
@@ -395,28 +397,14 @@ export default function Desk({
           PRIORITY[t.priority],
           t.department,
           t.assignee,
-          t.createdAt,
-          t.dueAt,
+          spreadsheetDateTime(t.createdAt),
+          spreadsheetDateTime(t.dueAt),
           t.categorySource ? faultLabel(storedCategory(t)?.fault ?? null) : '',
           t.categorySource ? requirementLabel(storedCategory(t)?.requirement ?? null) : '',
           t.categorySource === 'manual' ? 'Revisada' : t.categorySource === 'bot' ? 'Sugerida' : 'Sin clasificar',
         ]),
       ];
-      const csv = rows
-        .map(row =>
-          row
-            .map(
-              cell =>
-                '"' +
-                String(cell)
-                  .replace(/^[=+@\-\t\r]/, "'$&")
-                  .replaceAll('"', '""') +
-                '"',
-            )
-            .join(','),
-        )
-        .join('\r\n');
-      const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
+      const url = URL.createObjectURL(new Blob([spreadsheetCsv(rows)], { type: 'text/csv;charset=utf-8' }));
       const a = document.createElement('a');
       a.href = url;
       a.download = 'tickets.csv';
