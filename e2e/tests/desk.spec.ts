@@ -1878,6 +1878,138 @@ test.describe('the support desk', () => {
     }
   });
 
+  test('form answers wait for the admin, who decides who uses Ticket; approved ones are picked up with their link', async ({
+    page,
+  }) => {
+    const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
+    try {
+      const company = (
+        await pool.query<{ name: string }>('SELECT name FROM "customerCompanies" ORDER BY "createdAt" LIMIT 1')
+      ).rows[0];
+      expect(company).toBeDefined();
+      await page.goto('/security');
+      await page.getByLabel('Contraseña actual').fill(readRunState().password);
+      await page.getByRole('button', { name: 'Verificar contraseña' }).click();
+      await expect(page.getByText('Contraseña verificada para esta sesión.')).toBeVisible();
+      await page.goto('/?view=team');
+      const panel = page.getByRole('region', { name: 'Registro por formulario' });
+      await expect(panel).toBeVisible();
+      await expect(panel.getByRole('radio', { name: 'Apagado' })).toBeChecked();
+
+      await panel.getByRole('button', { name: 'Generar clave' }).click();
+      const keyField = panel.getByLabel('Clave del formulario');
+      await expect(keyField).toHaveValue(/^dbf_[0-9a-f]{64}$/);
+      const key = await keyField.inputValue();
+      // Only the hash is stored.
+      const stored = (await pool.query<{ keyHash: string }>('SELECT "keyHash" FROM "accessRequestIntake"')).rows;
+      expect(stored).toHaveLength(1);
+      expect(stored[0].keyHash).not.toContain(key.slice(4));
+      await panel.getByRole('button', { name: 'Listo' }).click();
+      // The choice is saved first and only then shown as selected.
+      await panel.getByRole('radio', { name: 'Recibiendo respuestas' }).click();
+      await expect(panel.getByText('Nadie recibe acceso sin tu decisión.')).toBeVisible();
+      await expect(panel.getByRole('radio', { name: 'Recibiendo respuestas' })).toBeChecked();
+
+      const intake = (body: unknown, auth = `Bearer ${key}`) =>
+        page.request.post('/api/access-requests/intake', { headers: { authorization: auth }, data: body });
+      const answer = (name: string, email: string | null) => ({
+        source: 'google_form',
+        responseId: `e2e-${randomUUID()}`,
+        name,
+        email,
+        phone: '912345678',
+        jobTitle: 'Capataz',
+        workType: 'Terreno: capataz o personal de obra',
+        company: company.name.toUpperCase(),
+      });
+      const marta = answer('Marta Fuentes Rojas', 'Marta.Fuentes@Example.test');
+      expect((await intake({ ping: true })).status()).toBe(200);
+      expect((await intake(marta, 'Bearer dbf_' + '0'.repeat(64))).status()).toBe(401);
+      expect((await intake({ ...marta, rut: '12.345.678-9' })).status()).toBe(400);
+      expect(await (await intake(marta)).json()).toEqual({ status: 'pending', mode: 'on', duplicate: false });
+      expect(await (await intake(marta)).json()).toEqual({ status: 'pending', mode: 'on', duplicate: true });
+      expect((await (await intake(answer('Pedro Soto', null))).json()).status).toBe('pending');
+      expect((await (await intake(answer('Luis Araya', 'luis.araya@example.test'))).json()).status).toBe('pending');
+      // Nobody is invited without the admin's decision.
+      expect(await (await intake({ pull: true, max: 5 })).json()).toMatchObject({ invitations: [], remaining: 0 });
+      expect((await pool.query('SELECT 1 FROM members WHERE email=$1', ['marta.fuentes@example.test'])).rowCount).toBe(
+        0,
+      );
+
+      await page.reload();
+      await expect(panel.getByRole('button', { name: 'Por decidir (3)' })).toBeVisible();
+      await panel
+        .getByRole('row', { name: /Luis Araya/ })
+        .getByRole('button', { name: 'No usa Ticket' })
+        .click();
+      await expect(panel.getByRole('button', { name: 'Por decidir (2)' })).toBeVisible();
+      await panel.getByLabel('Seleccionar a Marta Fuentes Rojas').check();
+      await panel
+        .getByRole('group', { name: 'Decidir las seleccionadas' })
+        .getByRole('button', { name: 'Dar acceso a Ticket (1)' })
+        .click();
+      await expect(panel.getByRole('button', { name: 'Aprobadas (1)' })).toBeVisible();
+      await expect(panel.getByRole('button', { name: 'No usan Ticket (1)' })).toBeVisible();
+
+      // The form script picks up the approved answer: the invitation is created now and its link comes back once.
+      const pickup = await (await intake({ pull: true, max: 5 })).json();
+      expect(pickup.remaining).toBe(0);
+      expect(pickup.invitations).toHaveLength(1);
+      expect(pickup.invitations[0]).toMatchObject({
+        responseId: marta.responseId,
+        email: 'marta.fuentes@example.test',
+      });
+      expect(pickup.invitations[0].inviteUrl).toMatch(/\/login\?invite=[0-9a-f]{64}$/);
+      expect((await (await intake({ pull: true, max: 5 })).json()).invitations).toEqual([]);
+      const member = (
+        await pool.query<{
+          id: string;
+          role: string;
+          status: string;
+          customerCompanyId: string;
+          phone: string | null;
+          phoneConfirmedAt: string | null;
+        }>('SELECT id, role, status, "customerCompanyId", phone, "phoneConfirmedAt" FROM members WHERE email=$1', [
+          'marta.fuentes@example.test',
+        ])
+      ).rows;
+      expect(member).toHaveLength(1);
+      // The form's mobile comes along; she still confirms it once when she signs in.
+      expect(member[0]).toMatchObject({
+        role: 'client',
+        status: 'invited',
+        phone: '+56 9 1234 5678',
+        phoneConfirmedAt: null,
+      });
+      expect(member[0].customerCompanyId).toBeTruthy();
+      // No equipment: she registers it on first sign-in.
+      expect(
+        (await pool.query('SELECT 1 FROM "customerAssets" WHERE "assignedContactMemberId"=$1', [member[0].id]))
+          .rowCount,
+      ).toBe(0);
+      expect((await pool.query('SELECT 1 FROM members WHERE email=$1', ['luis.araya@example.test'])).rowCount).toBe(0);
+
+      // Someone who left no Gmail: the admin types an email and gets the link to send by WhatsApp.
+      await page.reload();
+      await panel.getByLabel('Correo de Pedro Soto').fill('pedro.soto@example.test');
+      await panel
+        .getByRole('row', { name: /Pedro Soto/ })
+        .getByRole('button', { name: 'Invitar y copiar enlace' })
+        .click();
+      await expect(panel.getByText('Invitación para Pedro Soto (pedro.soto@example.test)')).toBeVisible();
+      await expect(panel.getByLabel('Enlace de invitación')).toHaveValue(/\/login\?invite=[0-9a-f]{64}$/);
+      await expect(panel.getByRole('button', { name: 'Copiar mensaje para WhatsApp' })).toBeVisible();
+      await expect(panel.getByRole('button', { name: 'Invitadas (2)' })).toBeVisible();
+      await expectNoSeriousViolations(page, 'Registro por formulario');
+
+      await panel.getByRole('radio', { name: 'Apagado' }).click();
+      await expect(panel.getByText('Daybook no recibe respuestas del formulario.')).toBeVisible();
+      expect((await intake(answer('Otra Persona', 'otra@example.test'))).status()).toBe(503);
+    } finally {
+      await pool.end();
+    }
+  });
+
   test('an unchanged inbox is answered 304 without a body, and any change is read again', async ({ page }) => {
     const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
     try {

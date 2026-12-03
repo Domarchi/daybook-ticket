@@ -25,6 +25,7 @@ import { contactPhoneHref } from '../lib/contact-phone';
 import { EmptyState } from './estados';
 import { MemberImportPanel } from './member-import';
 import { PendingInvitationsPanel } from './invitation-links';
+import { AccessRequestsPanel } from './access-requests-panel';
 import { invitationState, invitationStateLabel } from '../lib/invitation-links-model';
 
 export const ROLE_LABELS: Record<MemberRole, string> = {
@@ -418,6 +419,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
       )}
       <CompaniesPanel companies={data.companies || []} busy={busy} run={run} />
       <PendingInvitationsPanel members={data.members.filter(canManage)} now={now} busy={busy} run={run} />
+      <AccessRequestsPanel companies={data.companies || []} busy={busy} run={run} />
       <section className="panel">
         <div className="access-list-head">
           <h2>Directorio de accesos</h2>

@@ -418,6 +418,7 @@ async function newPayload(
     url: target.toString(),
     metadata: { ...metadata, reasons },
     ...(replyTo ? { replyTo } : {}),
+    ...(row.event === 'invitation' ? { expiresAt: row.expiresAt } : {}),
   });
 }
 

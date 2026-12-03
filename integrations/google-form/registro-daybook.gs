@@ -1,0 +1,205 @@
+/**
+ * Registro por formulario → Daybook Ticket.
+ *
+ * Va en el editor de Apps Script del formulario de Google (menú ⋮ → Apps Script).
+ * 1. Cada respuesta nueva se manda a Daybook, que la deja en «Registro por formulario» esperando tu decisión.
+ * 2. Cada hora (de 8 a 20 h), el script pregunta a Daybook por las personas que aprobaste para Ticket. Daybook crea su
+ *    invitación en ese momento y devuelve el enlace; el script le escribe a cada una desde tu Gmail, como borrador
+ *    (MODO_CORREO = borrador) o enviado (MODO_CORREO = enviar). Para no esperar la hora, ejecuta enviarAprobadasAhora.
+ *
+ * Propiedades del script (Configuración del proyecto → Propiedades del script):
+ *   DAYBOOK_URL   https://tu-dominio-de-daybook   (sin barra final)
+ *   DAYBOOK_KEY   la clave que muestra Daybook en «Generar clave». No la compartas.
+ *   MODO_CORREO   borrador | enviar   (si falta, borrador)
+ *
+ * El RUT y la fecha de nacimiento NO se mandan a Daybook: se quedan en el formulario.
+ * El enlace de invitación no se escribe en ninguna planilla ni en el registro: solo va en el correo a esa persona.
+ */
+
+var PREGUNTAS = {
+  name: 'Nombre completo',
+  email: 'Gmail personal',
+  phone: 'Celular',
+  jobTitle: 'Cargo',
+  workType: '¿Dónde trabajas?',
+  company: 'Empresa u obra',
+};
+var POR_TANDA = 25;
+/** Nombre con el que llegan las invitaciones (el correo sigue siendo el tuyo). */
+var NOMBRE_REMITENTE = 'Soporte TI · Daybook';
+
+/** Ejecuta una vez a mano: crea el aviso al enviar el formulario y la revisión de cada hora. */
+function instalar() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    ScriptApp.deleteTrigger(t);
+  });
+  var form = FormApp.getActiveForm();
+  ScriptApp.newTrigger('alEnviar').forForm(form).onFormSubmit().create();
+  ScriptApp.newTrigger('revisarCadaHora').timeBased().everyHours(1).create();
+  probarConexion();
+}
+
+/** Comprueba la URL y la clave sin crear nada. */
+function probarConexion() {
+  var r = llamarDaybook({ ping: true });
+  Logger.log('Daybook respondió %s: %s', r.code, JSON.stringify(r.body));
+}
+
+function alEnviar(e) {
+  mandarRespuesta(e.response);
+}
+
+/** Cada hora, de 8 a 20 h: reintenta las respuestas que no llegaron y escribe a las personas aprobadas. */
+function revisarCadaHora() {
+  var hora = Number(Utilities.formatDate(new Date(), 'America/Santiago', 'H'));
+  if (hora < 8 || hora >= 20) return;
+  mandarPendientes();
+  enviarAprobadasAhora();
+}
+
+/** Reintenta las respuestas que Daybook todavía no recibió (por ejemplo, si estaba apagado o sin red). */
+function mandarPendientes() {
+  var props = PropertiesService.getScriptProperties();
+  FormApp.getActiveForm()
+    .getResponses()
+    .forEach(function (respuesta) {
+      if (props.getProperty('r_' + respuesta.getId()) !== 'recibida') mandarRespuesta(respuesta);
+    });
+}
+
+function mandarRespuesta(respuesta) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return;
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var clave = 'r_' + respuesta.getId();
+    if (props.getProperty(clave) === 'recibida') return;
+    var r = llamarDaybook(leerRespuesta(respuesta));
+    if (r.code === 200 && r.body && r.body.status) {
+      props.setProperty(clave, 'recibida');
+    } else {
+      // 429, 503 o 5xx: se reintenta en la próxima hora. 401 o 400: revisar la clave o los títulos de las preguntas.
+      props.setProperty(clave, 'error_' + r.code);
+      Logger.log('Respuesta %s sin recibir (%s): %s', respuesta.getId(), r.code, JSON.stringify(r.body));
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** Pide a Daybook las personas aprobadas para Ticket y les escribe con su enlace. */
+function enviarAprobadasAhora() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(30000)) return;
+  try {
+    var enviar = modoCorreo() === 'enviar';
+    for (var vuelta = 0; vuelta < 12; vuelta++) {
+      // Gmail personal tiene un tope diario de destinatarios: no se piden más invitaciones de las que se pueden enviar.
+      var max = enviar ? Math.min(POR_TANDA, MailApp.getRemainingDailyQuota()) : POR_TANDA;
+      if (max < 1) {
+        Logger.log('Se acabó la cuota diaria de Gmail. Se sigue mañana.');
+        return;
+      }
+      var r = llamarDaybook({ pull: true, max: max });
+      if (r.code !== 200 || !r.body || !r.body.invitations) {
+        Logger.log('No se pudieron pedir las aprobadas (%s): %s', r.code, JSON.stringify(r.body));
+        return;
+      }
+      r.body.invitations.forEach(function (invitacion) {
+        try {
+          escribirInvitacion(invitacion, r.body.siteUrl, r.body.mark);
+        } catch (err) {
+          // El enlace no se guarda en ningún lado: en Daybook, «Renovar enlace» en la fila de esa persona.
+          Logger.log('No se pudo escribir a la respuesta %s: %s', invitacion.responseId, String(err));
+        }
+      });
+      if (!r.body.remaining || !r.body.invitations.length) return;
+    }
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function modoCorreo() {
+  return (PropertiesService.getScriptProperties().getProperty('MODO_CORREO') || 'borrador').toLowerCase();
+}
+
+function leerRespuesta(respuesta) {
+  var datos = {
+    source: 'google_form',
+    responseId: respuesta.getId(),
+    submittedAt: respuesta.getTimestamp().toISOString(),
+  };
+  respuesta.getItemResponses().forEach(function (item) {
+    var titulo = item.getItem().getTitle().trim();
+    Object.keys(PREGUNTAS).forEach(function (campo) {
+      if (PREGUNTAS[campo] === titulo) datos[campo] = String(item.getResponse() || '').trim();
+    });
+  });
+  if (!datos.email) datos.email = null;
+  return datos;
+}
+
+function llamarDaybook(payload) {
+  var props = PropertiesService.getScriptProperties();
+  var url = (props.getProperty('DAYBOOK_URL') || '').replace(/\/+$/, '');
+  var key = props.getProperty('DAYBOOK_KEY') || '';
+  if (!url || !key) throw new Error('Faltan DAYBOOK_URL o DAYBOOK_KEY en las propiedades del script.');
+  try {
+    var res = UrlFetchApp.fetch(url + '/api/access-requests/intake', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + key },
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true,
+      followRedirects: false,
+    });
+    var body = null;
+    try {
+      body = JSON.parse(res.getContentText());
+    } catch (err) {
+      body = null;
+    }
+    return { code: res.getResponseCode(), body: body };
+  } catch (err) {
+    return { code: 0, body: { error: String(err) } };
+  }
+}
+
+function escribirInvitacion(invitacion, siteUrl, marca) {
+  // Daybook manda el correo ya armado (el mismo molde de las invitaciones de la app):
+  // aquí solo se adjunta el símbolo y se envía o se deja en borradores.
+  if (invitacion.html && invitacion.subject && invitacion.text) {
+    var opciones = { htmlBody: invitacion.html, name: NOMBRE_REMITENTE };
+    if (marca && marca.cid && marca.pngBase64) {
+      opciones.inlineImages = {};
+      opciones.inlineImages[marca.cid] = Utilities.newBlob(
+        Utilities.base64Decode(marca.pngBase64),
+        'image/png',
+        'daybook.png',
+      );
+    }
+    if (modoCorreo() === 'enviar') GmailApp.sendEmail(invitacion.email, invitacion.subject, invitacion.text, opciones);
+    else GmailApp.createDraft(invitacion.email, invitacion.subject, invitacion.text, opciones);
+    return;
+  }
+  // Respaldo para un Daybook anterior que solo manda el enlace.
+  var nombre = invitacion.name.split(/\s+/)[0] || invitacion.name;
+  var asunto = 'Activa tu cuenta de Daybook Ticket';
+  var texto =
+    'Hola ' +
+    nombre +
+    ':\n\n' +
+    'Este es tu enlace personal para activar tu cuenta en Daybook Ticket, donde se piden las solicitudes de soporte TI:\n\n' +
+    invitacion.inviteUrl +
+    '\n\n' +
+    'Vence el ' +
+    invitacion.expiresAtText +
+    '. No lo reenvíes: quien lo abra puede crear tu cuenta.\n\n' +
+    'Después entra siempre por ' +
+    siteUrl +
+    ' con este correo y tu contraseña.\n\n' +
+    '¿El enlace venció? Responde este correo y te enviamos uno nuevo.';
+  if (modoCorreo() === 'enviar') GmailApp.sendEmail(invitacion.email, asunto, texto, { name: NOMBRE_REMITENTE });
+  else GmailApp.createDraft(invitacion.email, asunto, texto, { name: NOMBRE_REMITENTE });
+}

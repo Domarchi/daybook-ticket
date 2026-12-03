@@ -10,6 +10,12 @@ import { logEvent } from './log';
 export type RateRule = { bucket: string; max: number; windowMs: number; message: string };
 
 export const RATE_RULES = {
+  formIntake: {
+    bucket: 'form-intake',
+    max: 120,
+    windowMs: 10 * 60_000,
+    message: 'Llegaron demasiadas respuestas del formulario seguidas. Se reintentarán solas.',
+  },
   ticketSearch: {
     bucket: 'ticket-search',
     max: 120,
