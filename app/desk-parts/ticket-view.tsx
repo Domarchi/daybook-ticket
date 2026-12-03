@@ -22,6 +22,8 @@ import { PRIORITY, fmtDate, Avatar, Status, Priority, request, DeskRun, ReplyTar
 import { StaffComposer } from './staff-composer';
 import { BitaSuggestions } from '../bita-suggestions';
 import { navigateDesk } from '@/lib/desk-url';
+import { contactPhoneHref } from '@/lib/contact-phone';
+import { ticketNumber } from '@/lib/ticket-number';
 import { plazoDelTicket } from '@/lib/ticket-plazo';
 import { useCambios } from '@/hooks/use-movimiento';
 import { TicketStub } from '../talon';
@@ -66,6 +68,8 @@ export function TicketView({
   /** Present only when Bita is available for this person. */
   onAskBita?: (text: string) => void;
 }) {
+  // The requester's contact mobile, from the team's member list (clients never receive that list).
+  const requesterPhone = data.members.find(member => member.id === current.requesterMemberId)?.phone ?? null;
   // El talón junto al número se perfora cuando el ticket pasa a terminado mientras se mira, no al abrirlo.
   const finished = isFinished(current.status);
   const perforaciones = useCambios(finished);
@@ -344,6 +348,11 @@ export function TicketView({
               <strong>{current.requesterName}</strong>
             </div>
             <a href={`mailto:${current.requesterEmail}`}>{current.requesterEmail}</a>
+            {requesterPhone && (
+              <a href={contactPhoneHref(requesterPhone)} aria-label={`Llamar al ${requesterPhone}`}>
+                {requesterPhone}
+              </a>
+            )}
             {data.viewer && (
               <TicketEquipment
                 key={`${data.viewer.id}:${current.id}:${current.version}`}

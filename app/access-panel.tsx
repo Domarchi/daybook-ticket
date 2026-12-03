@@ -21,6 +21,7 @@ import type { MailStatus, Member, MemberRole, Workspace } from '../lib/types';
 import './access-panel.css';
 import { CompaniesPanel, MemberCompanyEditor } from './team-tools';
 import { EQUIPMENT_KINDS } from '../lib/client-equipment-model';
+import { contactPhoneHref } from '../lib/contact-phone';
 import { EmptyState } from './estados';
 import { MemberImportPanel } from './member-import';
 import { PendingInvitationsPanel } from './invitation-links';
@@ -97,6 +98,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
           ...(role === 'client'
             ? {
                 customerCompanyId: form.get('customerCompanyId') || undefined,
+                phone: String(form.get('phone') ?? ''),
                 equipment: {
                   assetTag: String(form.get('assetTag') ?? ''),
                   kind: form.get('equipmentKind'),
@@ -257,7 +259,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
               </label>
               {inviteRole === 'client' && (
                 <fieldset className="access-client-equipment">
-                  <legend>Empresa y equipo del cliente</legend>
+                  <legend>Empresa, contacto y equipo del cliente</legend>
                   <label>
                     Empresa
                     <select name="customerCompanyId" required defaultValue="" disabled={busy}>
@@ -270,6 +272,19 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                         </option>
                       ))}
                     </select>
+                  </label>
+                  <label>
+                    Celular de contacto
+                    <input
+                      name="phone"
+                      type="tel"
+                      required
+                      maxLength={40}
+                      inputMode="tel"
+                      autoComplete="off"
+                      placeholder="+56 9 1234 5678"
+                      disabled={busy}
+                    />
                   </label>
                   <label>
                     ID del equipo
@@ -437,6 +452,18 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                       {member.id === data.viewer?.id && <span className="access-you">Tú</span>}
                     </strong>
                     <small>{member.email}</small>
+                    {member.role === 'client' && (
+                      <small className="access-phone">
+                        {member.phone ? (
+                          <>
+                            <a href={contactPhoneHref(member.phone)}>{member.phone}</a>
+                            {!member.phoneConfirmedAt && ' · sin confirmar'}
+                          </>
+                        ) : (
+                          'Sin celular de contacto'
+                        )}
+                      </small>
+                    )}
                     {member.isTest && <span className="status pending">Cuenta de prueba</span>}
                   </td>
                   <td>

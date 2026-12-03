@@ -41,8 +41,19 @@ test('equipment kinds are the equipment elements of the ticket classification', 
   );
 });
 
-test('a client needs a company and equipment; staff never carry equipment', () => {
-  assert.equal(clientInviteProblem({ role: 'client', customerCompanyId: 'c1', equipment }), null);
+test('a client needs a company, equipment and a mobile; staff never carry equipment or a phone', () => {
+  const phone = '+56 9 1234 5678';
+  assert.equal(clientInviteProblem({ role: 'client', customerCompanyId: 'c1', equipment, phone }), null);
+  assert.match(
+    clientInviteProblem({ role: 'client', customerCompanyId: 'c1', equipment }) ?? '',
+    /número de celular/,
+    'the contact mobile is required for a client (launch)',
+  );
+  assert.match(
+    clientInviteProblem({ role: 'client', customerCompanyId: 'c1', equipment, phone: '22 345 6789' }) ?? '',
+    /debe ser chileno/,
+  );
+  assert.match(clientInviteProblem({ role: 'agent', phone }) ?? '', /celular de contacto/);
   assert.match(clientInviteProblem({ role: 'client', equipment }) ?? '', /empresa del cliente/);
   assert.match(clientInviteProblem({ role: 'client', customerCompanyId: 'c1' }) ?? '', /ID del equipo/);
   assert.match(

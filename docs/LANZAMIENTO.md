@@ -11,6 +11,7 @@
 | — | Límite de inicio de sesión por IP pensado para oficinas que comparten una IP pública | #86 |
 | — | «Enlace para nueva contraseña» que crea el administrador, porque el correo está apagado | #88 |
 | — | Auditoría propia de ese enlace: «Enlace para nueva contraseña creado» y «Contraseña restablecida» (migración 0018) | #94, #95 |
+| — | Celular de contacto chileno obligatorio al invitar y en la planilla; cada empleado lo confirma una vez al entrar (migración 0019) | #103 |
 
 Guías: [administrador](GUIA_ADMINISTRADOR.md) y [empleado](GUIA_EMPLEADO.md). Incidentes: [runbook](RUNBOOK_INCIDENTES.md). Capacidad: [prueba de carga](LOAD_TEST.md).
 
@@ -20,12 +21,12 @@ Aplicadas en producción el 3 de diciembre de 2026 en una sola ventana ([VENTANA
 
 - **L6, serie única en la base (0017):** la base ya impide series repetidas en un mismo espacio, además del código.
 - **Auditoría del enlace para nueva contraseña (0018):** «Enlace para nueva contraseña creado» y «Contraseña restablecida» quedan con sus acciones propias (#95).
+- **Número de contacto (0019):** pide el celular chileno al invitar, en el CSV y una vez al entrar (#103).
 
 ## Preparado, sin fusionar
 
-Sus migraciones ya están aplicadas; el código se fusiona de a uno.
+Su migración ya está aplicada; falta fusionar el código.
 
-- **Número de contacto (0019):** pide el celular al invitar, en el CSV y al entrar (#103).
 - **Registro por formulario (0020):** las respuestas del formulario de Google llegan a Daybook y el administrador decide quién entra a Ticket ([REGISTRO_POR_FORMULARIO.md](REGISTRO_POR_FORMULARIO.md)). Llega Apagado (#111).
 
 ## Decisiones pendientes de la persona responsable
