@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { countOf } from '@/lib/plural';
 import { ArrowLeft, ArrowRight, LoaderCircle, RefreshCw, Users } from 'lucide-react';
 import { readTicketResource } from '@/hooks/use-ticket-search';
 import type { ContactPage } from '@/lib/ticket-search';
@@ -125,8 +126,8 @@ export function ContactDirectory({
               <h3>{contact.name}</h3>
               <a href={`mailto:${contact.email}`}>{contact.email}</a>
               <div>
-                <span>{contact.total} tickets</span>
-                <span>{contact.active} activos</span>
+                <span>{countOf(contact.total, 'ticket', 'tickets')}</span>
+                <span>{countOf(contact.active, 'activo', 'activos')}</span>
               </div>
               <button type="button" className="text-button" onClick={() => onSearch(contact.email)}>
                 Ver tickets

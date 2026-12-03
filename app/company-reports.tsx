@@ -1,5 +1,6 @@
 'use client';
 import { formatDateTime } from '@/lib/date-format';
+import { countOf } from '@/lib/plural';
 import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
@@ -184,9 +185,10 @@ export function CompanyReportsPanel({ memberId, companies }: { memberId: string;
             <details className="kr-coverage">
               <summary>Alcance y cobertura de los datos</summary>
               <p>
-                {s.publicReplies} respuestas públicas del equipo. {s.untyped} entradas sin tipo histórico verificable y{' '}
-                {s.withoutAsset} sin equipo histórico verificable. {s.unknownResolved} tickets resueltos históricos sin
-                medición de SLA.
+                {countOf(s.publicReplies, 'respuesta pública', 'respuestas públicas')} del equipo.{' '}
+                {countOf(s.untyped, 'entrada', 'entradas')} sin tipo histórico verificable y {s.withoutAsset} sin equipo
+                histórico verificable. {countOf(s.unknownResolved, 'ticket solucionado', 'tickets solucionados')} sin
+                medición histórica del SLA.
               </p>
               {current.report.coverageNotes.map(note => (
                 <p key={note}>{note}</p>

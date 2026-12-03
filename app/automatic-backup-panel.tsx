@@ -87,7 +87,7 @@ export function AutomaticBackupPanel({ memberId }: { memberId: string }) {
       headers: headers(),
     });
     const status = await response.json();
-    if (!response.ok) throw new Error(status.error || 'No se pudo consultar los respaldos.');
+    if (!response.ok) throw new Error(status.error || 'No se pudieron consultar los respaldos.');
     apply(status);
   }, [headers, apply]);
   useEffect(() => {
@@ -100,13 +100,13 @@ export function AutomaticBackupPanel({ memberId }: { memberId: string }) {
     })
       .then(async response => {
         const status = await response.json();
-        if (!response.ok) throw new Error(status.error || 'No se pudo consultar los respaldos.');
+        if (!response.ok) throw new Error(status.error || 'No se pudieron consultar los respaldos.');
         return status as Status;
       })
       .then(apply)
       .catch(reason => {
         if (!controller.signal.aborted)
-          setError(reason instanceof Error ? reason.message : 'No se pudo consultar los respaldos.');
+          setError(reason instanceof Error ? reason.message : 'No se pudieron consultar los respaldos.');
       });
     return () => controller.abort();
   }, [headers, apply]);

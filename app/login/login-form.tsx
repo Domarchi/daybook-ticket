@@ -303,12 +303,8 @@ export default function LoginForm({
             <ShieldCheck size={17} />
             <p>El acceso es por invitación: pídesela al equipo de Daybook.</p>
           </div>
-          <details className="auth-owner">
-            <summary>¿Eres el propietario del espacio?</summary>
-            <a className="auth-owner-link" href="/setup">
-              Cómo activar mi cuenta propietaria
-            </a>
-          </details>
+          {/* The owner activates the space once, from the private link the operator hands over (see /setup); the
+              question no longer sits on every employee's sign-in. */}
         </div>
       </main>
       <footer className="auth-footer">
