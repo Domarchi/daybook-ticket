@@ -124,7 +124,13 @@ La gramática adicional rechaza escrituras de datos en la migración, `DO`, cons
 - **`accessRequests`:** cada respuesta recibida y la decisión del administrador (`pending`, `approved`, `invited`, `not_ticket`, `already_member`), con índice único `("ownerId", source, "externalId")` para que una respuesta repetida nunca cree una segunda invitación.
 - **Respaldos:** ninguna de las dos entra en `BACKUP_TABLES` ni en la exportación de negocio (una es cola de entrada y la otra guarda el hash de una credencial); `scripts/access-requests.test.ts` lo comprueba. Tras una recuperación, el registro queda sin conectar, como las demás integraciones.
 - **Compatibilidad del código:** el código que las usa se fusiona **después** de aplicar 0020; antes, sus consultas fallarían con `42P01`. Volver a un despliegue anterior no exige revertir 0020.
-- **En la ventana:** puede aplicarse junto con 0017–0019 con `--through=0020`. El envoltorio privado `prod-run.sh` debe admitir ese prefijo. Ensayo en base desechable: pendiente.
+- **Ensayo local** (3 dic 2026, PostgreSQL 17 desechable, operador real):
+  - desde 0016 con 1.510 personas, 400 equipos y dos espacios, con `--through=0020` (la ventana real): la auditoría mostró 0017–0020 pendientes; la auditoría, el ensayo en seco y la aplicación dieron `PASS`; el ensayo en seco no dejó nada; después de aplicar, el diario quedó en 21 filas con el índice de serie, la auditoría ampliada, las columnas de contacto y las dos tablas vacías con sus tres índices; personas y equipos quedaron idénticos; la auditoría posterior dio `PASS` (`already_applied_no_changes`);
+  - en las tablas nuevas, una respuesta repetida se rechazó con `23505`, un estado o modo inventado con `23514`, y el modo por defecto es `off`;
+  - desde 0019, solo 0020: auditoría, ensayo en seco, aplicación y auditoría posterior en `PASS`;
+  - con `accessRequests` creada a mano antes, el ensayo en seco y la aplicación fallaron con `partial_evolution_schema_without_journal` y el diario quedó en 20 filas;
+  - con una serie repetida en un espacio, 0017 falló con `23505` y la ventana entera se revirtió: el diario quedó en 17 filas y no se creó ninguna tabla de 0020.
+- **En la ventana:** se aplica junto con 0017–0019 con `--through=0020` ([VENTANA_0017_0020.md](VENTANA_0017_0020.md)). El envoltorio privado `prod-run.sh` debe admitir ese prefijo.
 
 Las tres excepciones estructurales estrechas son:
 
