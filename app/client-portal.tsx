@@ -1,11 +1,12 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { readDaybookJson } from '@/lib/browser-json';
 import {
+  CLIENT_STATUS_FILTERS,
   STATUS_VIEW_CLASS,
-  STATUS_VIEW_LABELS,
+  clientStatusLabel,
   isFinished,
   solvedCount,
-  statusLabel,
   statusView,
 } from '@/lib/ticket-status';
 import { ticketNumber as number } from '@/lib/ticket-number';
@@ -34,7 +35,7 @@ import { ClientRequirementsList, ClientRequirementTracking } from './client-requ
 import { REQUIREMENTS } from '@/lib/ticket-category-model';
 import { equipmentLabel } from '@/lib/client-equipment-model';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
@@ -83,12 +84,28 @@ import { useTicketSearch, useTicketConversation, type TicketFilters } from '@/ho
 import { TicketPagination } from './ticket-pagination';
 import { EmptyState, SkeletonList } from './estados';
 import { SignOutDialog } from './desk-parts/shared';
+import { useCascada, usePrimeraVista } from '@/hooks/use-movimiento';
 
 const PRIORITY: Record<TicketPriority, string> = { low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente' };
-const date = (value: string) =>
-  new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(
-    new Date(value),
+const date = (value: string) => formatDateTime(value, 'compact');
+
+/**
+ * El talón perforado de un ticket terminado, antes de «¿Cómo fue la atención?». La primera vez que el cliente lo ve
+ * en este navegador, la perforadora baja y deja el rombo; las siguientes, está quieto en su pose final. Se monta con
+ * `key` por ticket.
+ */
+function PortalTalon({ ticket, memberId }: { ticket: Ticket; memberId: string }) {
+  const play = usePrimeraVista(`${memberId}.${ticket.id}`);
+  return (
+    <PunchedTicket
+      id={ticket.id}
+      subject={ticket.subject}
+      meta={`${ticket.department} · ${date(ticket.updatedAt)}`}
+      after={clientStatusLabel(ticket)}
+      play={play}
+    />
   );
+}
 
 async function post<T = unknown>(path: string, body: unknown): Promise<T> {
   const response = await daybookFetch(
@@ -103,7 +120,7 @@ function Badge({ ticket }: { ticket: Pick<Ticket, 'status' | 'assigneeMemberId'>
   return (
     <span className={`status ${STATUS_VIEW_CLASS[statusView(ticket)]}`}>
       <span />
-      {statusLabel(ticket)}
+      {clientStatusLabel(ticket)}
     </span>
   );
 }
@@ -177,6 +194,9 @@ export default function ClientPortal({
   const [replyTarget, setReplyTarget] = useState<{ memberId: string; ticketId: number; message: Message } | null>(null);
   const conversation = useTicketConversation(data.viewer?.id, accessKey, selectedId, feedKey);
   const current = conversation.ticket;
+  // The help centre is the knowledge base: while that feature is paused the tab would lead to an empty page.
+  const helpAvailable = Boolean(data.evolution?.features.knowledge);
+  const shown = section === 'help' && !helpAvailable ? 'tickets' : section;
   const searchResults = useTicketSearch(
     data.viewer?.id,
     {
@@ -189,9 +209,15 @@ export default function ClientPortal({
       agent: 'all',
     },
     feedKey,
-    section === 'tickets' && !creating && selectedId === null,
+    shown === 'tickets' && !creating && selectedId === null,
   );
   const visibleTickets = searchResults.items;
+  // La lista de la primera carga entra en cascada (@daybook/design 0.11), una vez; al buscar o filtrar, no.
+  const cascade = useCascada(
+    visibleTickets,
+    searchResults.loading,
+    shown === 'tickets' && !creating && selectedId === null,
+  );
   const counts = data.ticketCounts ?? { all: data.tickets.length, active: 0, resolved: 0, closed: 0 };
   const openCount = counts.active;
 
@@ -349,19 +375,21 @@ export default function ClientPortal({
         </button>
         <nav aria-label="Portal de clientes">
           <button
-            className={section === 'tickets' ? 'is-active' : ''}
+            className={shown === 'tickets' ? 'is-active' : ''}
             onClick={() => navigate('tickets')}
             disabled={busy}
           >
             <TicketIcon size={17} />
             {isCompanyManager ? 'Tickets de mi empresa' : 'Mis tickets'}
           </button>
-          <button className={section === 'help' ? 'is-active' : ''} onClick={() => navigate('help')} disabled={busy}>
-            <BookOpen size={17} />
-            Centro de ayuda
-          </button>
+          {helpAvailable && (
+            <button className={shown === 'help' ? 'is-active' : ''} onClick={() => navigate('help')} disabled={busy}>
+              <BookOpen size={17} />
+              Centro de ayuda
+            </button>
+          )}
           <button
-            className={section === 'security' ? 'is-active' : ''}
+            className={shown === 'security' ? 'is-active' : ''}
             onClick={() => navigate('security')}
             disabled={busy}
           >
@@ -417,7 +445,7 @@ export default function ClientPortal({
           />
         </div>
 
-        {section === 'security' ? (
+        {shown === 'security' ? (
           <>
             <div className="client-heading">
               <h1 ref={headingRef} tabIndex={-1}>
@@ -659,15 +687,9 @@ export default function ClientPortal({
                     refreshKey={current.version}
                   />
                 )}
-                {isFinished(current.status) && (
-                  // El talón perforado, quieto, antes de «¿Cómo fue la atención?».
+                {isFinished(current.status) && data.viewer && (
                   <div className="client-talon">
-                    <PunchedTicket
-                      id={current.id}
-                      subject={current.subject}
-                      meta={`${current.department} · ${date(current.updatedAt)}`}
-                      after={statusLabel(current)}
-                    />
+                    <PortalTalon key={current.id} ticket={current} memberId={data.viewer.id} />
                   </div>
                 )}
                 <TicketSatisfactionPanel
@@ -708,7 +730,7 @@ export default function ClientPortal({
               </aside>
             </div>
           </>
-        ) : section === 'help' ? (
+        ) : shown === 'help' ? (
           <>
             <div className="client-heading">
               <div>
@@ -841,10 +863,11 @@ export default function ClientPortal({
                   onChange={event => setFilter(event.target.value)}
                 >
                   <option value="all">Todos los estados</option>
-                  <option value="unassigned">{STATUS_VIEW_LABELS.unassigned}</option>
-                  <option value="inprogress">{STATUS_VIEW_LABELS.in_progress}</option>
-                  <option value="resolved">{STATUS_VIEW_LABELS.resolved}</option>
-                  <option value="closed">{STATUS_VIEW_LABELS.closed}</option>
+                  {CLIENT_STATUS_FILTERS.map(option => (
+                    <option key={option.queue} value={option.queue}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
               </div>
               {searchResults.error ? (
@@ -871,7 +894,10 @@ export default function ClientPortal({
                 <div>
                   {visibleTickets.map(ticket => (
                     <button
-                      className="client-ticket-row"
+                      className={cascade.has(ticket.id) ? 'client-ticket-row db-row-in' : 'client-ticket-row'}
+                      style={
+                        cascade.has(ticket.id) ? ({ '--db-i': cascade.get(ticket.id) } as CSSProperties) : undefined
+                      }
                       key={ticket.id}
                       onClick={() => openTicket(ticket)}
                       disabled={busy}
@@ -902,11 +928,13 @@ export default function ClientPortal({
               />
             </section>
             <EmailInboundPanel key={`inbound:${data.viewer!.id}`} memberId={data.viewer!.id} />
-            <button className="client-resource-link" onClick={() => navigate('help')}>
-              <BookOpen size={19} />
-              <span>Ir al centro de ayuda</span>
-              <ArrowRight size={17} />
-            </button>
+            {helpAvailable && (
+              <button className="client-resource-link" onClick={() => navigate('help')}>
+                <BookOpen size={19} />
+                <span>Ir al centro de ayuda</span>
+                <ArrowRight size={17} />
+              </button>
+            )}
           </>
         )}
         <footer className="client-footer">

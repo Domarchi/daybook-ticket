@@ -25,7 +25,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { workspaceIdFromPath } from '../../lib/workspace-model';
 import { cloneElement, useEffect, useRef, type ReactElement, type ReactNode } from 'react';
-import { initials, View } from './shared';
+import { Cifra, initials, View } from './shared';
+import { useRailMarker } from '@/hooks/use-movimiento';
 import { ThemeCycleButton, type ThemePreference } from '../evolution-controls';
 
 /**
@@ -113,6 +114,8 @@ export function Sidebar({
     };
   }, [open, onClose]);
   const overdue = counts.overdue ?? 0;
+  // La raya dorada (@daybook/design 0.11) se desliza a la fila marcada, también de una sección a otra.
+  const marker = useRailMarker(view);
   return (
     <aside
       ref={ref}
@@ -147,6 +150,7 @@ export function Sidebar({
       {/* La lista común de la familia; se desplaza ella sola (con sombra cuando hay más filas) y el pie queda
           siempre a la vista. */}
       <div className="db-rail-scroll">
+        <span ref={marker} className="db-rail-marker" aria-hidden="true" />
         <nav className="db-rail-nav" aria-label="Navegación principal">
           <p className="db-rail-section">Espacio de trabajo</p>
           <RailLink view="overview" current={view} go={go} icon={<LayoutDashboard />} label="Resumen" />
@@ -202,7 +206,9 @@ export function Sidebar({
                   {overdue}
                 </span>
               ) : (
-                <span className="db-rail-count">{counts[queue]}</span>
+                <span className="db-rail-count">
+                  <Cifra value={counts[queue] ?? 0} />
+                </span>
               )}
             </button>
           ))}
@@ -274,7 +280,11 @@ function RailLink({
     >
       {cloneElement(icon, { size: 18 })}
       <span className="db-rail-link__label">{label}</span>
-      {count !== undefined && <span className="db-rail-count">{count}</span>}
+      {count !== undefined && (
+        <span className="db-rail-count">
+          <Cifra value={count} />
+        </span>
+      )}
       {trailing}
     </button>
   );

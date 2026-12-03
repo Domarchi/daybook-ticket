@@ -1,4 +1,5 @@
 'use client';
+import { formatDate } from '@/lib/date-format';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
@@ -661,7 +662,7 @@ function KnowledgeReader({
                           : item.status === 'superseded'
                             ? 'Sustituida por otra versión'
                             : 'Cambios solicitados'}{' '}
-                      · {new Date(item.decidedAt || item.requestedAt).toLocaleDateString('es-CL')}
+                      · {formatDate(item.decidedAt || item.requestedAt)}
                       {item.note ? ` · ${item.note}` : ''}
                     </p>
                   ))}
@@ -686,10 +687,7 @@ function KnowledgeReader({
                   <div className="kr-version-list">
                     {data.revisions.map(item => (
                       <button className="secondary" type="button" key={item.id} onClick={() => setPreview(item)}>
-                        v{item.revision} ·{' '}
-                        {item.origin === 'legacy'
-                          ? 'Estado conservado'
-                          : new Date(item.createdAt).toLocaleDateString('es-CL')}
+                        v{item.revision} · {item.origin === 'legacy' ? 'Estado conservado' : formatDate(item.createdAt)}
                         {item.approved ? ' · Aprobada' : ''}
                       </button>
                     ))}

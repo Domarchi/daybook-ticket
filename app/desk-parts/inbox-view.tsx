@@ -18,7 +18,7 @@ import {
   Search,
   Zap,
 } from 'lucide-react';
-import { type RefObject, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { type Member, type Ticket, type Workspace } from '../../lib/types';
 import { MyAvailabilityPanel } from '../operations-settings';
@@ -28,7 +28,8 @@ import {
   PRIORITY,
   since,
   sla,
-  Avatar,
+  AssigneeBadge,
+  Cifra,
   Status,
   Priority,
   SearchShortcut,
@@ -46,6 +47,7 @@ import { EmptyState, SkeletonList } from '../estados';
 import { TicketDispenser } from '../talon';
 import { ticketNumber } from '../../lib/ticket-number';
 import { lastAttendedId } from '../../lib/ticket-talon';
+import { useCascada, useLlegadas, useSegThumb } from '@/hooks/use-movimiento';
 
 // The question before solving the selection, in singular for one ticket: «Vas a marcar 1 ticket como
 // solucionado. Al cliente…» or «Vas a marcar 3 tickets como solucionados. A cada cliente…».
@@ -190,6 +192,16 @@ export function InboxView({
     teamFilters.company === 'all' &&
     teamFilters.agent === 'all';
   const lastAttended = lastAttendedId(data.tickets);
+  // Un ticket que llega por el feed en vivo mientras se mira esta vista sale impreso, en la tabla y en las tarjetas.
+  const arrived = useLlegadas(filtered, searchResults.viewKey, searchResults.loading, now);
+  // La primera carga entra en cascada (@daybook/design 0.11); lo que llega después, no.
+  const cascade = useCascada(filtered, searchResults.loading, view === 'inbox');
+  const rowIn = (id: number) =>
+    cascade.has(id) && !arrived.has(id)
+      ? { className: 'db-row-in', style: { '--db-i': cascade.get(id) } as CSSProperties }
+      : null;
+  // El subrayado de la pestaña marcada se desliza a la nueva (.db-seg-thumb--line).
+  const tabLine = useSegThumb(queue);
   const [listFocus, setListFocus] = useState(0);
   useEffect(() => {
     if (listFocus) ticketPanel.current?.querySelector<HTMLElement>('.queue-tabs [aria-pressed="true"]')?.focus();
@@ -275,7 +287,8 @@ export function InboxView({
                 }}
               />
             )}
-            <div className="queue-tabs">
+            <div className="queue-tabs db-seg">
+              <span ref={tabLine} className="db-seg-thumb db-seg-thumb--line" aria-hidden="true" />
               {(
                 [
                   ['all', 'Todos', counts.all],
@@ -295,13 +308,17 @@ export function InboxView({
                   }}
                 >
                   {v}
-                  <span>{count}</span>
+                  <span>
+                    <Cifra value={count} />
+                  </span>
                 </button>
               ))}
               {['mine', 'overdue'].includes(queue) && (
                 <button className="active" aria-pressed="true">
                   {queue === 'mine' ? 'Mis tickets' : 'SLA vencido'}
-                  <span>{counts[queue as 'mine' | 'overdue']}</span>
+                  <span>
+                    <Cifra value={counts[queue as 'mine' | 'overdue']} />
+                  </span>
                 </button>
               )}
             </div>
@@ -523,6 +540,8 @@ export function InboxView({
                 setSelected={setSelected}
                 now={now}
                 onOpen={openTicket}
+                arrived={arrived}
+                rowIn={rowIn}
               />
             ) : (
               <div className="table-scroll">
@@ -549,7 +568,11 @@ export function InboxView({
                   </thead>
                   <tbody>
                     {filtered.map(t => (
-                      <tr key={t.id}>
+                      <tr
+                        key={t.id}
+                        className={arrived.has(t.id) ? 'is-printed' : rowIn(t.id)?.className}
+                        style={rowIn(t.id)?.style}
+                      >
                         <td className="check-cell">
                           <input
                             type="checkbox"
@@ -584,14 +607,7 @@ export function InboxView({
                         </td>
                         <td>
                           <div className="assignee">
-                            {t.assignee ? (
-                              <>
-                                <Avatar name={t.assignee} small />
-                                <span>{t.assignee.split(' ')[0]}</span>
-                              </>
-                            ) : (
-                              <span className="unassigned">Sin asignar</span>
-                            )}
+                            <AssigneeBadge name={t.assignee} />
                           </div>
                         </td>
                         <td className="time-cell">

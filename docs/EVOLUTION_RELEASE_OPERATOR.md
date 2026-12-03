@@ -1,10 +1,10 @@
 # Operador de publicación y reversión de la evolución
 
-El operador `scripts/migrate-evolution-production.mjs` migra únicamente un prefijo explícito, contiguo y revisado de 0007 a 0019. No publica una aplicación, activa funciones, crea pilotos, exige MFA, cambia planes ni envía correo o push. No carga archivos de entorno. Las credenciales deben existir previamente como `DATABASE_URL` y `DIRECT_DATABASE_URL` en el entorno privado del proceso autorizado; nunca se pasan como argumentos ni se muestran en los informes.
+El operador `scripts/migrate-evolution-production.mjs` migra únicamente un prefijo explícito, contiguo y revisado de 0007 a 0020. No publica una aplicación, activa funciones, crea pilotos, exige MFA, cambia planes ni envía correo o push. No carga archivos de entorno. Las credenciales deben existir previamente como `DATABASE_URL` y `DIRECT_DATABASE_URL` en el entorno privado del proceso autorizado; nunca se pasan como argumentos ni se muestran en los informes.
 
 ## Estado revisado de esta entrega
 
-`REVIEWED_EVOLUTION_MIGRATIONS` contiene las migraciones `0007_collaboration` a `0019_member_contact_phone`, con sus fechas de diario (`1793912000000` para 0007, +1000 por índice hasta `1793912012000` para 0019) y sus SHA-256 fijados en `scripts/migrate-evolution-production.mjs`. Los archivos 0000 hasta el prefijo solicitado con `--through` se comprueban contra esas constantes antes de consultar la base. Los hashes y fechas 0000–0006 reutilizan el operador de fiabilidad ya revisado, que sigue siendo el único que aplica 0006: este operador exige 0000–0006 ya aplicadas.
+`REVIEWED_EVOLUTION_MIGRATIONS` contiene las migraciones `0007_collaboration` a `0020_form_access_requests`, con sus fechas de diario (`1793912000000` para 0007, +1000 por índice hasta `1793912013000` para 0020) y sus SHA-256 fijados en `scripts/migrate-evolution-production.mjs`. Los archivos 0000 hasta el prefijo solicitado con `--through` se comprueban contra esas constantes antes de consultar la base. Los hashes y fechas 0000–0006 reutilizan el operador de fiabilidad ya revisado, que sigue siendo el único que aplica 0006: este operador exige 0000–0006 ya aplicadas.
 
 Un objetivo superior falla con `evolution_prefix_not_reviewed` antes de crear una conexión. Cada entrega posterior debe añadir su propia constante revisada a continuación de la anterior, después de integrar y probar su SQL en QA. No se calculan constantes nuevas automáticamente a partir de los archivos locales. La fecha de 0007 es `1793912000000`; las siguientes aumentan exactamente 1000 por índice. Una migración registrada en la base es inmutable: no se corrige su archivo ni su fecha. Una corrección necesita otra migración y revisión.
 
@@ -98,7 +98,7 @@ La gramática adicional rechaza escrituras de datos en la migración, `DO`, cons
 - **Qué cambia:** se reemplaza la restricción por otra con el mismo nombre, las 14 acciones anteriores en el mismo orden y dos nuevas: `password_reset_link_created` (un administrador creó un enlace para nueva contraseña) y `password_reset_completed` (la persona usó el enlace).
 - **Qué no cambia:** las filas existentes, que siguen cumpliendo la restricción nueva, y el disparador `security_audit_immutable`, que mantiene la tabla en modo de solo agregar.
 - **Comprobaciones del operador:** antes de aplicar, la restricción de la base debe ser exactamente la de 0012; después, exactamente la nueva. Si alguien la cambió a mano, se detiene con `unexpected_audit_constraint_replacement` sin aplicar nada.
-- **Compatibilidad del código:** la app actual no escribe estas acciones; las registra como «Acceso de una cuenta modificado» y «Otras sesiones cerradas». El código que las usa va en un PR aparte, que se fusiona **después** de aplicar 0018: antes de eso, escribirlas fallaría con `23514`. Volver a un despliegue anterior no exige revertir 0018, porque la lista nueva incluye todas las acciones anteriores.
+- **Compatibilidad del código:** hasta 0018, la app registraba estos hechos como «Acceso de una cuenta modificado» y «Otras sesiones cerradas». El código que escribe las acciones nuevas se fusiona **después** de aplicar 0018: antes de eso, escribirlas fallaría con `23514`. Volver a un despliegue anterior no exige revertir 0018, porque la lista nueva incluye todas las acciones anteriores.
 - **Ensayo local** (20 nov 2026, PostgreSQL 17 desechable en 0017, 3.000 filas de auditoría, operador real):
   - antes de 0018, la acción nueva se rechazó con `23514`;
   - la auditoría, el ensayo en seco y la aplicación dieron `PASS`, y el ensayo en seco dejó la restricción igual;
@@ -117,6 +117,20 @@ La gramática adicional rechaza escrituras de datos en la migración, `DO`, cons
   - desde 0016, con `--through=0019` (la ventana real): las tres migraciones pendientes se aplicaron en una sola transacción con `PASS`, el diario quedó en 20 filas, con el índice de serie y la lista de auditoría ampliada;
   - con una columna `phone` añadida a mano antes, el ensayo en seco y la aplicación fallaron con `partial_evolution_schema_without_journal` y el diario quedó en 19 filas.
 - **En la ventana:** se aplica junto con 0017 y 0018 con `--through=0019`. El envoltorio privado `prod-run.sh` debe admitir ese prefijo.
+
+0020 (registro por formulario, [REGISTRO_POR_FORMULARIO.md](REGISTRO_POR_FORMULARIO.md)) crea dos tablas nuevas y vacías, sin tocar ninguna existente:
+
+- **`accessRequestIntake`:** una fila por espacio con el SHA-256 de la clave del formulario y si recibe respuestas (`off` por defecto, `on`). Índice único sobre el hash.
+- **`accessRequests`:** cada respuesta recibida y la decisión del administrador (`pending`, `approved`, `invited`, `not_ticket`, `already_member`), con índice único `("ownerId", source, "externalId")` para que una respuesta repetida nunca cree una segunda invitación.
+- **Respaldos:** ninguna de las dos entra en `BACKUP_TABLES` ni en la exportación de negocio (una es cola de entrada y la otra guarda el hash de una credencial); `scripts/access-requests.test.ts` lo comprueba. Tras una recuperación, el registro queda sin conectar, como las demás integraciones.
+- **Compatibilidad del código:** el código que las usa se fusiona **después** de aplicar 0020; antes, sus consultas fallarían con `42P01`. Volver a un despliegue anterior no exige revertir 0020.
+- **Ensayo local** (3 dic 2026, PostgreSQL 17 desechable, operador real):
+  - desde 0016 con 1.510 personas, 400 equipos y dos espacios, con `--through=0020` (la ventana real): la auditoría mostró 0017–0020 pendientes; la auditoría, el ensayo en seco y la aplicación dieron `PASS`; el ensayo en seco no dejó nada; después de aplicar, el diario quedó en 21 filas con el índice de serie, la auditoría ampliada, las columnas de contacto y las dos tablas vacías con sus tres índices; personas y equipos quedaron idénticos; la auditoría posterior dio `PASS` (`already_applied_no_changes`);
+  - en las tablas nuevas, una respuesta repetida se rechazó con `23505`, un estado o modo inventado con `23514`, y el modo por defecto es `off`;
+  - desde 0019, solo 0020: auditoría, ensayo en seco, aplicación y auditoría posterior en `PASS`;
+  - con `accessRequests` creada a mano antes, el ensayo en seco y la aplicación fallaron con `partial_evolution_schema_without_journal` y el diario quedó en 20 filas;
+  - con una serie repetida en un espacio, 0017 falló con `23505` y la ventana entera se revirtió: el diario quedó en 17 filas y no se creó ninguna tabla de 0020.
+- **En la ventana:** se aplica junto con 0017–0019 con `--through=0020` ([VENTANA_0017_0020.md](VENTANA_0017_0020.md)). El envoltorio privado `prod-run.sh` debe admitir ese prefijo.
 
 Las tres excepciones estructurales estrechas son:
 

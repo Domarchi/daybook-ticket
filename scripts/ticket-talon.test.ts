@@ -68,18 +68,31 @@ test('los dibujos esconden sus formas al lector de pantalla y dejan el texto a l
 
   assert.match(
     renderToStaticMarkup(createElement(TicketStubPattern)),
-    /<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*<pattern/,
+    /<svg[^>]*aria-hidden="true"[^>]*focusable="false"[^>]*>[\s\S]*<pattern/,
   );
+  const entrega = renderToStaticMarkup(createElement(TicketDispenser, { number: 42, dispensing: true }));
+  assert.match(entrega, />#0042</, 'el dispensador del acceso muestra el número con su almohadilla');
+  assert.doesNotMatch(entrega, /talon-d-rombo/, 'el talón recién sacado no está perforado');
 });
 
 test('los dibujos solo usan colores del paquete de diseño', async () => {
   const { readFile } = await import('node:fs/promises');
-  const [css, tsx] = await Promise.all([
-    readFile(new URL('../app/talon.css', import.meta.url), 'utf8'),
-    readFile(new URL('../app/talon.tsx', import.meta.url), 'utf8'),
-  ]);
-  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, 'talon.css sin hexadecimales');
-  assert.doesNotMatch(tsx, /#[0-9a-f]{6}\b/i, 'talon.tsx sin hexadecimales');
+  const read = (file: string) => readFile(new URL(`../${file}`, import.meta.url), 'utf8');
+  // El talón y el mesón del acceso. En las hojas no cabe ningún hexadecimal; en el código, ninguno de seis cifras
+  // (los números de ticket como #0042 sí).
+  // También el movimiento de Ticket por dentro (app/adentro.css y sus ganchos y cuentas).
+  for (const sheet of ['app/talon.css', 'app/meson.css', 'app/adentro.css'])
+    assert.doesNotMatch(await read(sheet), /#[0-9a-f]{3,8}\b/i, `${sheet} sin hexadecimales`);
+  for (const code of [
+    'app/talon.tsx',
+    'app/meson.tsx',
+    'lib/ticket-meson.ts',
+    'hooks/use-movimiento.ts',
+    'lib/ticket-plazo.ts',
+    'lib/ticket-llegadas.ts',
+  ])
+    assert.doesNotMatch(await read(code), /#[0-9a-f]{6}\b/i, `${code} sin hexadecimales`);
+  const css = await read('app/talon.css');
   assert.match(css, /--talon-oro: var\(--db-brand\)/);
   assert.match(css, /--talon-oro: var\(--db-rail-indicator\)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);

@@ -4,6 +4,7 @@ import { readRunState } from '../support/state';
 import { todayIn } from '../../lib/fulfillment-model';
 import { calculateTicketDueAt, readServicePolicySnapshot } from '../../lib/sla-policy';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { BASE_URL, DATABASE_URL, OWNER_EMAIL } from '../support/env';
 
@@ -355,6 +356,59 @@ test.describe('the support desk', () => {
     await expect(page.locator('.ticket-meta .status')).toHaveText('En proceso');
   });
 
+  test('whoever receives a ticket gets an alert; taking it yourself tells nobody', async ({ page }) => {
+    const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
+    const agentId = randomUUID();
+    const alertsFor = async (memberId: string) =>
+      (
+        await pool.query(
+          `SELECT o."ticketId" FROM "mailOutbox" o WHERE o.event='ticket_assigned' AND o."recipientMemberId"=$1`,
+          [memberId],
+        )
+      ).rows;
+    try {
+      const owner = (
+        await pool.query(`SELECT id, "ownerId", "organizationId" FROM members WHERE email=$1`, [OWNER_EMAIL])
+      ).rows[0];
+      // The owner took the ticket herself in the previous test: she is not told about her own claim.
+      expect(await alertsFor(owner.id)).toEqual([]);
+      const now = new Date().toISOString();
+      await pool.query(
+        `INSERT INTO members (id,"organizationId","ownerId",email,name,role,status,"createdAt","updatedAt")
+         VALUES ($1,$2,$3,'pablo.asignado@example.test','Pablo Asignado','agent','active',$4,$4)`,
+        [agentId, owner.organizationId, owner.ownerId, now],
+      );
+      await page.goto('/');
+      await page.getByRole('link', { name: SUBJECT }).click();
+      const id = Number(new URL(page.url()).searchParams.get('ticket'));
+      const responsible = page.getByRole('combobox', { name: 'Responsable' });
+      await responsible.click();
+      await page.getByRole('option', { name: /Pablo Asignado/ }).click();
+      await page.getByRole('button', { name: 'Confirmar asignación' }).click();
+      await expect(page.getByRole('button', { name: 'Confirmar asignación' })).toHaveCount(0);
+      await expect.poll(() => alertsFor(agentId)).toEqual([{ ticketId: id }]);
+      // The activity log names the states as the rest of the desk does.
+      const activity = page.locator('.ticket-activity');
+      await expect(activity).toContainText('En proceso → Solucionado');
+      await expect(activity).toContainText('Cerrado → En proceso');
+      await expect(activity).not.toContainText('Abierto');
+      // Back to the owner, who assigns herself: nobody is told.
+      await responsible.click();
+      await page.getByRole('option', { name: new RegExp('Propietaria de Prueba') }).click();
+      await page.getByRole('button', { name: 'Confirmar asignación' }).click();
+      await expect(page.getByText('Tú eres responsable de este ticket.')).toBeVisible();
+      expect(await alertsFor(owner.id)).toEqual([]);
+    } finally {
+      await pool.query(
+        `DELETE FROM "pushDeliveries" WHERE "eventId" IN (SELECT id FROM "mailOutbox" WHERE "recipientMemberId"=$1)`,
+        [agentId],
+      );
+      await pool.query(`DELETE FROM "mailOutbox" WHERE "recipientMemberId"=$1`, [agentId]);
+      await pool.query(`DELETE FROM members WHERE id=$1`, [agentId]);
+      await pool.end();
+    }
+  });
+
   test('exporting only reads: the desk stays usable and does not announce saving', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('link', { name: SUBJECT })).toBeVisible();
@@ -376,7 +430,13 @@ test.describe('the support desk', () => {
     await page.getByRole('link', { name: SUBJECT }).click();
     await expect(page.locator('.ticket-meta .status')).toBeVisible();
     release();
-    expect((await download).suggestedFilename()).toBe('tickets.csv');
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('tickets.csv');
+    // Opens cleanly in Excel set to Chilean Spanish: BOM, «;» between columns, local 24-hour dates.
+    const csv = readFileSync((await file.path())!, 'utf8');
+    expect(csv.startsWith('\uFEFF"ID";"Asunto";"Cliente";"Correo";"Estado";"Prioridad";"Departamento";')).toBe(true);
+    expect(csv).toMatch(/;"\d{2}-\d{2}-\d{4} \d{2}:\d{2}";"\d{2}-\d{2}-\d{4} \d{2}:\d{2}";/);
+    expect(csv).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:/);
     await page.goto('/');
     await expect(page.getByRole('button', { name: 'Exportar' })).toBeEnabled();
   });
@@ -1798,9 +1858,9 @@ test.describe('the support desk', () => {
         `SELECT action FROM "securityAudit" WHERE "targetId"=(SELECT id FROM members WHERE email='lucia.rojas@example.test') ORDER BY "createdAt", action`,
       );
       expect(audit.rows.map(row => row.action)).toEqual([
-        'member_permissions_changed',
-        'member_permissions_changed',
-        'other_sessions_revoked',
+        'password_reset_link_created',
+        'password_reset_link_created',
+        'password_reset_completed',
       ]);
       expect(
         (await pool.query(`SELECT 1 FROM "authVerification" WHERE identifier LIKE 'reset-password%'`)).rowCount,

@@ -1,7 +1,7 @@
 'use client';
 import { useTicketConversation } from '@/hooks/use-ticket-search';
 import { TicketCategoryPanel } from './ticket-category';
-import { statusOptions } from '../../lib/ticket-status';
+import { isFinished, statusOptions } from '../../lib/ticket-status';
 import { isTestTicket } from '@/lib/test-data';
 import { ticketDraftKey } from '@/lib/ticket-drafts';
 import { ArrowLeft, CheckCheck, Clock3 } from 'lucide-react';
@@ -18,12 +18,15 @@ import { TicketChat } from '../ticket-chat';
 import { TicketDetails } from '../ticket-details';
 import { TicketPresence } from '../ticket-presence';
 import { TicketOrganizationPanel } from '../work-organization';
-import { PRIORITY, fmtDate, sla, Avatar, Status, Priority, request, DeskRun, ReplyTarget } from './shared';
+import { PRIORITY, fmtDate, Avatar, Status, Priority, request, DeskRun, ReplyTarget } from './shared';
 import { StaffComposer } from './staff-composer';
 import { BitaSuggestions } from '../bita-suggestions';
 import { navigateDesk } from '@/lib/desk-url';
 import { contactPhoneHref } from '@/lib/contact-phone';
 import { ticketNumber } from '@/lib/ticket-number';
+import { plazoDelTicket } from '@/lib/ticket-plazo';
+import { useCambios } from '@/hooks/use-movimiento';
+import { TicketStub } from '../talon';
 
 export function TicketView({
   data,
@@ -67,6 +70,10 @@ export function TicketView({
 }) {
   // The requester's contact mobile, from the team's member list (clients never receive that list).
   const requesterPhone = data.members.find(member => member.id === current.requesterMemberId)?.phone ?? null;
+  // El talón junto al número se perfora cuando el ticket pasa a terminado mientras se mira, no al abrirlo.
+  const finished = isFinished(current.status);
+  const perforaciones = useCambios(finished);
+  const plazo = plazoDelTicket(current, now);
   return (
     <>
       <button className="back-button" disabled={busy} onClick={onBack}>
@@ -76,7 +83,7 @@ export function TicketView({
       <div className="page-heading">
         <div>
           <div className="ticket-meta">
-            <span>{ticketNumber(current.id)}</span>
+            <TicketStub key={perforaciones} id={current.id} punched={finished} mini play={perforaciones > 0} />
             <Status ticket={current} />
             <Priority priority={current.priority} />
           </div>
@@ -319,10 +326,16 @@ export function TicketView({
                 ))}
               </select>
             </label>
-            <div className={`sla-card ${sla(current, now) === 'Vencido' ? 'late' : ''}`}>
+            <div className={`sla-card${plazo.vencido ? ' late' : ''}`}>
               <Clock3 size={18} />
               <div>
-                <strong>{sla(current, now)}</strong>
+                <strong>{plazo.texto}</strong>
+                {plazo.barra && (
+                  // La barra repite lo que dice el texto: verde, ámbar desde el 75 % y roja al vencer.
+                  <span className="sla-progress" data-tramo={plazo.barra.tramo} aria-hidden="true">
+                    <span style={{ transform: `scaleX(${plazo.barra.fraccion})` }} />
+                  </span>
+                )}
                 <small>Plazo: {fmtDate(current.dueAt)}</small>
               </div>
             </div>
@@ -384,6 +397,7 @@ export function TicketView({
       <TicketActivity
         key={`activity:${accessKey}:${current.id}:${current.version}`}
         ticketId={current.id}
+        assigneeMemberId={current.assigneeMemberId ?? null}
         members={data.members}
         companies={data.companies || []}
       />

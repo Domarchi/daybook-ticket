@@ -120,7 +120,8 @@ export interface TicketAlert {
     | 'escalation'
     | 'satisfaction_requested'
     | 'member_mentioned'
-    | 'ticket_followed_update';
+    | 'ticket_followed_update'
+    | 'ticket_assigned';
   ticketId: number;
   subject: string;
   createdAt: string;

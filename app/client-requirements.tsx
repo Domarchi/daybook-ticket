@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { daybookFetch } from '@/lib/browser-request';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, PackageCheck } from 'lucide-react';
@@ -183,11 +184,7 @@ export function ClientRequirementTracking({
             .reverse()
             .map(event => (
               <li key={event.id}>
-                <time dateTime={event.createdAt}>
-                  {new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short' }).format(
-                    new Date(event.createdAt),
-                  )}
-                </time>
+                <time dateTime={event.createdAt}>{formatDateTime(event.createdAt)}</time>
                 <span>{describeFulfillmentEvent(event.action, event.afterValue)}</span>
               </li>
             ))}

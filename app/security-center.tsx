@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { daybookFetch } from '@/lib/browser-request';
 import { readDaybookJson } from '@/lib/browser-json';
 import { securityResponseValid } from '@/lib/security-response';
@@ -34,9 +35,10 @@ const actions: Record<SecurityAction, string> = {
   other_sessions_revoked: 'Otras sesiones cerradas',
   platform_backup_created: 'Respaldo de plataforma creado',
   business_export_created: 'Exportación del negocio creada',
-  // Also a password reset link made by an admin: the audit actions are a closed list in the database (0012).
   member_permissions_changed: 'Acceso de una cuenta modificado',
   configuration_changed: 'Configuración modificada',
+  password_reset_link_created: 'Enlace para nueva contraseña creado',
+  password_reset_completed: 'Contraseña restablecida',
 };
 async function api<T>(path: string, memberId: string | undefined, method = 'GET', body?: unknown): Promise<T> {
   const response = await daybookFetch(path, {
@@ -541,7 +543,7 @@ export function SecurityCenter({
                   <div>
                     <strong>{session.label}</strong>
                     <small>
-                      Inicio: {new Date(session.createdAt).toLocaleString('es-CL')}
+                      Inicio: {formatDateTime(session.createdAt)}
                       {session.current ? ' · Esta sesión' : ''}
                     </small>
                   </div>
@@ -777,9 +779,7 @@ export function SecurityHealthPanel({ memberId }: { memberId: string }) {
                     <strong>{job.name}</strong>
                     <p>
                       Última pasada correcta:{' '}
-                      {job.lastSucceededAt
-                        ? new Date(job.lastSucceededAt).toLocaleString('es-CL')
-                        : 'Aún no registrada'}
+                      {job.lastSucceededAt ? formatDateTime(job.lastSucceededAt) : 'Aún no registrada'}
                     </p>
                     {job.lastErrorCode && <p>Revisión pendiente: {job.lastErrorCode}</p>}
                   </div>
@@ -808,7 +808,7 @@ export function SecurityHealthPanel({ memberId }: { memberId: string }) {
                   <li key={event.id}>
                     <strong>{actions[event.action] || 'Acción de seguridad'}</strong>
                     <span>{event.actorName}</span>
-                    <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString('es-CL')}</time>
+                    <time dateTime={event.createdAt}>{formatDateTime(event.createdAt)}</time>
                   </li>
                 ))}
               </ul>

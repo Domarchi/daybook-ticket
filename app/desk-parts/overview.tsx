@@ -26,9 +26,10 @@ export function Overview({ data, now, onOpen }: { data: Workspace; now: number; 
                   <strong>{n}</strong>
                 </div>
                 <div className="bar-track">
+                  {/* Todo el ancho, escalado a su parte: se llena al abrir con transform (app/adentro.css). */}
                   <span
                     style={{
-                      width: `${total ? (n / total) * 100 : 0}%`,
+                      transform: `scaleX(${total ? n / total : 0})`,
                       background: ['#6375d6', '#94afa6', '#c8d58b'][i % 3],
                     }}
                   />
@@ -44,10 +45,20 @@ export function Overview({ data, now, onOpen }: { data: Workspace; now: number; 
           <CheckCircle2 size={18} />
         </div>
         <div className="resolution">
-          <div
-            className="donut"
-            style={{ background: `conic-gradient(#8daba1 ${(total ? resolved / total : 0) * 360}deg,#eef0ec 0deg)` }}
-          >
+          <div className="donut">
+            {/* El anillo es un trazo que se dibuja al abrir (app/adentro.css): largo 100, la parte solucionada. */}
+            <svg viewBox="0 0 140 140" aria-hidden="true" focusable="false">
+              <circle className="donut-track" cx="70" cy="70" r="63.25" pathLength={100} />
+              <circle
+                className="donut-fill"
+                cx="70"
+                cy="70"
+                r="63.25"
+                pathLength={100}
+                stroke="#8daba1"
+                style={{ strokeDashoffset: 100 - (total ? (resolved / total) * 100 : 0) }}
+              />
+            </svg>
             <div>
               <strong>{total ? Math.round((resolved / total) * 100) : 0}%</strong>
               <span>solucionados</span>

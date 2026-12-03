@@ -1,14 +1,16 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { readDaybookJson } from '@/lib/browser-json';
 import { UNCERTAIN_SEND_MESSAGE, daybookFetch } from '@/lib/browser-request';
 import { domainResponseValidator } from '@/lib/domain-response';
 import { Inbox, X } from 'lucide-react';
 import { deskQuery, type DeskTarget, type View } from '@/lib/desk-url';
 import { usePathname } from 'next/navigation';
-import { type ReactNode, useEffect, useId, useRef, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { type Message, type Ticket, type TicketPriority } from '../../lib/types';
 import { isFinished, statusLabel, statusView, STATUS_VIEW_CLASS } from '../../lib/ticket-status';
 import { EmptyState } from '../estados';
+import { useCambios } from '@/hooks/use-movimiento';
 
 export const PRIORITY: Record<TicketPriority, string> = {
   urgent: 'Urgente',
@@ -45,9 +47,7 @@ export function initials(name: string) {
     .toUpperCase();
 }
 export function fmtDate(s: string) {
-  return new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(
-    new Date(s),
-  );
+  return formatDateTime(s, 'compact');
 }
 export function since(s: string, now: number) {
   const n = Math.max(0, (now - Date.parse(s)) / 60000);
@@ -69,21 +69,66 @@ export function sla(t: Ticket, now: number) {
         ? `${mins} min restantes`
         : `${Math.floor(mins / 60)} h restantes`;
 }
-export function Avatar({ name, small = false }: { name: string; small?: boolean }) {
+export function Avatar({
+  name,
+  small = false,
+  entering = false,
+}: {
+  name: string;
+  small?: boolean;
+  entering?: boolean;
+}) {
   return (
     <span
-      className={`avatar ${small ? 'small' : ''}`}
+      className={`avatar ${small ? 'small' : ''}${entering ? ' is-entering' : ''}`}
       style={{ background: ['#e5e8fa', '#e4eee5', '#f7e8dc', '#e7edf2'][name.length % 4] }}
     >
       {initials(name) || '?'}
     </span>
   );
 }
+/**
+ * La píldora del estado. Cuando el estado cambia de verdad (no en la primera pintura), se sella: entra un poco más
+ * chica y el punto cae como un sello (app/adentro.css). La `key` cambia con cada cambio para repetir la entrada.
+ */
 export function Status({ ticket }: { ticket: Pick<Ticket, 'status' | 'assigneeMemberId'> }) {
+  const view = statusView(ticket);
+  const sellos = useCambios(view);
   return (
-    <span className={`status ${STATUS_VIEW_CLASS[statusView(ticket)]}`}>
+    <span key={sellos} className={`status ${STATUS_VIEW_CLASS[view]}${sellos ? ' is-sealed' : ''}`}>
       <span />
       {statusLabel(ticket)}
+    </span>
+  );
+}
+/** El responsable en la tabla y en las tarjetas. Si cambia mientras se ve, el avatar nuevo entra (180 ms). */
+export function AssigneeBadge({ name }: { name: string }) {
+  const cambios = useCambios(name);
+  return name ? (
+    <>
+      <Avatar key={cambios} name={name} small entering={cambios > 0} />
+      <span>{name.split(' ')[0]}</span>
+    </>
+  ) : (
+    <span className="unassigned">Sin asignar</span>
+  );
+}
+/**
+ * Un número que cambia (`.db-cifra` de @daybook/design 0.11): la cifra nueva entra desde abajo si subió y desde
+ * arriba si bajó. Al montar va sin clase: no se cuenta desde cero.
+ */
+export function Cifra({ value }: { value: number }) {
+  const [seguida, setSeguida] = useState<{ value: number; sentido: '' | 'sube' | 'baja' }>({ value, sentido: '' });
+  let actual = seguida;
+  if (seguida.value !== value) {
+    actual = { value, sentido: value > seguida.value ? 'sube' : 'baja' };
+    setSeguida(actual);
+  }
+  return (
+    <span className="db-cifra">
+      <span key={value} className={actual.sentido ? `db-cifra-${actual.sentido}` : undefined}>
+        {value}
+      </span>
     </span>
   );
 }
@@ -262,7 +307,9 @@ export function Stat({
         )}
         <span className={`stat-icon ${color}`}>{icon}</span>
       </div>
-      <strong>{value}</strong>
+      <strong>
+        <Cifra value={value} />
+      </strong>
       <small>{detail}</small>
     </article>
   );

@@ -2,6 +2,7 @@ import { getDatabase } from '../../db';
 import { readInvitation } from '../../lib/invitations';
 import LoginForm from './login-form';
 import { safeTicketReturnPath } from '../../lib/return-path';
+import { recoveryMailConfigured } from '../../lib/mail';
 export const dynamic = 'force-dynamic';
 export const metadata = {
   title: 'Accede a Daybook Ticket',
@@ -30,6 +31,7 @@ export default async function Login({
       invalidInvite={Boolean(query.invite && !invitation)}
       resetToken={query.reset === '1' ? query.token : undefined}
       returnTo={safeTicketReturnPath(query.return_to)}
+      recoveryByMail={recoveryMailConfigured()}
     />
   );
 }

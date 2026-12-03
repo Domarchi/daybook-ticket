@@ -33,8 +33,11 @@ import { TicketAlerts } from './ticket-alerts';
 import { View, request, Modal, PRIORITY, views, Avatar, ReplyTarget, SignOutDialog } from './desk-parts/shared';
 import { isFinished, statusLabel } from '../lib/ticket-status';
 import { ticketNumber } from '../lib/ticket-number';
+import { spreadsheetCsv } from '../lib/spreadsheet-csv';
+import { spreadsheetDateTime } from '../lib/date-format';
 import { elapsedLabel } from '../lib/ticket-talon';
 import { PunchedTicket, TicketDispenser } from './talon';
+import { CounterBackground } from './fondo-meson';
 import { faultLabel, requirementLabel, storedCategory } from '../lib/ticket-category-model';
 import { TicketView } from './desk-parts/ticket-view';
 import { InboxView } from './desk-parts/inbox-view';
@@ -49,6 +52,8 @@ import { SkeletonList } from './estados';
 // Bita's chat is only downloaded when the server offers it to this person.
 const Bita = dynamic(() => import('./bita'), { ssr: false });
 
+/** How long the notice takes to fade before it leaves (`.toast.is-leaving` in app/adentro.css). */
+const TOAST_EXIT_MS = 200;
 /** Texts of the bulk bar's two actions: solve, and close tickets already solved. */
 const BULK_WORDS = {
   resolved: {
@@ -77,10 +82,20 @@ function solvedMomentFor(ticket: Ticket, companies: Workspace['companies'], key:
  * The family notice. With a solved ticket the talón goes in a slot above the usual row (icon, text, «Deshacer»); the
  * drawing is aria-hidden, so the region still announces only the notice's text.
  */
-function ToastFrame({ moment, children }: { moment: SolvedMoment | null; children: ReactNode }) {
-  if (!moment) return <div className="toast">{children}</div>;
+function ToastFrame({
+  moment,
+  leaving,
+  children,
+}: {
+  moment: SolvedMoment | null;
+  /** Los últimos 200 ms: el aviso se funde antes de desmontarse (app/adentro.css). */
+  leaving: boolean;
+  children: ReactNode;
+}) {
+  const out = leaving ? ' is-leaving' : '';
+  if (!moment) return <div className={`toast${out}`}>{children}</div>;
   return (
-    <div className="toast toast--dibujo">
+    <div className={`toast toast--dibujo${out}`}>
       <div className="toast-dibujo" aria-hidden="true">
         <PunchedTicket
           key={moment.key}
@@ -172,25 +187,38 @@ export default function Desk({
   // «Ticket solucionado» lleva arriba el talón perforado (app/talon.tsx); los demás avisos van sin dibujo.
   const [solvedMoment, setSolvedMoment] = useState<SolvedMoment | null>(null);
   const momentSeq = useRef(0);
+  // Each notice has its own number, so the same text twice in a row still gets its full time on screen.
+  const [toastSeq, setToastSeq] = useState(0);
+  const [toastLeaving, setToastLeaving] = useState(false);
   const notify = (message: string, undo: { run: () => void } | null = null, solved: Ticket | null = null) => {
     setUndoAction(undo);
     setSolvedMoment(solved ? solvedMomentFor(solved, data.companies, ++momentSeq.current) : null);
     setToast(message);
+    setToastLeaving(false);
+    setToastSeq(seq => seq + 1);
   };
   useEffect(() => {
     if (toast) {
-      // A toast with "Deshacer" stays long enough to reach it.
+      let gone: ReturnType<typeof setTimeout> | undefined;
+      // A toast with "Deshacer" stays long enough to reach it. Then it fades for 200 ms and only then leaves.
       const t = setTimeout(
         () => {
-          setToast('');
-          setUndoAction(null);
-          setSolvedMoment(null);
+          setToastLeaving(true);
+          gone = setTimeout(() => {
+            setToast('');
+            setUndoAction(null);
+            setSolvedMoment(null);
+            setToastLeaving(false);
+          }, TOAST_EXIT_MS);
         },
         undoAction ? 10_000 : 4000,
       );
-      return () => clearTimeout(t);
+      return () => {
+        clearTimeout(t);
+        clearTimeout(gone);
+      };
     }
-  }, [toast, undoAction, solvedMoment]);
+  }, [toast, undoAction, solvedMoment, toastSeq]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
@@ -352,7 +380,7 @@ export default function Desk({
           'Correo',
           'Estado',
           'Prioridad',
-          'Equipo',
+          'Departamento',
           'Responsable',
           'Creación',
           'Vencimiento',
@@ -369,28 +397,14 @@ export default function Desk({
           PRIORITY[t.priority],
           t.department,
           t.assignee,
-          t.createdAt,
-          t.dueAt,
+          spreadsheetDateTime(t.createdAt),
+          spreadsheetDateTime(t.dueAt),
           t.categorySource ? faultLabel(storedCategory(t)?.fault ?? null) : '',
           t.categorySource ? requirementLabel(storedCategory(t)?.requirement ?? null) : '',
           t.categorySource === 'manual' ? 'Revisada' : t.categorySource === 'bot' ? 'Sugerida' : 'Sin clasificar',
         ]),
       ];
-      const csv = rows
-        .map(row =>
-          row
-            .map(
-              cell =>
-                '"' +
-                String(cell)
-                  .replace(/^[=+@\-\t\r]/, "'$&")
-                  .replaceAll('"', '""') +
-                '"',
-            )
-            .join(','),
-        )
-        .join('\r\n');
-      const url = URL.createObjectURL(new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' }));
+      const url = URL.createObjectURL(new Blob([spreadsheetCsv(rows)], { type: 'text/csv;charset=utf-8' }));
       const a = document.createElement('a');
       a.href = url;
       a.download = 'tickets.csv';
@@ -458,6 +472,8 @@ export default function Desk({
     );
   return (
     <div className="app-shell">
+      {/* El mesón del acceso, quieto, detrás del área de trabajo (app/fondo-meson.css). */}
+      <CounterBackground />
       <Sidebar
         view={view}
         narrow={narrow}
@@ -494,7 +510,8 @@ export default function Desk({
             <strong>{views[view]}</strong>
           </div>
           <div className="top-actions">
-            <span className="live-dot" />
+            {/* Late despacio solo mientras hay conexión en vivo (app/adentro.css). */}
+            <span className={connection === 'live' ? 'live-dot is-live' : 'live-dot'} aria-hidden="true" />
             {busy ? 'Guardando cambios…' : error ? 'Revisa el aviso' : 'Equipo Daybook'}{' '}
             <span className="top-separator" />
             <button
@@ -693,7 +710,7 @@ export default function Desk({
       )}
       <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
         {toast && !error && (
-          <ToastFrame moment={solvedMoment}>
+          <ToastFrame moment={solvedMoment} leaving={toastLeaving}>
             <CheckCircle2 size={18} aria-hidden="true" />
             {toast}
             {undoAction && (

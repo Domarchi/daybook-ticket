@@ -280,13 +280,49 @@
   clip-path: inset(0 50% 50% 0);
 }
 
+/* ---- El talón chico de la cabecera del ticket, junto al estado ---- */
+/* Sin muescas: va sobre el fondo de la página, que cambia con el tema. */
+.talon-stub--mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 24px;
+  padding: 0 var(--db-space-2);
+  border-radius: 5px 0 0 5px;
+  background: var(--db-surface);
+}
+.talon-stub--mini::before,
+.talon-stub--mini::after {
+  content: none;
+}
+.talon-stub--mini .talon-num {
+  font-size: var(--db-text-caption);
+  color: var(--db-text-muted);
+}
+.talon-stub--mini .talon-hueco {
+  width: 6px;
+  height: 9px;
+  margin: 0;
+}
+/* Al pasar a solucionado mientras se mira, el rombo se perfora: 0 → 1,25 → 1 en 300 ms. */
+.talon-stub.is-playing .talon-hueco {
+  animation: talon-perfora 300ms var(--db-ease-out) both;
+}
+@keyframes talon-perfora {
+  0% { transform: scale(0); }
+  60% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+
 /* ---- El dispensador: bandeja vacía y primera carga ---- */
 .talon-dispensador {
   display: block;
   margin-inline: auto;
 }
 .talon-d-cuerpo { fill: var(--db-text-soft); }
-.talon-d-pantalla { fill: var(--db-rail-bg); }
+.talon-d-pantalla,
+.talon-d-ranura { fill: var(--db-rail-bg); }
 .talon-d-numero {
   fill: var(--db-rail-indicator);
   font-family: var(--db-font-mono);
@@ -310,15 +346,28 @@
 .talon-fondo {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: -1;
+  overflow: hidden;
   pointer-events: none;
   /* Tenue y sin bordes duros: se apaga hacia los lados para que no se lea
      como papel mural ni marque el rectángulo del contenedor. */
   opacity: 0.5;
   -webkit-mask-image: radial-gradient(ellipse 70% 65% at 50% 45%, black 35%, transparent 100%);
   mask-image: radial-gradient(ellipse 70% 65% at 50% 45%, black 35%, transparent 100%);
+}
+/* La lámina sobra por todos lados para cubrir el fondo aunque esté girada y corrida. Avanza una baldosa a la
+   izquierda y dos hacia arriba del patrón (64 × 38) por vuelta: al cerrar el ciclo el dibujo es idéntico. */
+.talon-fondo-lamina {
+  position: absolute;
+  top: -30%;
+  left: -30%;
+  width: 160%;
+  height: 160%;
+  transform: rotate(-10deg);
+  animation: talon-fondo-desliza 40s linear infinite;
+}
+@keyframes talon-fondo-desliza {
+  from { transform: rotate(-10deg) translate(0, 0); }
+  to { transform: rotate(-10deg) translate(-64px, -76px); }
 }
 .talon-fondo-boleto { fill: none; stroke: var(--db-border); stroke-width: 1; }
 .talon-fondo-perforado { stroke: var(--db-border); stroke-width: 1; stroke-dasharray: 2 3; }
@@ -330,14 +379,16 @@
   .talon--play .talon-antes,
   .talon--play .talon-despues,
   .talon--play .talon-talon,
-  .talon-imprime {
+  .talon-stub.is-playing .talon-hueco,
+  .talon-imprime,
+  .talon-fondo-lamina {
     animation: none;
   }
 }
 
 /* ---- Dónde va cada dibujo ---- */
-/* Acceso: los talones quedan detrás de la tarjeta, que no cambia. */
-.auth-main:has(> .talon-fondo) {
+/* Acceso: el mesón (app/meson.css) queda detrás de la tarjeta, que no cambia. */
+.auth-main:has(> .meson) {
   position: relative;
   isolation: isolate;
 }

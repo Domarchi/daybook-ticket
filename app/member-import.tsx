@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, FileUp, KeyRound } from 'lucide-react';
 import { daybookFetch } from '@/lib/browser-request';
@@ -120,7 +121,7 @@ export function MemberImportPanel({ busy, run, onClose }: { busy: boolean; run: 
             <CheckCircle2 size={18} aria-hidden="true" />
             Se crearon {created.invitations.length} invitaciones
             {created.companiesCreated.length ? ` y ${created.companiesCreated.length} empresas` : ''}. Los enlaces
-            vencen el {new Date(created.expiresAt).toLocaleString('es-CL', { dateStyle: 'long', timeStyle: 'short' })}.
+            vencen el {formatDateTime(created.expiresAt, 'long')}.
           </p>
           <p className="member-import-warning">
             <KeyRound size={16} aria-hidden="true" />

@@ -14,6 +14,7 @@ import { assertSecurityAccess } from './security';
 import { isFinished, statusChangeProblem } from './ticket-status';
 import { faultLabel, requirementLabel, storedCategory, validateCategoryCorrection } from './ticket-category-model';
 import { assertWorkspaceOperational, lockWorkspaceState } from './workspaces';
+import { notificationStatements } from './mail';
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
@@ -372,6 +373,17 @@ export async function patchTicketInTransaction(
   ])
     if (key in changes) await recordEvent(tx, fresh, id, key, old[key as keyof Ticket], changes[key]);
   if (categoryEvent) await recordEvent(tx, fresh, id, 'category', categoryEvent[0], categoryEvent[1]);
+  // Whoever receives a ticket hears about it, unless they took it themselves (a claim, or assigning oneself).
+  const assignedTo = changes.assigneeMemberId as string | null | undefined;
+  if (assignedTo && assignedTo !== fresh.member.id)
+    for (const stmt of notificationStatements(db(), {
+      ownerId: access.ownerId,
+      event: 'ticket_assigned',
+      eventKey: `ticket:${id}:version:${rows[0].version}`,
+      recipientMemberId: assignedTo,
+      ticketId: id,
+    }))
+      await db().execute(stmt, tx);
   await enqueueAutomationEvent(tx, fresh, id, `ticket:${id}:version:${rows[0].version}`, 'ticket_updated');
   return { ticket: rows[0] as Ticket };
 }

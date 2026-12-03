@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { readDaybookJson } from '@/lib/browser-json';
 import { statusLabelCoarse } from '@/lib/ticket-status';
 import { domainResponseValidator } from '@/lib/domain-response';
@@ -940,7 +941,7 @@ function ServiceContextReminders({
                   ? 'Programación disponible.'
                   : 'La programación automática todavía no está conectada.'}{' '}
                 {state.config.health?.lastSucceededAt
-                  ? `Última ejecución: ${new Date(String(state.config.health.lastSucceededAt)).toLocaleString('es-CL')}`
+                  ? `Última ejecución: ${formatDateTime(String(state.config.health.lastSucceededAt))}`
                   : ''}
               </small>
             </div>

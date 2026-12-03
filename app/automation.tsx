@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { currentWorkspaceId } from '@/lib/workspace-client';
 import { statusLabelCoarse } from '@/lib/ticket-status';
 import { workspaceHome } from '@/lib/workspace-model';
@@ -84,12 +85,7 @@ const emptyRule = (): AutomationRuleDefinition => ({
   },
   actions: { addTagIds: [], department: null, assignMemberIds: [], taskTemplateIds: [] },
 });
-const date = (value: string | null) =>
-  value
-    ? new Intl.DateTimeFormat('es-CL', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Santiago' }).format(
-        new Date(value),
-      )
-    : 'Sin ejecuciones';
+const date = (value: string | null) => (value ? formatDateTime(value, 'numeric') : 'Sin ejecuciones');
 function ErrorText({ children }: { children: string }) {
   return children ? (
     <p className="automation-error" role="alert">

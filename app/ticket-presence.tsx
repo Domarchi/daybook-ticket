@@ -13,6 +13,8 @@ import {
 } from '@/lib/ticket-presence-model';
 import { TICKET_PRESENCE_ACTIVITY_EVENT, ticketPresenceTabId } from '@/lib/ticket-presence-client';
 import './ticket-presence.css';
+// Los tres puntos que laten de «escribiendo» son los de Bita (.bita-dots).
+import './bita.css';
 
 const activityLabel: Record<PresenceActivity, string> = {
   viewing: 'viendo',
@@ -172,7 +174,15 @@ export function TicketPresence({ ticketId, memberId }: { ticketId: number; membe
           <ul>
             {current.people.map(person => (
               <li key={person.memberId} className={person.activity === 'viewing' ? '' : 'is-typing'}>
-                <span aria-hidden="true" />
+                {person.activity === 'viewing' ? (
+                  <span aria-hidden="true" />
+                ) : (
+                  <span className="bita-dots" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
+                )}
                 <strong>{person.name}</strong> {activityLabel[person.activity]}
               </li>
             ))}

@@ -1,3 +1,4 @@
+import { formatDateTime } from './date-format';
 /** Pending invitation links (Fase 7, L3): which ones still work and which ones to renew together. Pure. */
 import { z } from 'zod';
 
@@ -25,13 +26,6 @@ export function invitationState(
 
 export function invitationStateLabel(state: InvitationState, expiresAt: string | null | undefined): string {
   if (state === 'expired') return 'Enlace vencido';
-  const when = expiresAt
-    ? new Date(expiresAt).toLocaleString('es-CL', {
-        day: 'numeric',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : '';
+  const when = expiresAt ? formatDateTime(expiresAt, 'compact') : '';
   return when ? `Enlace vigente hasta el ${when}` : 'Enlace vigente';
 }

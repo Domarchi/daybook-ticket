@@ -148,4 +148,6 @@
   .ticket-chat .ticket-chat-composer .attachment-picker { min-height: var(--touch-target); }
   .ticket-chat .composer-footer .primary { min-height: var(--touch-target); }
 }
-@media (prefers-reduced-motion: reduce) { .ticket-chat *, .ticket-chat *::before, .ticket-chat *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; } }
+/* Con movimiento reducido, la conversación no se desliza ni cambia de tamaño con transición. La entrada de un
+   mensaje nuevo queda como un fundido corto, sin desplazamiento (app/adentro.css). */
+@media (prefers-reduced-motion: reduce) { .ticket-chat *, .ticket-chat *::before, .ticket-chat *::after { scroll-behavior: auto !important; transition: none !important; } }
