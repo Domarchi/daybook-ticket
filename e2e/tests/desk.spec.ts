@@ -1962,13 +1962,25 @@ test.describe('the support desk', () => {
       expect(pickup.invitations[0].inviteUrl).toMatch(/\/login\?invite=[0-9a-f]{64}$/);
       expect((await (await intake({ pull: true, max: 5 })).json()).invitations).toEqual([]);
       const member = (
-        await pool.query<{ id: string; role: string; status: string; customerCompanyId: string }>(
-          'SELECT id, role, status, "customerCompanyId" FROM members WHERE email=$1',
-          ['marta.fuentes@example.test'],
-        )
+        await pool.query<{
+          id: string;
+          role: string;
+          status: string;
+          customerCompanyId: string;
+          phone: string | null;
+          phoneConfirmedAt: string | null;
+        }>('SELECT id, role, status, "customerCompanyId", phone, "phoneConfirmedAt" FROM members WHERE email=$1', [
+          'marta.fuentes@example.test',
+        ])
       ).rows;
       expect(member).toHaveLength(1);
-      expect(member[0]).toMatchObject({ role: 'client', status: 'invited' });
+      // The form's mobile comes along; she still confirms it once when she signs in.
+      expect(member[0]).toMatchObject({
+        role: 'client',
+        status: 'invited',
+        phone: '+56 9 1234 5678',
+        phoneConfirmedAt: null,
+      });
       expect(member[0].customerCompanyId).toBeTruthy();
       // No equipment: she registers it on first sign-in.
       expect(

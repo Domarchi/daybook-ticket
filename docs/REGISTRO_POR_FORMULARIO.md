@@ -16,6 +16,7 @@ Este documento prepara la función: **no la publica ni la activa.** Necesita la 
 5. Si el correo ya tenía cuenta en el espacio, la respuesta queda como «Ya tenía cuenta» y no se crea nada.
 
 - La invitación es de cliente, **sin equipo**: la persona registra su equipo la primera vez que entra («Confirma tu equipo»).
+- La cuenta guarda el celular del formulario cuando es un celular chileno válido. Igual que en cualquier invitación, la persona lo confirma o lo corrige la primera vez que entra.
 - Vence a las 72 horas, como todas. Si vence, o si el correo no le llegó, renuévala en «Enlaces de invitación».
 - Daybook no envía correos: los escribe tu Gmail. El correo de la app sigue apagado.
 - El correo es el **molde de invitación de la familia Daybook** (`lib/invitation-email.ts`): cabecera con el símbolo y DAYBOOK TICKET, botón «Activar mi cuenta», usuario, vencimiento y dirección de entrada, tres pasos y el aviso de seguridad, con versión en texto plano. Daybook lo manda ya armado junto con el enlace; el script solo adjunta el símbolo y lo envía (o lo deja en Borradores) con el nombre «Soporte TI · Daybook». La invitación que envía la propia app usa el mismo molde, y Parte Diario tiene su variante (`product: 'parte-diario'`).

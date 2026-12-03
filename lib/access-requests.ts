@@ -15,6 +15,7 @@ import {
   type IntakeMode,
   type IntakeSubmission,
 } from './access-request-model';
+import { normalizeContactPhone } from './contact-phone';
 import { prepareInvitation } from './invitations';
 import { recordSecurityEvent } from './security';
 import { ApiError, db } from './server';
@@ -104,14 +105,14 @@ async function connectorAccess(tx: PoolClient, intake: FormIntake): Promise<Acce
 async function createClientInvitation(
   tx: PoolClient,
   access: AccessContext,
-  input: { name: string; email: string; companyId: string; invitedBy: string; now: string },
+  input: { name: string; email: string; phone: string | null; companyId: string; invitedBy: string; now: string },
 ) {
   const memberId = randomUUID(),
     database = db(),
     invitation = await prepareInvitation(database, access.ownerId, memberId);
   await tx.query(
-    `INSERT INTO members (id,"organizationId","ownerId","userId",email,name,role,status,"invitedBy","createdAt","updatedAt","customerCompanyId","companyAccess","isTest")
-     VALUES ($1,$2,$3,NULL,$4,$5,'client','invited',$6,$7,$7,$8,'own',false)`,
+    `INSERT INTO members (id,"organizationId","ownerId","userId",email,name,role,status,"invitedBy","createdAt","updatedAt","customerCompanyId","companyAccess","isTest",phone)
+     VALUES ($1,$2,$3,NULL,$4,$5,'client','invited',$6,$7,$7,$8,'own',false,$9)`,
     [
       memberId,
       access.organizationId,
@@ -121,6 +122,8 @@ async function createClientInvitation(
       input.invitedBy,
       input.now,
       input.companyId,
+      // The form's mobile, when it is a valid Chilean one; the person still confirms it once at sign-in.
+      normalizeContactPhone(input.phone),
     ],
   );
   await database.execute(invitation.statement, tx);
@@ -224,10 +227,11 @@ export async function pullApprovedInvitations(
         externalId: string;
         name: string;
         email: string;
+        phone: string | null;
         companyId: string;
         decidedBy: string;
       }>(
-        `SELECT id, "externalId", name, email, "companyId", "decidedBy" FROM "accessRequests"
+        `SELECT id, "externalId", name, email, phone, "companyId", "decidedBy" FROM "accessRequests"
          WHERE "ownerId"=$1 AND "organizationId"=$2 AND status='approved' ORDER BY "decidedAt", id LIMIT $3 FOR UPDATE`,
         [access.ownerId, access.organizationId, Math.min(Math.max(1, max), PULL_MAX)],
       )
@@ -252,6 +256,7 @@ export async function pullApprovedInvitations(
       const invitation = await createClientInvitation(tx, access, {
         name: row.name,
         email: row.email,
+        phone: row.phone,
         companyId: row.companyId,
         invitedBy: row.decidedBy || access.member.id,
         now: stamp,
@@ -437,6 +442,7 @@ export async function decideAccessRequests(
         const invitation = await createClientInvitation(tx, fresh, {
           name: row.name,
           email: typedEmail,
+          phone: row.phone,
           companyId: companyId!,
           invitedBy: fresh.member.id,
           now,
