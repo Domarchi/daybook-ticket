@@ -44,7 +44,12 @@ test('el nuevo ticket del portal valida al enviar y dice bajo el campo qué falt
   assert.match(portal, /<small id="new-ticket-subject-error" className="client-field-error" role="alert">/);
   assert.match(portal, /<small id="new-ticket-description-error" className="client-field-error" role="alert">/);
   assert.match(portal, /errorId=\{missing\.body \? 'new-ticket-description-error' : undefined\}/);
-  assert.match(editor, /aria-describedby=\{errorId \? `\$\{helpId\} \$\{errorId\}` : helpId\}/);
+  // The field still points at its error; the hint joins only when there is one (none on a touch phone).
+  assert.match(
+    editor,
+    /const describedBy = \[help \? helpId : '', errorId \|\| ''\]\.filter\(Boolean\)\.join\(' '\) \|\| undefined;/,
+  );
+  assert.match(editor, /aria-describedby=\{describedBy\}/);
   assert.match(editor, /aria-invalid=\{errorId \? true : undefined\}/);
   // Departamento se sigue pidiendo; la prioridad la pone el equipo (decisión de producto).
   assert.match(portal, />\s*Departamento\s*<select/);

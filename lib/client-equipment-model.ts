@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { FAULT_GROUPS } from './ticket-category-model';
 import { assetTagProblem } from './asset-tag';
+import { contactPhoneProblem } from './contact-phone';
 import type { TicketStatus } from './ticket-status';
 
 export const EQUIPMENT_KINDS = FAULT_GROUPS[0].elements.map(element => ({ id: element.id, label: element.label }));
@@ -68,19 +69,27 @@ export const inviteEquipmentSchema = z
 export type InviteEquipment = z.infer<typeof inviteEquipmentSchema>;
 
 /**
- * The rule for a new client: a company and one piece of equipment are required (the equipment inventory belongs to a
- * company). Staff accounts never carry equipment. Returns the message to show, or null.
+ * The rule for a new client: a company, one piece of equipment and a contact mobile are required (the equipment
+ * inventory belongs to a company). Staff accounts never carry equipment or a contact phone. Returns the message to
+ * show, or null.
  */
 export function clientInviteProblem(input: {
   role: string;
   customerCompanyId?: string | null;
   equipment?: InviteEquipment | null;
+  phone?: string | null;
 }): string | null {
-  if (input.role !== 'client')
-    return input.equipment ? 'Solo las cuentas de cliente registran un equipo al invitarlas.' : null;
+  if (input.role !== 'client') {
+    if (input.equipment) return 'Solo las cuentas de cliente registran un equipo al invitarlas.';
+    return input.phone ? 'Solo las cuentas de cliente registran un celular de contacto.' : null;
+  }
   if (!input.customerCompanyId) return 'Selecciona la empresa del cliente. Si no existe, créala primero en «Empresas».';
   if (!input.equipment) return 'Indica el ID del equipo del cliente.';
-  return assetTagProblem(input.equipment.assetTag) ?? serialProblem(input.equipment.serial);
+  return (
+    assetTagProblem(input.equipment.assetTag) ??
+    serialProblem(input.equipment.serial) ??
+    contactPhoneProblem(input.phone)
+  );
 }
 
 /** What happens to an inventory ID that already exists, decided from its current row. Null means "assign it". */

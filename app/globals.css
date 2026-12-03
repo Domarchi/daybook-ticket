@@ -196,7 +196,8 @@ kbd{font-family:inherit;border:1px solid #d9dbdc;border-radius:var(--db-radius-s
 .requester{padding:22px 18px;border-top:1px solid var(--line)}
 .requester>div{display:flex;align-items:center;gap:10px;margin:17px 0 11px}
 .requester strong{font-size:var(--db-text-caption)}
-.requester>a{font-size:var(--db-text-caption);color:var(--muted);overflow-wrap:anywhere}
+.requester>a{display:block;width:fit-content;max-width:100%;font-size:var(--db-text-caption);color:var(--muted);overflow-wrap:anywhere}
+.requester>a+a{margin-top:6px}
 .modal{position:fixed;margin:auto;width:520px;max-width:calc(100vw - 30px);max-height:90vh;padding:0;border:1px solid #d9dbdc;border-radius:var(--db-radius-card);box-shadow:0 30px 120px #11120f44;color:var(--ink);overflow:auto;background:#ffffff}
 .modal.wide{width:650px}
 .modal::backdrop{background:#11120f77;backdrop-filter:blur(3px)}

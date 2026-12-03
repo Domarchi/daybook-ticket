@@ -29,6 +29,8 @@ import { TicketSatisfactionPanel } from './satisfaction';
 import { EmailInboundPanel } from './email-inbound';
 import { PublicTicketProgress } from './public-ticket-progress';
 import { ConfirmEquipmentCard, OwnEquipmentStrip, useOwnEquipmentState } from './own-equipment';
+import { ConfirmContactPhoneCard } from './own-contact-phone';
+import { contactPhoneNeedsConfirmation } from '@/lib/contact-phone';
 import { ClientRequirementsList, ClientRequirementTracking } from './client-requirements';
 import { REQUIREMENTS } from '@/lib/ticket-category-model';
 import { equipmentLabel } from '@/lib/client-equipment-model';
@@ -63,6 +65,7 @@ import { LiveStatus } from './live-status';
 import type { ConnectionStatus } from '@/hooks/use-workspace';
 import type { AlertControls } from '@/hooks/use-ticket-alerts';
 import { TicketAlerts } from './ticket-alerts';
+import { CONTENT_ID, SkipLink } from './skip-link';
 import { disconnectPushOnSignOut } from '@/lib/push-client';
 import { useDraftQuote } from '@/hooks/use-draft-quote';
 import { useTicketDraft } from '@/hooks/use-ticket-draft';
@@ -367,6 +370,7 @@ export default function ClientPortal({
 
   return (
     <div className="client-shell">
+      <SkipLink />
       <header className="client-header">
         <button className="client-brand" onClick={() => navigate('tickets')}>
           <Brand dark />
@@ -426,7 +430,7 @@ export default function ClientPortal({
         />
       )}
 
-      <main className="client-main">
+      <main className="client-main" id={CONTENT_ID} tabIndex={-1}>
         <div className="workspace-sync">
           <WorkspaceSwitcher />
           <ThemeControl
@@ -437,6 +441,7 @@ export default function ClientPortal({
           <LiveStatus connection={connection} />
           <TicketAlerts
             alerts={alerts}
+            currentTicketId={shown === 'tickets' && !creating ? selectedId : null}
             onOpen={id => {
               window.open(workspaceHome(currentWorkspaceId(), id), '_blank', 'noopener,noreferrer');
             }}
@@ -787,6 +792,12 @@ export default function ClientPortal({
                 <p>{isCompanyManager ? `Tus tickets y los de ${companyName || 'tu empresa'}.` : 'Solo tus tickets.'}</p>
               </div>
             </div>
+            <ConfirmContactPhoneCard
+              memberId={data.viewer!.id}
+              phone={data.viewer!.phone ?? null}
+              needed={contactPhoneNeedsConfirmation(data.viewer!)}
+              onSaved={onRefresh}
+            />
             <ConfirmEquipmentCard
               memberId={data.viewer!.id}
               items={ownEquipment}

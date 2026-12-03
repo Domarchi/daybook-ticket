@@ -23,7 +23,7 @@ export interface AccessContext {
   workspaceSetup?: boolean;
 }
 export const memberColumns =
-  '"isTest", id, name, email, role, status, ("userId" IS NOT NULL) AS "hasAccount", "customerCompanyId", "companyAccess", "createdAt", "updatedAt"';
+  '"isTest", id, name, email, role, status, ("userId" IS NOT NULL) AS "hasAccount", "customerCompanyId", "companyAccess", "createdAt", "updatedAt", phone, "phoneConfirmedAt"';
 const memberRecordColumns = `${memberColumns}, "organizationId", "ownerId", "userId"`;
 export function publicMember(row: MemberRecord | Member): Member {
   return {
@@ -38,6 +38,8 @@ export function publicMember(row: MemberRecord | Member): Member {
     companyAccess: row.companyAccess ?? 'own',
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    phone: row.phone ?? null,
+    phoneConfirmedAt: row.phoneConfirmedAt ?? null,
     ...(row.status === 'invited' && 'invitationExpiresAt' in row
       ? { invitationExpiresAt: row.invitationExpiresAt ?? null }
       : {}),

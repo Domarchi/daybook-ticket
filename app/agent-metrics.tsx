@@ -202,7 +202,8 @@ export function AgentMetricsPanel({ companies, memberId }: { companies: Customer
                     No hay actividad medida en este período. La tabla conserva la carga actual del equipo.
                   </p>
                 )}
-                <div className="agent-metrics-table-wrap">
+                {/* A keyboard can reach and scroll the table when it is wider than the screen. */}
+                <div className="agent-metrics-table-wrap" tabIndex={0} role="region" aria-label="Métricas por persona">
                   <table>
                     <caption>
                       Las respuestas y resoluciones corresponden al período; «En proceso» muestra la carga actual.
@@ -280,8 +281,9 @@ export function AgentMetricsPanel({ companies, memberId }: { companies: Customer
               </p>
               {report.coverage.historicalResolvedWithoutMeasurement > 0 && (
                 <p>
-                  {report.coverage.historicalResolvedWithoutMeasurement} tickets ya resueltos no tienen una medición
-                  histórica del SLA; no se recalifican.
+                  {report.coverage.historicalResolvedWithoutMeasurement === 1
+                    ? '1 ticket ya solucionado no tiene una medición histórica del SLA; no se recalifica.'
+                    : `${report.coverage.historicalResolvedWithoutMeasurement} tickets ya solucionados no tienen una medición histórica del SLA; no se recalifican.`}
                 </p>
               )}
               {(report.coverage.unknownPublicReplies > 0 ||

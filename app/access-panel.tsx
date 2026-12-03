@@ -1,5 +1,6 @@
 'use client';
 import { formatDateTime } from '@/lib/date-format';
+import { pluralWord } from '@/lib/plural';
 import { daybookFetch } from '@/lib/browser-request';
 
 import { useRef, useState, type FormEvent } from 'react';
@@ -20,6 +21,7 @@ import type { MailStatus, Member, MemberRole, Workspace } from '../lib/types';
 import './access-panel.css';
 import { CompaniesPanel, MemberCompanyEditor } from './team-tools';
 import { EQUIPMENT_KINDS } from '../lib/client-equipment-model';
+import { contactPhoneHref } from '../lib/contact-phone';
 import { EmptyState } from './estados';
 import { MemberImportPanel } from './member-import';
 import { PendingInvitationsPanel } from './invitation-links';
@@ -52,6 +54,10 @@ async function request<T = unknown>(path: string, method: string, body: unknown)
 
 export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolean; run: Run }) {
   const [creating, setCreating] = useState(false);
+  const active = data.members.filter(member => member.status !== 'revoked');
+  const teamCount = active.filter(member => member.role !== 'client').length,
+    clientCount = active.filter(member => member.role === 'client').length,
+    invitedCount = data.members.filter(member => member.status === 'invited').length;
   const [importing, setImporting] = useState(false);
   // When the list was opened: enough to tell which links still work, without re-rendering every minute.
   const [now] = useState(() => new Date());
@@ -93,6 +99,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
           ...(role === 'client'
             ? {
                 customerCompanyId: form.get('customerCompanyId') || undefined,
+                phone: String(form.get('phone') ?? ''),
                 equipment: {
                   assetTag: String(form.get('assetTag') ?? ''),
                   kind: form.get('equipmentKind'),
@@ -199,22 +206,18 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
       <div className="access-summary">
         <div>
           <Users size={21} />
-          <strong>
-            {data.members.filter(member => member.role !== 'client' && member.status !== 'revoked').length}
-          </strong>
-          <span>personas en el equipo</span>
+          <strong>{teamCount}</strong>
+          <span>{pluralWord(teamCount, 'persona en el equipo', 'personas en el equipo')}</span>
         </div>
         <div>
           <UserPlus size={21} />
-          <strong>
-            {data.members.filter(member => member.role === 'client' && member.status !== 'revoked').length}
-          </strong>
-          <span>clientes con acceso</span>
+          <strong>{clientCount}</strong>
+          <span>{pluralWord(clientCount, 'cliente con acceso', 'clientes con acceso')}</span>
         </div>
         <div>
           <Mail size={21} />
-          <strong>{data.members.filter(member => member.status === 'invited').length}</strong>
-          <span>invitaciones pendientes</span>
+          <strong>{invitedCount}</strong>
+          <span>{pluralWord(invitedCount, 'invitación pendiente', 'invitaciones pendientes')}</span>
         </div>
       </div>
       {creating && (
@@ -257,7 +260,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
               </label>
               {inviteRole === 'client' && (
                 <fieldset className="access-client-equipment">
-                  <legend>Empresa y equipo del cliente</legend>
+                  <legend>Empresa, contacto y equipo del cliente</legend>
                   <label>
                     Empresa
                     <select name="customerCompanyId" required defaultValue="" disabled={busy}>
@@ -270,6 +273,19 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                         </option>
                       ))}
                     </select>
+                  </label>
+                  <label>
+                    Celular de contacto
+                    <input
+                      name="phone"
+                      type="tel"
+                      required
+                      maxLength={40}
+                      inputMode="tel"
+                      autoComplete="off"
+                      placeholder="+56 9 1234 5678"
+                      disabled={busy}
+                    />
                   </label>
                   <label>
                     ID del equipo
@@ -438,6 +454,18 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                       {member.id === data.viewer?.id && <span className="access-you">Tú</span>}
                     </strong>
                     <small>{member.email}</small>
+                    {member.role === 'client' && (
+                      <small className="access-phone">
+                        {member.phone ? (
+                          <>
+                            <a href={contactPhoneHref(member.phone)}>{member.phone}</a>
+                            {!member.phoneConfirmedAt && ' · sin confirmar'}
+                          </>
+                        ) : (
+                          'Sin celular de contacto'
+                        )}
+                      </small>
+                    )}
                     {member.isTest && <span className="status pending">Cuenta de prueba</span>}
                   </td>
                   <td>

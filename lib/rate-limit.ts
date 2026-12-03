@@ -52,6 +52,12 @@ export const RATE_RULES = {
     windowMs: 10 * 60_000,
     message: 'Estás creando enlaces para restablecer contraseñas demasiado seguido. Espera unos minutos.',
   },
+  ownContactPhone: {
+    bucket: 'own-contact-phone',
+    max: 20,
+    windowMs: 10 * 60_000,
+    message: 'Estás guardando tu celular demasiado seguido. Espera unos minutos.',
+  },
   ownEquipment: {
     bucket: 'own-equipment',
     max: 20,

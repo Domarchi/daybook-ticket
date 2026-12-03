@@ -150,9 +150,10 @@ export function MemberImportPanel({ busy, run, onClose }: { busy: boolean; run: 
       ) : (
         <>
           <p className="member-import-intro">
-            Una fila por persona con nombre, correo, empresa, ID del equipo, tipo, N° de serie y, si la sabes, marca y
-            modelo. Primero se revisa el archivo y no se crea nada hasta que confirmes. No se envían correos: al final
-            descargas los enlaces de invitación para repartirlos. Hasta {IMPORT_MAX_ROWS} personas por archivo.
+            Una fila por persona con nombre, correo, empresa, celular, ID del equipo, tipo, N° de serie y, si la sabes,
+            marca y modelo. El celular es chileno (9 1234 5678); cada persona lo confirma al entrar. Primero se revisa
+            el archivo y no se crea nada hasta que confirmes. No se envían correos: al final descargas los enlaces de
+            invitación para repartirlos. Hasta {IMPORT_MAX_ROWS} personas por archivo.
           </p>
           <p className="member-import-kinds">Tipos de equipo: {EQUIPMENT_KINDS.map(kind => kind.label).join(', ')}.</p>
           <div className="member-import-controls">
@@ -275,6 +276,7 @@ function ImportPreviewView({
                 <td>
                   <strong>{row.name || '—'}</strong>
                   <small>{row.email || '—'}</small>
+                  {row.phone && <small>{row.phone}</small>}
                 </td>
                 <td>{row.company || '—'}</td>
                 <td>

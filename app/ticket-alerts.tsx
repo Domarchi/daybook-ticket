@@ -60,10 +60,13 @@ const alertIcon = (item: TicketAlert, size: number) =>
 export function TicketAlerts({
   alerts,
   onOpen,
+  currentTicketId = null,
   disabled = false,
 }: {
   alerts: AlertControls;
   onOpen: (ticketId: number) => void;
+  /** The ticket on screen right now: its own alerts are already in view, so they don't pop up over it. */
+  currentTicketId?: number | null;
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -74,6 +77,13 @@ export function TicketAlerts({
   const unread = new Set(alerts.unreadIds);
   const count = alerts.unreadCount;
   const latest = alerts.latest;
+  // The pop-up never lands on top of what it announces: not over the open list (the alert is already there) and
+  // not over the ticket it is about (its conversation or survey is already on screen). It stays in the bell.
+  const toastCovered = Boolean(latest && (open || latest.ticketId === currentTicketId));
+  const { dismissLatest } = alerts;
+  useEffect(() => {
+    if (toastCovered) dismissLatest();
+  }, [toastCovered, dismissLatest]);
 
   useEffect(() => {
     if (!open) return;
@@ -338,7 +348,7 @@ export function TicketAlerts({
       )}
 
       <div className="ticket-alert-announcement" role="status" aria-live="polite" aria-atomic="true">
-        {latest && (
+        {latest && !toastCovered && (
           <div className="ticket-alert-toast" key={latest.id}>
             <span className="ticket-alert-toast-icon" aria-hidden="true">
               {alertIcon(latest, 21)}

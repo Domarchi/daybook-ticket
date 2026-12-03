@@ -7,6 +7,7 @@ import { notificationStatements, drainOutboxBestEffort } from '@/lib/mail';
 import { after } from 'next/server';
 import { assignInviteEquipment } from '@/lib/client-equipment';
 import { clientInviteProblem } from '@/lib/client-equipment-model';
+import { normalizeContactPhone } from '@/lib/contact-phone';
 export async function POST(request: Request) {
   return handle(async () => {
     const access = requireAdmin(await requireAccess(request));
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
         invitation = await prepareInvitation(database, fresh.ownerId, id);
       const row = (
         await tx.query<MemberRecord>(
-          'INSERT INTO members (id,"organizationId","ownerId","userId",email,name,role,status,"invitedBy","createdAt","updatedAt","customerCompanyId","companyAccess","isTest") VALUES($1,$2,$3,NULL,$4,$5,$6,\'invited\',$7,$8,$8,$9,$10,$11) RETURNING *',
+          'INSERT INTO members (id,"organizationId","ownerId","userId",email,name,role,status,"invitedBy","createdAt","updatedAt","customerCompanyId","companyAccess","isTest",phone) VALUES($1,$2,$3,NULL,$4,$5,$6,\'invited\',$7,$8,$8,$9,$10,$11,$12) RETURNING *',
           [
             id,
             fresh.organizationId,
@@ -57,6 +58,8 @@ export async function POST(request: Request) {
             company.customerCompanyId,
             company.companyAccess,
             data.isTest ?? false,
+            // Unconfirmed until the person signs in and confirms it (phoneConfirmedAt stays null).
+            data.role === 'client' ? normalizeContactPhone(data.phone) : null,
           ],
         )
       ).rows[0];

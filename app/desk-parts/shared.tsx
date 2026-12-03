@@ -1,12 +1,13 @@
 'use client';
 import { formatDateTime } from '@/lib/date-format';
+import { useKeyboardHints } from '@/hooks/use-keyboard-hints';
 import { readDaybookJson } from '@/lib/browser-json';
 import { UNCERTAIN_SEND_MESSAGE, daybookFetch } from '@/lib/browser-request';
 import { domainResponseValidator } from '@/lib/domain-response';
 import { Inbox, X } from 'lucide-react';
 import { deskQuery, type DeskTarget, type View } from '@/lib/desk-url';
 import { usePathname } from 'next/navigation';
-import { type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { type Message, type Ticket, type TicketPriority } from '../../lib/types';
 import { isFinished, statusLabel, statusView, STATUS_VIEW_CLASS } from '../../lib/ticket-status';
 import { EmptyState } from '../estados';
@@ -266,15 +267,10 @@ export function SignOutDialog({ onConfirm, onClose }: { onConfirm: () => void; o
     />
   );
 }
-// The search shortcut is Cmd+K on Apple devices and Ctrl+K elsewhere (the handler accepts both).
-const isApplePlatform = () => /Mac|iPhone|iPad/i.test(navigator.userAgent);
+// The search shortcut is Cmd+K on Apple devices and Ctrl+K elsewhere (the handler accepts both); no hint on a phone.
 export function SearchShortcut() {
-  const apple = useSyncExternalStore(
-    () => () => {},
-    isApplePlatform,
-    () => true,
-  );
-  return <kbd>{apple ? '⌘ K' : 'Ctrl K'}</kbd>;
+  const hints = useKeyboardHints();
+  return hints.show ? <kbd>{hints.mod} K</kbd> : null;
 }
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return <EmptyState icon={<Inbox size={22} />} title={title} text={children} action={action} />;
