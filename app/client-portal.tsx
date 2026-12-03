@@ -63,6 +63,7 @@ import { LiveStatus } from './live-status';
 import type { ConnectionStatus } from '@/hooks/use-workspace';
 import type { AlertControls } from '@/hooks/use-ticket-alerts';
 import { TicketAlerts } from './ticket-alerts';
+import { CONTENT_ID, SkipLink } from './skip-link';
 import { disconnectPushOnSignOut } from '@/lib/push-client';
 import { useDraftQuote } from '@/hooks/use-draft-quote';
 import { useTicketDraft } from '@/hooks/use-ticket-draft';
@@ -367,6 +368,7 @@ export default function ClientPortal({
 
   return (
     <div className="client-shell">
+      <SkipLink />
       <header className="client-header">
         <button className="client-brand" onClick={() => navigate('tickets')}>
           <Brand dark />
@@ -426,7 +428,7 @@ export default function ClientPortal({
         />
       )}
 
-      <main className="client-main">
+      <main className="client-main" id={CONTENT_ID} tabIndex={-1}>
         <div className="workspace-sync">
           <WorkspaceSwitcher />
           <ThemeControl
@@ -437,6 +439,7 @@ export default function ClientPortal({
           <LiveStatus connection={connection} />
           <TicketAlerts
             alerts={alerts}
+            currentTicketId={shown === 'tickets' && !creating ? selectedId : null}
             onOpen={id => {
               window.open(workspaceHome(currentWorkspaceId(), id), '_blank', 'noopener,noreferrer');
             }}
