@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { daybookFetch } from '@/lib/browser-request';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, PackageCheck } from 'lucide-react';
@@ -7,9 +8,9 @@ import { describeFulfillmentEvent, formatDay } from '../lib/fulfillment-display'
 import { REQUIREMENTS } from '../lib/ticket-category-model';
 import type { FulfillmentView, OwnFulfillment } from '../lib/fulfillment';
 import { TrackingLine } from './fulfillment-panel';
+import { ticketNumber as number } from '@/lib/ticket-number';
 import './fulfillment-panel.css';
 
-const number = (id: number) => `#${String(id).padStart(4, '0')}`;
 const requirementName = (id: string | null) => REQUIREMENTS.find(item => item.id === id)?.label ?? 'Requerimiento';
 
 function useJson<T>(memberId: string, path: string, refreshKey: string | number | undefined): T | null {
@@ -183,11 +184,7 @@ export function ClientRequirementTracking({
             .reverse()
             .map(event => (
               <li key={event.id}>
-                <time dateTime={event.createdAt}>
-                  {new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short' }).format(
-                    new Date(event.createdAt),
-                  )}
-                </time>
+                <time dateTime={event.createdAt}>{formatDateTime(event.createdAt)}</time>
                 <span>{describeFulfillmentEvent(event.action, event.afterValue)}</span>
               </li>
             ))}

@@ -342,13 +342,21 @@ test('evolution requires a single explicit reviewed prefix, exact confirmation a
     mode: 'audit',
     through: '0018',
   });
+  assert.deepEqual(validateEvolutionCliArguments(['--audit', '--through=0019'], {}), {
+    mode: 'audit',
+    through: '0019',
+  });
+  assert.deepEqual(validateEvolutionCliArguments(['--audit', '--through=0020'], {}), {
+    mode: 'audit',
+    through: '0020',
+  });
   for (const args of [
     [],
     ['--audit'],
     ['--apply', '--audit'],
     ['--apply', '--through=0007', 'secret'],
     ['--audit', '--through=0006'],
-    ['--audit', '--through=0019'],
+    ['--audit', '--through=0021'],
     ['--audit', '--through=7'],
     ['--audit', '--through=0007,0009'],
     ['--audit', '--through=0007;SELECT 1'],
@@ -871,7 +879,7 @@ test('0014 adds only the two reviewed ticket-queue indexes: no extension, data, 
     'CREATE INDEX CONCURRENTLY x ON tickets (id) ; INSERT INTO tickets DEFAULT VALUES;',
   ])
     assert.throws(() => analyzeEvolutionSql(14, `${sql}\n${statement}`), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(19, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(21, sql), MigrationOperatorError);
 });
 
 test('0015 adds only five nullable ticket columns: no default, backfill, constraint, index or data change', async () => {
@@ -904,7 +912,7 @@ test('0015 adds only five nullable ticket columns: no default, backfill, constra
     'DROP INDEX tickets_owner_page;',
   ])
     assert.throws(() => analyzeEvolutionSql(15, `${sql}\n${statement}`), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(19, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(21, sql), MigrationOperatorError);
 });
 
 test('0016 adds the nullable inventory ID with a unique index and one new empty table: no backfill or destructive DDL', async () => {
@@ -971,7 +979,7 @@ test('0016 adds the nullable inventory ID with a unique index and one new empty 
     'INSERT INTO "ticketFulfillment" ("ticketId") VALUES (1);',
   ])
     assert.throws(() => analyzeEvolutionSql(16, `${sql}\n${statement}`), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(19, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(21, sql), MigrationOperatorError);
 });
 
 test('0017 adds only the unique serial index on equipment: no data, column or constraint change', async () => {
@@ -999,7 +1007,7 @@ test('0017 adds only the unique serial index on equipment: no data, column or co
     'DROP INDEX customer_assets_owner_tag;',
   ])
     assert.throws(() => analyzeEvolutionSql(17, `${sql}\n${statement}`), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(19, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(21, sql), MigrationOperatorError);
 });
 
 test('0018 only widens the security audit action list: same name, every old action kept, two added', async () => {
@@ -1038,5 +1046,124 @@ test('0018 only widens the security audit action list: same name, every old acti
   ])
     assert.throws(() => analyzeEvolutionSql(18, statement), MigrationOperatorError, statement);
   for (const index of [9, 12, 13, 17]) assert.throws(() => analyzeEvolutionSql(index, sql), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(19, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(21, sql), MigrationOperatorError);
+});
+
+test('0019 adds only two nullable text columns to members: no default, backfill, constraint, index or data change', async () => {
+  const artifacts = await loadEvolutionMigrationArtifacts('0019');
+  assert.equal(artifacts.files.length, 20);
+  const last = artifacts.files[19];
+  assert.equal(last.tag, '0019_member_contact_phone');
+  assert.equal(last.when, 1793912012000);
+  const sql = last.content.toString('utf8'),
+    plan = analyzeEvolutionSql(19, sql);
+  assert.deepEqual(
+    plan.additions,
+    ['phone', 'phoneConfirmedAt'].map(column_name => ({
+      table: 'members',
+      column_name,
+      data_type: 'text',
+      not_null: false,
+      column_default: null,
+      defaultValue: null,
+    })),
+  );
+  assert.deepEqual([plan.tables, plan.indexes], [[], []]);
+  assert.equal(plan.replacesPushEndpoint, false);
+  assert.equal(plan.replacesAttachmentKind, false);
+  assert.equal(plan.replacesAuditAction, false);
+  // Still refused: a backfill, a NOT NULL column without default, a constraint, dropping or changing anything.
+  for (const statement of [
+    "UPDATE members SET phone = '+56 9 0000 0000';",
+    'ALTER TABLE members ADD COLUMN "extra" text NOT NULL;',
+    'ALTER TABLE members ADD CONSTRAINT members_phone CHECK (phone IS NOT NULL);',
+    'ALTER TABLE members DROP COLUMN phone;',
+    'ALTER TABLE members ALTER COLUMN email DROP NOT NULL;',
+    'DROP INDEX members_owner_status;',
+  ])
+    assert.throws(() => analyzeEvolutionSql(19, `${sql}\n${statement}`), MigrationOperatorError, statement);
+  assert.throws(() => analyzeEvolutionSql(21, sql), MigrationOperatorError);
+});
+
+test('0020 creates two new empty tables for the form registration: no backfill, column change or destructive DDL', async () => {
+  const artifacts = await loadEvolutionMigrationArtifacts('0020');
+  assert.equal(artifacts.files.length, 21);
+  const last = artifacts.files[20];
+  assert.equal(last.tag, '0020_form_access_requests');
+  assert.equal(last.when, 1793912013000);
+  const sql = last.content.toString('utf8'),
+    plan = analyzeEvolutionSql(20, sql);
+  assert.deepEqual(plan.additions, []);
+  assert.deepEqual(
+    plan.tables.map(table => table.name),
+    ['accessRequestIntake', 'accessRequests'],
+  );
+  assert.deepEqual(
+    plan.tables[0].columns.map(column => column.column_name),
+    [
+      'ownerId',
+      'organizationId',
+      'mode',
+      'keyHash',
+      'keyHint',
+      'keyCreatedAt',
+      'connectedBy',
+      'createdAt',
+      'updatedAt',
+    ],
+  );
+  assert.deepEqual(
+    plan.tables[1].columns.map(column => column.column_name),
+    [
+      'id',
+      'ownerId',
+      'organizationId',
+      'source',
+      'externalId',
+      'name',
+      'email',
+      'phone',
+      'jobTitle',
+      'workType',
+      'companyName',
+      'companyId',
+      'status',
+      'memberId',
+      'submittedAt',
+      'decidedBy',
+      'decidedAt',
+      'version',
+      'createdAt',
+      'updatedAt',
+    ],
+  );
+  // Registration starts off: only the mode and the version counter have defaults.
+  assert.deepEqual(
+    plan.tables.flatMap(table =>
+      table.columns
+        .filter(column => column.column_default !== null)
+        .map(column => [column.column_name, column.defaultValue]),
+    ),
+    [
+      ['mode', 'off'],
+      ['version', 0],
+    ],
+  );
+  assert.deepEqual(plan.indexes, [
+    { name: 'access_request_intake_key', table: 'accessRequestIntake' },
+    { name: 'access_requests_owner_external', table: 'accessRequests' },
+    { name: 'access_requests_owner_status', table: 'accessRequests' },
+  ]);
+  assert.equal(plan.replacesPushEndpoint, false);
+  assert.equal(plan.replacesAttachmentKind, false);
+  assert.equal(plan.replacesAuditAction, false);
+  for (const statement of [
+    'INSERT INTO "accessRequestIntake" ("ownerId") VALUES (\'daybook\');',
+    "UPDATE members SET status = 'invited';",
+    'ALTER TABLE members ADD COLUMN "formRequest" text NOT NULL;',
+    'ALTER TABLE members DROP COLUMN phone;',
+    'DROP INDEX members_owner_status;',
+  ])
+    assert.throws(() => analyzeEvolutionSql(20, `${sql}\n${statement}`), MigrationOperatorError, statement);
+  assert.throws(() => analyzeEvolutionSql(21, sql), MigrationOperatorError);
 });

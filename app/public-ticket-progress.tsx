@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { daybookFetch } from '@/lib/browser-request';
 import { isFinished } from '@/lib/ticket-status';
 
@@ -7,10 +8,7 @@ import { Check, Clock3, UserRound } from 'lucide-react';
 import type { PublicTicketProgress as Progress } from '@/lib/ticket-presence-model';
 import './public-ticket-progress.css';
 
-const date = (value: string) =>
-  new Intl.DateTimeFormat('es-CL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(
-    new Date(value),
-  );
+const date = (value: string) => formatDateTime(value, 'compact');
 
 export function PublicTicketProgress({
   ticketId,

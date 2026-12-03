@@ -16,9 +16,13 @@
 .ticket-card.is-selected { border-color: var(--color-accent); background: var(--color-accent-soft); }
 .ticket-card-check { display: flex; align-items: flex-start; justify-content: center; min-width: var(--touch-target); padding-top: 14px; }
 .ticket-card-main { flex: 1; min-width: 0; display: grid; gap: 6px; padding: 12px 14px 12px 0; min-height: var(--touch-target); color: var(--color-text); }
+/* El talón con el número (app/talon.tsx) va a la izquierda y el resto de la tarjeta a su derecha. */
+.ticket-card-main { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--space-3); }
+.ticket-card-main > .talon-stub { grid-row: 1 / span 4; align-self: start; }
+.ticket-card-main > :not(.talon-stub) { grid-column: 2; }
+.ticket-card.is-selected .talon-stub { --talon-muesca: var(--db-brand-soft); }
 .ticket-card-main:focus-visible { outline: var(--focus-ring); outline-offset: -2px; border-radius: var(--radius-lg); }
 .ticket-card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-.ticket-card-top .ticket-number { margin-right: 0; }
 .ticket-card-subject { font-size: var(--db-text-body); font-weight: var(--db-weight-semibold); line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .ticket-card-meta { font-size: var(--db-text-meta); color: var(--color-text-muted); overflow-wrap: anywhere; }
 .ticket-card-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; font-size: var(--db-text-caption); color: var(--color-text-muted); }

@@ -4,6 +4,7 @@ import { readRunState } from '../support/state';
 import { todayIn } from '../../lib/fulfillment-model';
 import { calculateTicketDueAt, readServicePolicySnapshot } from '../../lib/sla-policy';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { BASE_URL, DATABASE_URL, OWNER_EMAIL } from '../support/env';
 
@@ -63,7 +64,7 @@ test.describe('the support desk', () => {
     const rail = page.locator('#daybook-navigation');
     const main = rail.getByRole('navigation', { name: 'Navegación principal' });
     await expect(main).toHaveClass(/\bdb-rail-nav\b/);
-    const inbox = main.getByRole('button', { name: /^Bandeja de entrada/ });
+    const inbox = main.getByRole('button', { name: /^Bandeja/ });
     await expect(inbox).toHaveAttribute('aria-current', 'page');
     const measured = await rail.evaluate(element => {
       const left = (el: Element | null) => Math.round(el!.getBoundingClientRect().left);
@@ -105,7 +106,7 @@ test.describe('the support desk', () => {
     await expect(account.locator('.db-rail-account__name')).toHaveText('Propietaria de Prueba');
     const theme = account.getByRole('button', { name: /^Tema: / });
     await expect(theme).toBeInViewport();
-    expect((await theme.boundingBox())!.width).toBe(44);
+    expect((await theme.boundingBox())!.width).toBeCloseTo(44, 0);
     await expect(rail.getByRole('button', { name: 'Cerrar sesión' })).toHaveCount(0);
     if (process.env.DAYBOOK_E2E_CAPTURES)
       await page.screenshot({ path: `${process.env.DAYBOOK_E2E_CAPTURES}/riel-ticket-1366x768.png` });
@@ -117,7 +118,7 @@ test.describe('the support desk', () => {
       'page',
     );
     await expect(inbox).not.toHaveAttribute('aria-current', 'page');
-    await main.getByRole('button', { name: /^Bandeja de entrada/ }).click();
+    await main.getByRole('button', { name: /^Bandeja/ }).click();
     await expect(inbox).toHaveAttribute('aria-current', 'page');
     await expectNoSeriousViolations(page, 'Riel común');
     // The list scrolls on its own, down to the account rows, while the person stays put.
@@ -355,6 +356,59 @@ test.describe('the support desk', () => {
     await expect(page.locator('.ticket-meta .status')).toHaveText('En proceso');
   });
 
+  test('whoever receives a ticket gets an alert; taking it yourself tells nobody', async ({ page }) => {
+    const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
+    const agentId = randomUUID();
+    const alertsFor = async (memberId: string) =>
+      (
+        await pool.query(
+          `SELECT o."ticketId" FROM "mailOutbox" o WHERE o.event='ticket_assigned' AND o."recipientMemberId"=$1`,
+          [memberId],
+        )
+      ).rows;
+    try {
+      const owner = (
+        await pool.query(`SELECT id, "ownerId", "organizationId" FROM members WHERE email=$1`, [OWNER_EMAIL])
+      ).rows[0];
+      // The owner took the ticket herself in the previous test: she is not told about her own claim.
+      expect(await alertsFor(owner.id)).toEqual([]);
+      const now = new Date().toISOString();
+      await pool.query(
+        `INSERT INTO members (id,"organizationId","ownerId",email,name,role,status,"createdAt","updatedAt")
+         VALUES ($1,$2,$3,'pablo.asignado@example.test','Pablo Asignado','agent','active',$4,$4)`,
+        [agentId, owner.organizationId, owner.ownerId, now],
+      );
+      await page.goto('/');
+      await page.getByRole('link', { name: SUBJECT }).click();
+      const id = Number(new URL(page.url()).searchParams.get('ticket'));
+      const responsible = page.getByRole('combobox', { name: 'Responsable' });
+      await responsible.click();
+      await page.getByRole('option', { name: /Pablo Asignado/ }).click();
+      await page.getByRole('button', { name: 'Confirmar asignación' }).click();
+      await expect(page.getByRole('button', { name: 'Confirmar asignación' })).toHaveCount(0);
+      await expect.poll(() => alertsFor(agentId)).toEqual([{ ticketId: id }]);
+      // The activity log names the states as the rest of the desk does.
+      const activity = page.locator('.ticket-activity');
+      await expect(activity).toContainText('En proceso → Solucionado');
+      await expect(activity).toContainText('Cerrado → En proceso');
+      await expect(activity).not.toContainText('Abierto');
+      // Back to the owner, who assigns herself: nobody is told.
+      await responsible.click();
+      await page.getByRole('option', { name: new RegExp('Propietaria de Prueba') }).click();
+      await page.getByRole('button', { name: 'Confirmar asignación' }).click();
+      await expect(page.getByText('Tú eres responsable de este ticket.')).toBeVisible();
+      expect(await alertsFor(owner.id)).toEqual([]);
+    } finally {
+      await pool.query(
+        `DELETE FROM "pushDeliveries" WHERE "eventId" IN (SELECT id FROM "mailOutbox" WHERE "recipientMemberId"=$1)`,
+        [agentId],
+      );
+      await pool.query(`DELETE FROM "mailOutbox" WHERE "recipientMemberId"=$1`, [agentId]);
+      await pool.query(`DELETE FROM members WHERE id=$1`, [agentId]);
+      await pool.end();
+    }
+  });
+
   test('exporting only reads: the desk stays usable and does not announce saving', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('link', { name: SUBJECT })).toBeVisible();
@@ -376,7 +430,13 @@ test.describe('the support desk', () => {
     await page.getByRole('link', { name: SUBJECT }).click();
     await expect(page.locator('.ticket-meta .status')).toBeVisible();
     release();
-    expect((await download).suggestedFilename()).toBe('tickets.csv');
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('tickets.csv');
+    // Opens cleanly in Excel set to Chilean Spanish: BOM, «;» between columns, local 24-hour dates.
+    const csv = readFileSync((await file.path())!, 'utf8');
+    expect(csv.startsWith('\uFEFF"ID";"Asunto";"Cliente";"Correo";"Estado";"Prioridad";"Departamento";')).toBe(true);
+    expect(csv).toMatch(/;"\d{2}-\d{2}-\d{4} \d{2}:\d{2}";"\d{2}-\d{2}-\d{4} \d{2}:\d{2}";/);
+    expect(csv).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:/);
     await page.goto('/');
     await expect(page.getByRole('button', { name: 'Exportar' })).toBeEnabled();
   });

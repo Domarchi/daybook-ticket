@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { daybookFetch } from '@/lib/browser-request';
 
 import { useRef, useState, type FormEvent } from 'react';
@@ -30,8 +31,7 @@ export const ROLE_LABELS: Record<MemberRole, string> = {
   agent: 'Agente',
   client: 'Cliente',
 };
-const shortDateTime = (iso: string) =>
-  new Date(iso).toLocaleString('es-CL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const shortDateTime = (iso: string) => formatDateTime(iso, 'compact');
 const MEMBER_STATUS = { invited: 'Invitación pendiente', active: 'Activo', revoked: 'Acceso revocado' };
 type Run = (action: () => Promise<unknown>, message: string, undo?: { run: () => void }) => Promise<boolean>;
 
@@ -558,6 +558,7 @@ export function MailPanel({ status, busy, run }: { status: MailStatus | null; bu
   const counts = status?.counts || {},
     delivery = status?.deliveryCounts || {};
   const pending = (counts.awaiting_configuration || 0) + (counts.queued || 0) + (counts.processing || 0);
+  const on = Boolean(status?.configured);
   return (
     <section className="panel mail-panel">
       <div className="section-head">
@@ -565,71 +566,78 @@ export function MailPanel({ status, busy, run }: { status: MailStatus | null; bu
           <Mail size={18} />
           Correo saliente
         </h2>
-        <span className={`access-status ${status?.configured ? 'active' : 'invited'}`}>
-          {status?.configured ? 'Configurado' : 'Pendiente de configuración'}
-        </span>
+        <span className={`access-status ${on ? 'active' : ''}`}>{on ? 'Configurado' : 'Correo apagado'}</span>
       </div>
-      <div className="mail-panel-body">
-        <p>
-          {status?.configured
-            ? `Remitente: ${status.sender}`
-            : 'El proveedor de correo aún no está conectado en este entorno.'}
-        </p>
-        <div className="mail-counts">
-          <div>
-            <strong>{pending}</strong>
-            <span>Pendientes</span>
+      {on ? (
+        <div className="mail-panel-body">
+          <p>Remitente: {status!.sender}</p>
+          <div className="mail-counts">
+            <div>
+              <strong>{pending}</strong>
+              <span>Pendientes</span>
+            </div>
+            <div>
+              <strong>{counts.accepted || 0}</strong>
+              <span>Aceptados por el proveedor</span>
+            </div>
+            <div>
+              <strong>{delivery.delivered || 0}</strong>
+              <span>Entrega confirmada</span>
+            </div>
+            <div>
+              <strong>{delivery.bounced || 0}</strong>
+              <span>Rebotados</span>
+            </div>
+            <div>
+              <strong>{counts.failed || 0}</strong>
+              <span>Fallidos</span>
+            </div>
+            <div>
+              <strong>{counts.unknown || 0}</strong>
+              <span>Por revisar</span>
+            </div>
           </div>
-          <div>
-            <strong>{counts.accepted || 0}</strong>
-            <span>Aceptados por el proveedor</span>
-          </div>
-          <div>
-            <strong>{delivery.delivered || 0}</strong>
-            <span>Entrega confirmada</span>
-          </div>
-          <div>
-            <strong>{delivery.bounced || 0}</strong>
-            <span>Rebotados</span>
-          </div>
-          <div>
-            <strong>{counts.failed || 0}</strong>
-            <span>Fallidos</span>
-          </div>
-          <div>
-            <strong>{counts.unknown || 0}</strong>
-            <span>Por revisar</span>
-          </div>
-        </div>
-        {status?.lastError && (
-          <p className="mail-last-error">
-            Hay notificaciones que requieren revisión. El historial de cada ticket muestra su estado.
-          </p>
-        )}
-        <div className="mail-panel-footer">
-          <div>
-            <p>
-              Los correos llevan el logo de Daybook y un enlace al portal. La conversación y los archivos permanecen
-              protegidos.
+          {status?.lastError && (
+            <p className="mail-last-error">
+              Hay notificaciones que requieren revisión. El historial de cada ticket muestra su estado.
             </p>
-            <small>
-              {status?.webhookConfigured
-                ? 'El seguimiento distingue los envíos aceptados de las entregas confirmadas. Una entrega no confirma que la persona haya leído el correo.'
-                : 'El seguimiento de entrega está pendiente de conexión. Los envíos antiguos permanecen sin confirmación.'}
-            </small>
+          )}
+          <div className="mail-panel-footer">
+            <div>
+              <p>
+                Los correos llevan el logo de Daybook y un enlace al portal. La conversación y los archivos permanecen
+                protegidos.
+              </p>
+              <small>
+                {status?.webhookConfigured
+                  ? 'El seguimiento distingue los envíos aceptados de las entregas confirmadas. Una entrega no confirma que la persona haya leído el correo.'
+                  : 'El seguimiento de entrega está pendiente de conexión. Los envíos antiguos permanecen sin confirmación.'}
+              </small>
+            </div>
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() =>
+                run(() => request('/api/notifications/process', 'POST', {}), 'Cola de notificaciones revisada')
+              }
+            >
+              <RefreshCw size={15} />
+              Procesar pendientes
+            </button>
           </div>
-          <button
-            className="secondary"
-            disabled={busy || !status?.configured}
-            onClick={() =>
-              run(() => request('/api/notifications/process', 'POST', {}), 'Cola de notificaciones revisada')
-            }
-          >
-            <RefreshCw size={15} />
-            Procesar pendientes
-          </button>
         </div>
-      </div>
+      ) : (
+        <div className="mail-panel-body">
+          <p>
+            Daybook no envía correos en este espacio. El equipo y los clientes siguen sus tickets dentro de Daybook, con
+            los avisos de la campana.
+          </p>
+          <p>
+            Las invitaciones y los enlaces para una nueva contraseña se comparten a mano desde Equipo y clientes, con el
+            botón «Copiar enlace».
+          </p>
+        </div>
+      )}
     </section>
   );
 }

@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { readDaybookJson } from '@/lib/browser-json';
 import { statusLabelCoarse } from '@/lib/ticket-status';
 import { domainResponseValidator } from '@/lib/domain-response';
@@ -40,6 +41,7 @@ import { getDraftOperations } from '@/lib/draft-operations';
 import { AttachmentComposer, MessageAttachments } from './attachments';
 import './service-context.css';
 import { EmptyState, SkeletonList } from './estados';
+import { ticketNumber } from '@/lib/ticket-number';
 
 const LABELS: Record<ServiceResource, string> = {
   profiles: 'Ficha de empresa',
@@ -761,7 +763,7 @@ function AssetHistory({ memberId, asset, onClose }: { memberId: string; asset: E
           {state.items.map(ticket => (
             <li key={ticket.id}>
               <a href={workspaceHome(currentWorkspaceId(), ticket.id)}>
-                #{ticket.id} · {ticket.subject}
+                {ticketNumber(ticket.id)} · {ticket.subject}
               </a>
               <small>{statusLabelCoarse(ticket.status)}</small>
             </li>
@@ -939,7 +941,7 @@ function ServiceContextReminders({
                   ? 'Programación disponible.'
                   : 'La programación automática todavía no está conectada.'}{' '}
                 {state.config.health?.lastSucceededAt
-                  ? `Última ejecución: ${new Date(String(state.config.health.lastSucceededAt)).toLocaleString('es-CL')}`
+                  ? `Última ejecución: ${formatDateTime(String(state.config.health.lastSucceededAt))}`
                   : ''}
               </small>
             </div>

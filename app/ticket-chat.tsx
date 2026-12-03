@@ -75,6 +75,19 @@ export function TicketChat({
   const [searchOpen, setSearchOpen] = useState(false);
   const [search, setSearch] = useState({ query: '', index: 0 });
   const visible = useMemo(() => visibleChatMessages(messages, staff), [messages, staff]);
+  // Los mensajes que llegan al final mientras la conversación está abierta entran (app/adentro.css); los del
+  // historial, los de la primera carga y los anteriores que se cargan arriba aparecen quietos.
+  const [arrivals, setArrivals] = useState<{ visible: Message[]; ids: ReadonlySet<number> }>({
+    visible,
+    ids: new Set(),
+  });
+  if (arrivals.visible !== visible) {
+    const appended = appendedChatMessages(arrivals.visible, visible);
+    setArrivals({
+      visible,
+      ids: appended.length ? new Set([...arrivals.ids, ...appended.map(message => message.id)]) : arrivals.ids,
+    });
+  }
   const groups = useMemo(() => groupChatMessages(visible), [visible]);
   const matches = useMemo(() => findChatMatches(visible, search.query, staff), [visible, search.query, staff]);
   const matchIndex = Math.min(search.index, Math.max(0, matches.length - 1));
@@ -364,7 +377,7 @@ export function TicketChat({
                     else rows.current.delete(message.id);
                   }}
                   data-message-id={message.id}
-                  className={`ticket-chat-message${message.authorMemberId === viewerId ? ' is-own' : ''}${message.kind === 'note' ? ' is-note' : ''}${matchIds.has(message.id) ? ' is-match' : ''}${activeMatch === message.id ? ' is-selected' : ''}`}
+                  className={`ticket-chat-message${message.authorMemberId === viewerId ? ' is-own' : ''}${message.kind === 'note' ? ' is-note' : ''}${matchIds.has(message.id) ? ' is-match' : ''}${activeMatch === message.id ? ' is-selected' : ''}${arrivals.ids.has(message.id) ? ' is-arriving' : ''}`}
                   aria-label={`${message.kind === 'note' ? 'Nota interna de ' : 'Mensaje de '}${message.author}`}
                 >
                   <div className="ticket-chat-bubble">

@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
@@ -354,7 +355,7 @@ function MonthlyReports({
             <li key={item.id}>
               <div>
                 <strong>{item.month}</strong>
-                <p>{new Date(item.createdAt).toLocaleString('es-CL')}</p>
+                <p>{formatDateTime(item.createdAt)}</p>
               </div>
               <button
                 className="secondary"

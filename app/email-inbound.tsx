@@ -1,10 +1,12 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { daybookFetch } from '@/lib/browser-request';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Mail, RefreshCw } from 'lucide-react';
 import './email-inbound.css';
 import { SkeletonList } from './estados';
+import { ticketNumber } from '@/lib/ticket-number';
 
 type Receipt = {
   providerId: string;
@@ -47,10 +49,7 @@ const STATUSES: Record<JobStatus, string> = {
   rejected: 'No incorporado',
   failed: 'Necesita atención',
 };
-const date = (value: string) =>
-  new Intl.DateTimeFormat('es-CL', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Santiago' }).format(
-    new Date(value),
-  );
+const date = (value: string) => formatDateTime(value, 'numeric');
 const REASONS: Record<string, string> = {
   authentication_required: 'El remitente no superó la autenticación de correo.',
   automatic_message: 'Respuesta automática o lista de distribución.',
@@ -140,6 +139,12 @@ export function EmailInboundPanel({ memberId, administrator = false }: { memberI
       setRetrying(null);
     }
   };
+  // A client only needs this card when there is an address to write to: while mail is off it has nothing to offer,
+  // and the refresh and delivery details are for the people who run the workspace.
+  if (!administrator && !state?.configured) return null;
+  const recorded = state?.health
+    ? Object.values(state.health.counts).some(count => count > 0) || Boolean(state.jobs?.length)
+    : false;
   return (
     <section className="email-inbound-panel" aria-labelledby={`email-inbound-${memberId}`}>
       <div className="email-inbound-heading">
@@ -147,9 +152,12 @@ export function EmailInboundPanel({ memberId, administrator = false }: { memberI
           <Mail size={18} />
           Soporte por correo
         </h2>
-        <button type="button" className="icon-button" aria-label="Actualizar correo entrante" onClick={refresh}>
-          <RefreshCw size={16} />
-        </button>
+        {administrator && state && !state.configured && <span className="access-status">Correo apagado</span>}
+        {administrator && (
+          <button type="button" className="icon-button" aria-label="Actualizar correo entrante" onClick={refresh}>
+            <RefreshCw size={16} />
+          </button>
+        )}
       </div>
       {loading && <SkeletonList label="Consultando correo entrante…" rows={2} lines={1} />}
       {error && <p role="alert">{error}</p>}
@@ -173,12 +181,11 @@ export function EmailInboundPanel({ memberId, administrator = false }: { memberI
           </>
         ) : (
           <p>
-            {administrator
-              ? 'La recepción está preparada. Falta conectar el dominio de recepción y el webhook del proveedor antes de activarla.'
-              : 'Por ahora, crea y responde tus solicitudes desde este portal. Tu equipo avisará cuando puedas hacerlo también por correo.'}
+            La recepción por correo está apagada: los clientes crean y responden sus solicitudes desde el portal, y un
+            correo enviado a Daybook no crea ni responde tickets.
           </p>
         ))}
-      {administrator && state?.health && (
+      {administrator && state?.health && (state.configured || recorded) && (
         <div className="email-inbound-health" aria-label="Salud de recepción">
           <div className="email-inbound-counts">
             <span>
@@ -206,7 +213,7 @@ export function EmailInboundPanel({ memberId, administrator = false }: { memberI
                   <div>
                     <strong>
                       {STATUSES[job.status]}
-                      {job.ticketId ? ` · ticket #${job.ticketId}` : ''}
+                      {job.ticketId ? ` · ticket ${ticketNumber(job.ticketId)}` : ''}
                     </strong>
                     <span>
                       {date(job.createdAt)} · {job.attempts} intentos
@@ -242,7 +249,7 @@ export function EmailInboundPanel({ memberId, administrator = false }: { memberI
               <li key={receipt.providerId}>
                 <strong>
                   {receipt.status === 'processed'
-                    ? `Incorporado al ticket #${receipt.ticketId}`
+                    ? `Incorporado al ticket${receipt.ticketId === null ? '' : ` ${ticketNumber(receipt.ticketId)}`}`
                     : 'Correo no incorporado'}
                 </strong>
                 <span>{date(receipt.createdAt)}</span>

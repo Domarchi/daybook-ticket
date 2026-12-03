@@ -1,7 +1,9 @@
 'use client';
+import { type CSSProperties } from 'react';
 import { type Ticket } from '../../lib/types';
-import { isActive } from '../../lib/ticket-status';
-import { Avatar, DeskLink, Priority, Status, since, sla } from './shared';
+import { isActive, isFinished } from '../../lib/ticket-status';
+import { TicketStub } from '../talon';
+import { AssigneeBadge, DeskLink, Priority, Status, since, sla } from './shared';
 
 /**
  * The inbox on narrow screens: one card per ticket instead of a table that scrolls sideways.
@@ -13,12 +15,18 @@ export function TicketCards({
   setSelected,
   now,
   onOpen,
+  arrived,
+  rowIn,
 }: {
   tickets: Ticket[];
   selected: number[];
   setSelected: (ids: number[]) => void;
   now: number;
   onOpen: (ticket: Ticket) => void;
+  /** Tickets que acaban de llegar por el feed en vivo: salen impresos (app/adentro.css). */
+  arrived?: ReadonlySet<number>;
+  /** La cascada de la primera carga (`.db-row-in` de @daybook/design), por ticket. */
+  rowIn?: (id: number) => { className: string; style: CSSProperties } | null;
 }) {
   const allSelected = tickets.length > 0 && tickets.every(ticket => selected.includes(ticket.id));
   return (
@@ -35,8 +43,14 @@ export function TicketCards({
         {tickets.map(ticket => {
           const checked = selected.includes(ticket.id);
           const late = isActive(ticket.status) && sla(ticket, now) === 'Vencido';
+          const printed = arrived?.has(ticket.id);
+          const enter = printed ? null : rowIn?.(ticket.id);
           return (
-            <li key={ticket.id} className={`ticket-card${checked ? ' is-selected' : ''}`}>
+            <li
+              key={ticket.id}
+              className={`ticket-card${checked ? ' is-selected' : ''}${printed ? ' is-printed' : ''}${enter ? ` ${enter.className}` : ''}`}
+              style={enter?.style}
+            >
               <label className="ticket-card-check">
                 <input
                   type="checkbox"
@@ -50,8 +64,9 @@ export function TicketCards({
                 />
               </label>
               <DeskLink className="ticket-card-main" to={{ ticketId: ticket.id }} onNavigate={() => onOpen(ticket)}>
+                {/* El talón con el número; el rombo perforado, solo si ya está solucionado. */}
+                <TicketStub id={ticket.id} punched={isFinished(ticket.status)} />
                 <span className="ticket-card-top">
-                  <span className="ticket-number">#{String(ticket.id).padStart(4, '0')}</span>
                   <Status ticket={ticket} />
                   <Priority priority={ticket.priority} />
                 </span>
@@ -61,14 +76,7 @@ export function TicketCards({
                 </span>
                 <span className="ticket-card-foot">
                   <span className="assignee">
-                    {ticket.assignee ? (
-                      <>
-                        <Avatar name={ticket.assignee} small />
-                        <span>{ticket.assignee.split(' ')[0]}</span>
-                      </>
-                    ) : (
-                      <span className="unassigned">Sin asignar</span>
-                    )}
+                    <AssigneeBadge name={ticket.assignee} />
                   </span>
                   <span className="ticket-card-time">
                     {since(ticket.updatedAt, now) === 'Ahora'

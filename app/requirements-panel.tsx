@@ -10,6 +10,7 @@ import type { FulfillmentListFilter, FulfillmentListItem, FulfillmentSummary } f
 import { ClipboardList, Download } from 'lucide-react';
 import { EmptyState, SkeletonList } from './estados';
 import { DeskLink } from './desk-parts/shared';
+import { ticketNumber as number } from '@/lib/ticket-number';
 import './fulfillment-panel.css';
 
 const FILTERS: { id: FulfillmentListFilter; label: string }[] = [
@@ -27,7 +28,6 @@ type Listing = {
   summary: FulfillmentSummary;
   today: string;
 };
-const number = (id: number) => `#${String(id).padStart(4, '0')}`;
 const requirementName = (id: string | null) => REQUIREMENTS.find(item => item.id === id)?.label ?? 'Requerimiento';
 
 /** "Requerimientos": every followed requirement by stage, with the committed date and whether it is late (F6-B2). */

@@ -10,20 +10,32 @@
 | L4 | «Confirma tu equipo» en el portal: el empleado completa la serie o registra su equipo | #85 |
 | — | Límite de inicio de sesión por IP pensado para oficinas que comparten una IP pública | #86 |
 | — | «Enlace para nueva contraseña» que crea el administrador, porque el correo está apagado | #88 |
-| — | Auditoría propia de ese enlace: «Enlace para nueva contraseña creado» y «Contraseña restablecida» (migración 0018) | #94 |
+| — | Auditoría propia de ese enlace: «Enlace para nueva contraseña creado» y «Contraseña restablecida» (migración 0018) | #94, #95 |
 
 Guías: [administrador](GUIA_ADMINISTRADOR.md) y [empleado](GUIA_EMPLEADO.md). Incidentes: [runbook](RUNBOOK_INCIDENTES.md). Capacidad: [prueba de carga](LOAD_TEST.md).
 
-## Preparado, sin aplicar
+## Migraciones 0017 a 0020: aplicadas
 
-- **L6, serie única en la base (migración 0017):** el código y el ensayo están listos. Aplicarla en producción necesita una ventana y la orden expresa de la persona responsable. Antes hay que correr la comprobación de series repetidas de [EVOLUTION_RELEASE_OPERATOR.md](EVOLUTION_RELEASE_OPERATOR.md). Mientras tanto, el código ya impide series repetidas.
+Aplicadas en producción el 3 de diciembre de 2026 en una sola ventana ([VENTANA_0017_0020.md](VENTANA_0017_0020.md)), con respaldo previo, auditoría y simulación en `PASS`.
+
+- **L6, serie única en la base (0017):** la base ya impide series repetidas en un mismo espacio, además del código.
+- **Auditoría del enlace para nueva contraseña (0018):** «Enlace para nueva contraseña creado» y «Contraseña restablecida» quedan con sus acciones propias (#95).
+
+## Preparado, sin fusionar
+
+Sus migraciones ya están aplicadas; el código se fusiona de a uno.
+
+- **Número de contacto (0019):** pide el celular al invitar, en el CSV y al entrar (#103).
+- **Registro por formulario (0020):** las respuestas del formulario de Google llegan a Daybook y el administrador decide quién entra a Ticket ([REGISTRO_POR_FORMULARIO.md](REGISTRO_POR_FORMULARIO.md)). Llega Apagado (#111).
 
 ## Decisiones pendientes de la persona responsable
 
 - [x] **Recuperar contraseñas:** se eligió el enlace que crea el administrador ([guía](GUIA_ADMINISTRADOR.md#olvidó-su-contraseña)). El correo sigue apagado.
 - [ ] **Capacidad de Neon:** comparar el ritmo de horas activas con el cómputo mensual del plan y decidir si se permite autoescalar sobre 0,25 CU ([LOAD_TEST.md](LOAD_TEST.md)).
 - [ ] **Uso de empresa en Vercel:** revisar que el plan de Vercel permita uso comercial y el volumen de despliegues.
-- [ ] **Grupo piloto:** un área de 10 a 30 personas durante una semana antes de sumar al resto.
+- [x] **Cómo llega a cada persona** (30 nov): enlace personal por correo corporativo con combinación de correspondencia, anuncio previo de cada empresa cliente, dominio propio y piloto antes del resto. Textos y orden en [KIT_LANZAMIENTO.md](KIT_LANZAMIENTO.md).
+- [ ] **Grupo piloto:** elegir el área (10 a 30 personas) y la empresa.
+- [ ] **Dominio propio:** elegir la dirección y configurarla antes del piloto ([DOMINIO_PROPIO.md](DOMINIO_PROPIO.md)).
 
 ## Antes del día del lanzamiento
 
@@ -32,15 +44,15 @@ Guías: [administrador](GUIA_ADMINISTRADOR.md) y [empleado](GUIA_EMPLEADO.md). I
 - [ ] **Respaldos:** hacer un respaldo nuevo y copiarlo **fuera** de este computador.
 - [ ] **Empresas:** crearlas con el nombre que aparecerá en los informes.
 - [ ] **Planillas por grupo:** con ID, tipo y serie de cada equipo. Revisarlas con «Revisar archivo» antes de crear las invitaciones.
-- [ ] **Canal de entrega de los enlaces:** acordar por dónde llegan (correo corporativo, chat). Nunca un archivo compartido.
-- [ ] **Guía del empleado:** enviarla junto con el enlace.
+- [ ] **Anuncio de cada empresa:** enviado al menos un día antes de los enlaces (texto 1 del [kit](KIT_LANZAMIENTO.md)).
+- [ ] **Guía del empleado:** enviarla junto con el anuncio.
 - [ ] **Equipo de soporte:** confirmar quiénes atienden la bandeja la primera semana y que tienen su cuenta activa.
 
 ## El día del lanzamiento
 
-1. **Comprobar producción:** `curl https://daybook-ticket.vercel.app/api/health` (y `?deep=1`).
+1. **Comprobar producción:** `curl https://[dominio]/api/health` (y `?deep=1`), con el dominio propio ya activo.
 2. **Importar** el grupo del día y descargar los enlaces.
-3. **Repartir los enlaces** y la guía del empleado.
+3. **Enviar los enlaces** por correo corporativo, uno por persona (texto 2 del [kit](KIT_LANZAMIENTO.md)).
 4. **Durante el día,** revisar «Invitaciones pendientes» y el filtro «Sin serie» en Equipos.
 5. **Al final del día,** renovar los enlaces vencidos de quienes no alcanzaron a entrar.
 

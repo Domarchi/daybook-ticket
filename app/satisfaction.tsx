@@ -129,7 +129,7 @@ export function TicketSatisfactionPanel({
     <section className="ticket-satisfaction" aria-labelledby={`satisfaction-${ticketId}`}>
       <div>
         <h2 id={`satisfaction-${ticketId}`}>¿Cómo fue la atención?</h2>
-        <p>Este ticket fue resuelto. Cuéntanos cómo te fue con el equipo de Daybook.</p>
+        <p>Este ticket está solucionado. Cuéntanos cómo te fue con el equipo de Daybook.</p>
       </div>
       <div className="satisfaction-stars" role="group" aria-label="Calificación de 1 a 5">
         <span className="sr-only">Selecciona una calificación</span>

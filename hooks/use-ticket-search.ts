@@ -108,6 +108,8 @@ export function useTicketSearch(
   };
   return {
     ...page,
+    /** La búsqueda, los filtros y la página que se ven: otra clave es otra vista (no se animan sus filas). */
+    viewKey: key,
     loading: enabled && (result.key !== key || result.loading),
     error: result.key === key ? result.error : '',
     index,

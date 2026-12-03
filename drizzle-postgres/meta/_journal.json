@@ -134,6 +134,20 @@
       "when": 1793912011000,
       "tag": "0018_security_audit_reset_actions",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1793912012000,
+      "tag": "0019_member_contact_phone",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1793912013000,
+      "tag": "0020_form_access_requests",
+      "breakpoints": true
     }
   ]
 }

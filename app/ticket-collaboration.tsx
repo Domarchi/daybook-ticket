@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { readDaybookJson } from '@/lib/browser-json';
 import { domainResponseValidator } from '@/lib/domain-response';
 import { daybookFetch } from '@/lib/browser-request';
@@ -19,10 +20,7 @@ type MessageContextResponse = {
   nextAnchorId: number | null;
 };
 type Page<T> = { items: T[]; total: number; nextCursor: string | null };
-const date = (value: string) =>
-  new Intl.DateTimeFormat('es-CL', { timeZone: 'America/Santiago', dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(value),
-  );
+const date = (value: string) => formatDateTime(value);
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null),

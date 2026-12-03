@@ -77,6 +77,16 @@ export const REVIEWED_EVOLUTION_MIGRATIONS = Object.freeze([
     when: 1793912011000,
     hash: '6803d6fe9620df6e771f5434379d3f41484de85c90f737121dfe4d6f420912da',
   }),
+  Object.freeze({
+    tag: '0019_member_contact_phone',
+    when: 1793912012000,
+    hash: '99815910b6bb4ea17fd64a9679aad5834903cd5b964e519c25305547c67c5d3c',
+  }),
+  Object.freeze({
+    tag: '0020_form_access_requests',
+    when: 1793912013000,
+    hash: '51ef54c0912e5944555f5cbb87df23f433d5f200a6c98a7dd154c9f7d3b6bfbb',
+  }),
 ]);
 export const EVOLUTION_PINNED_MIGRATIONS = Object.freeze([
   ...RELIABILITY_PINNED_MIGRATIONS,
@@ -93,7 +103,10 @@ export function evolutionConfirmTarget(through) {
   return `${BASE_TARGET}:through-${through}`;
 }
 function targetIndex(through) {
-  guard(typeof through === 'string' && /^(000[7-9]|001[0-8])$/.test(through), 'explicit_evolution_prefix_required');
+  guard(
+    typeof through === 'string' && /^(000[7-9]|001[0-9]|0020)$/.test(through),
+    'explicit_evolution_prefix_required',
+  );
   return Number(through);
 }
 export function validateEvolutionCliArguments(args, environment) {
@@ -326,7 +339,7 @@ function safeDefaults(table, columns) {
 /** Reviewed hash validation is also mandatory. This additional grammar rejects data writes and destructive DDL. */
 export function analyzeEvolutionSql(index, sql) {
   guard(
-    Number.isInteger(index) && index >= 7 && index <= 18 && typeof sql === 'string' && !sql.includes('\0'),
+    Number.isInteger(index) && index >= 7 && index <= 20 && typeof sql === 'string' && !sql.includes('\0'),
     'invalid_evolution_sql',
   );
   const plan = {

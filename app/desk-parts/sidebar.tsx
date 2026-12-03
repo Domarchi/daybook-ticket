@@ -2,7 +2,9 @@
 import {
   Activity,
   ArrowUpRight,
+  BarChart3,
   BookOpen,
+  ChevronRight,
   Clock3,
   Headphones,
   Inbox,
@@ -12,7 +14,6 @@ import {
   LayoutDashboard,
   LifeBuoy,
   Settings,
-  ShieldCheck,
   SlidersHorizontal,
   Users,
   X,
@@ -20,9 +21,12 @@ import {
 import { type Workspace } from '../../lib/types';
 import { ROLE_LABELS } from '../access-panel';
 import Brand from '../brand';
-import { WorkspaceSwitcher } from '../workspace-navigation';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { workspaceIdFromPath } from '../../lib/workspace-model';
 import { cloneElement, useEffect, useRef, type ReactElement, type ReactNode } from 'react';
-import { initials, View } from './shared';
+import { Cifra, initials, View } from './shared';
+import { useRailMarker } from '@/hooks/use-movimiento';
 import { ThemeCycleButton, type ThemePreference } from '../evolution-controls';
 
 /**
@@ -63,6 +67,9 @@ export function Sidebar({
   onChooseTheme: (theme: ThemePreference) => void;
 }) {
   const ref = useRef<HTMLElement>(null);
+  // «Mis espacios» sabe de qué espacio vienes y ofrece volver a él. Sale de la ruta, igual en el servidor y en el
+  // navegador, para no descuadrar la hidratación.
+  const workspacesHref = `/workspaces?from=${encodeURIComponent(workspaceIdFromPath(usePathname() ?? '/'))}`;
   // Abierto el cajón: el foco entra al primer destino un cuadro después (ya visible), Tab queda dentro,
   // Escape lo cierra, la página de atrás no se desplaza y al cerrar el foco vuelve al botón que lo abrió.
   useEffect(() => {
@@ -107,6 +114,8 @@ export function Sidebar({
     };
   }, [open, onClose]);
   const overdue = counts.overdue ?? 0;
+  // La raya dorada (@daybook/design 0.11) se desliza a la fila marcada, también de una sección a otra.
+  const marker = useRailMarker(view);
   return (
     <aside
       ref={ref}
@@ -124,19 +133,24 @@ export function Sidebar({
           <Brand dark />
         </button>
       </div>
-      <div className="workspace">
+      {/* El espacio actual, una sola vez: tocarlo abre «Mis espacios» para cambiar a otro. Antes había además un
+          selector y un enlace de 18 px más abajo que repetían lo mismo. */}
+      <Link href={workspacesHref} className="workspace">
         <span className="workspace-icon">
           <Headphones size={18} aria-hidden="true" />
         </span>
         <div>
           {data.workspaceName || data.settings.brandName}
           <small>Centro de soporte compartido</small>
+          {/* El nombre accesible empieza con lo que se ve (WCAG 2.5.3) y termina diciendo a dónde lleva. */}
+          <span className="sr-only">. Cambiar de espacio</span>
         </div>
-        <ShieldCheck size={16} aria-hidden="true" />
-      </div>
+        <ChevronRight size={16} aria-hidden="true" />
+      </Link>
       {/* La lista común de la familia; se desplaza ella sola (con sombra cuando hay más filas) y el pie queda
           siempre a la vista. */}
       <div className="db-rail-scroll">
+        <span ref={marker} className="db-rail-marker" aria-hidden="true" />
         <nav className="db-rail-nav" aria-label="Navegación principal">
           <p className="db-rail-section">Espacio de trabajo</p>
           <RailLink view="overview" current={view} go={go} icon={<LayoutDashboard />} label="Resumen" />
@@ -145,7 +159,8 @@ export function Sidebar({
             current={view}
             go={go}
             icon={<Inbox />}
-            label="Bandeja de entrada"
+            // «Bandeja de entrada» no cabe junto al número en 232 px; el título de la vista la nombra entera.
+            label="Bandeja"
             count={counts.active}
           />
           <RailLink view="contacts" current={view} go={go} icon={<Users />} label="Contactos" />
@@ -163,7 +178,7 @@ export function Sidebar({
             <RailLink view="operations" current={view} go={go} icon={<Clock3 />} label="Atención y reparto" />
           )}
           {isAdmin && (
-            <RailLink view="metrics" current={view} go={go} icon={<Activity />} label="Métricas del equipo" />
+            <RailLink view="metrics" current={view} go={go} icon={<BarChart3 />} label="Métricas del equipo" />
           )}
         </nav>
         <nav className="db-rail-nav" aria-label="Vistas rápidas">
@@ -191,14 +206,13 @@ export function Sidebar({
                   {overdue}
                 </span>
               ) : (
-                <span className="db-rail-count">{counts[queue]}</span>
+                <span className="db-rail-count">
+                  <Cifra value={counts[queue] ?? 0} />
+                </span>
               )}
             </button>
           ))}
         </nav>
-        <div className="sidebar-workspaces">
-          <WorkspaceSwitcher />
-        </div>
         <nav className="db-rail-nav" aria-label="Cuenta y ayuda">
           <hr className="db-rail-divider" />
           <RailLink view="account" current={view} go={go} icon={<Settings />} label="Configuración" />
@@ -266,7 +280,11 @@ function RailLink({
     >
       {cloneElement(icon, { size: 18 })}
       <span className="db-rail-link__label">{label}</span>
-      {count !== undefined && <span className="db-rail-count">{count}</span>}
+      {count !== undefined && (
+        <span className="db-rail-count">
+          <Cifra value={count} />
+        </span>
+      )}
       {trailing}
     </button>
   );

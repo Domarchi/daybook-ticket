@@ -59,6 +59,9 @@ export const members = pgTable(
     invitedBy: text('invitedBy'),
     createdAt: text('createdAt').notNull(),
     updatedAt: text('updatedAt').notNull(),
+    /** 0019: contact phone as +56 9 XXXX XXXX (lib/contact-phone.ts) and when the person last confirmed it. */
+    phone: text('phone'),
+    phoneConfirmedAt: text('phoneConfirmedAt'),
   },
   t => [
     uniqueIndex('members_organization_email').on(t.organizationId, t.email),

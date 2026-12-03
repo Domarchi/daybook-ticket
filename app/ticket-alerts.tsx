@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDateTime, formatDate } from '@/lib/date-format';
 import { useEffect, useId, useRef, useState } from 'react';
 import {
   AlarmClock,
@@ -10,6 +11,7 @@ import {
   MessageSquare,
   Monitor,
   Ticket,
+  UserCheck,
   Volume2,
   VolumeX,
   X,
@@ -20,6 +22,7 @@ import { SUPPORT_EVENT_LABELS } from '@/lib/notification-event-labels';
 import { PushMenu } from './push-menu';
 import './ticket-alerts.css';
 import { EmptyState, SkeletonList } from './estados';
+import { ticketNumber } from '@/lib/ticket-number';
 
 const alertTitle = (item: TicketAlert) =>
   item.event === 'ticket_created'
@@ -29,14 +32,11 @@ const alertTitle = (item: TicketAlert) =>
       : item.event === 'escalation' ||
           item.event === 'satisfaction_requested' ||
           item.event === 'member_mentioned' ||
-          item.event === 'ticket_followed_update'
+          item.event === 'ticket_followed_update' ||
+          item.event === 'ticket_assigned'
         ? SUPPORT_EVENT_LABELS[item.event]
         : 'Nuevo mensaje';
-const ticketNumber = (id: number) => `#${String(id).padStart(4, '0')}`;
-const alertDate = (value: string) =>
-  new Intl.DateTimeFormat('es', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(
-    new Date(value),
-  );
+const alertDate = (value: string) => formatDateTime(value, 'compact');
 const dateGroup = (value: string) => {
   const date = new Date(value),
     today = new Date(),
@@ -44,13 +44,15 @@ const dateGroup = (value: string) => {
   yesterday.setDate(today.getDate() - 1);
   if (date.toDateString() === today.toDateString()) return 'Hoy';
   if (date.toDateString() === yesterday.toDateString()) return 'Ayer';
-  return new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long', year: 'numeric' }).format(date);
+  return formatDate(date, 'long');
 };
 const alertIcon = (item: TicketAlert, size: number) =>
   item.event === 'ticket_created' ? (
     <Ticket size={size} />
   ) : item.event === 'reminder' ? (
     <AlarmClock size={size} />
+  ) : item.event === 'ticket_assigned' ? (
+    <UserCheck size={size} />
   ) : (
     <MessageSquare size={size} />
   );
@@ -190,9 +192,6 @@ export function TicketAlerts({
             Safari de tu computador.
           </p>
         )}
-        {alerts.push.status === 'unconfigured' && (
-          <p>Los avisos con la página cerrada aún no están disponibles. Los avisos dentro de Daybook siguen activos.</p>
-        )}
         {alerts.push.status === 'blocked' && (
           <p>Permite las notificaciones en los ajustes de este sitio en tu navegador y vuelve a esta página.</p>
         )}
@@ -315,6 +314,10 @@ export function TicketAlerts({
               title={alerts.filter === 'unread' ? 'Estás al día' : 'Aún no hay avisos'}
             />
           )}
+          {/* Mientras llegan más avisos se dibuja su silueta, no un «Cargando…» suelto. */}
+          {alerts.hasMore && alerts.loading && alerts.items.length > 0 && (
+            <SkeletonList label="Cargando más avisos…" rows={2} lines={1} />
+          )}
           {alerts.hasMore && (
             <button
               type="button"
@@ -322,17 +325,15 @@ export function TicketAlerts({
               onClick={alerts.loadMore}
               disabled={alerts.loading || alerts.saving}
             >
-              {alerts.loading ? (
-                <>
-                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
-                  Cargando…
-                </>
-              ) : (
-                'Ver más avisos'
-              )}
+              Ver más avisos
             </button>
           )}
-          <p className="ticket-alert-persistence">Tu lectura se sincroniza entre tus dispositivos.</p>
+          <p className="ticket-alert-persistence">
+            Tu lectura se sincroniza entre tus dispositivos.
+            {/* Said here, where the person looks at their alerts, not as a banner on every screen. */}
+            {alerts.push.status === 'unconfigured' &&
+              ' Los avisos con la página cerrada aún no están disponibles; los avisos dentro de Daybook siguen activos.'}
+          </p>
         </section>
       )}
 

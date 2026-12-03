@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { describeFulfillmentEvent } from '../lib/fulfillment-display';
 
 import { useEffect, useState, type FormEvent } from 'react';
@@ -7,6 +8,7 @@ import type { Member, Ticket } from '@/lib/types';
 import { Combobox } from './combobox';
 import { clientRequest, ClientRequestError } from '@/lib/client-request';
 import { SkeletonList } from './estados';
+import { assigneesAlongHistory, historyStatusLabel } from '@/lib/ticket-status';
 
 export type CompanyItem = { id: string; name: string; createdAt: string; updatedAt: string };
 export type RunAction = (
@@ -22,8 +24,8 @@ type Activity = {
   afterValue: string | null;
   createdAt: string;
 };
-const date = (value: string) =>
-  new Intl.DateTimeFormat('es-CL', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+const date = (value: string) => formatDateTime(value);
+const STORED_STATUSES = ['open', 'pending', 'resolved', 'closed'];
 const actionLabels: Record<string, string> = {
   automation_applied: 'Regla interna aplicada',
   task_template_applied: 'Plantilla de tareas aplicada',
@@ -62,7 +64,7 @@ const actionLabels: Record<string, string> = {
   reply_created: 'Respuesta registrada',
   note_created: 'Nota interna registrada',
   reopened: 'Ticket reabierto',
-  resolved: 'Ticket resuelto',
+  resolved: 'Ticket solucionado',
   updated: 'Ticket actualizado',
 };
 
@@ -204,15 +206,20 @@ export function TicketCompanyLink({
 
 export function TicketActivity({
   ticketId,
+  assigneeMemberId,
   members,
   companies,
 }: {
   ticketId: number;
+  assigneeMemberId: string | null;
   members: Member[];
   companies: CompanyItem[];
 }) {
   const [events, setEvents] = useState<Activity[]>([]);
-  const displayValue = (action: string, value: string | null) => {
+  const assignees = assigneesAlongHistory(events, assigneeMemberId);
+  const displayValue = (action: string, value: string | null, assignee: string | null) => {
+    // A stored state, in a status change or in the creation entry, reads as everywhere else on the desk.
+    if (value && STORED_STATUSES.includes(value)) return historyStatusLabel(value, assignee);
     if (action === 'isTest') return value === 'true' ? 'Prueba' : 'Uso real';
     if (action.startsWith('fulfillment')) return describeFulfillmentEvent(action, value);
     if (action === 'automatic_assignment') {
@@ -236,10 +243,6 @@ export function TicketActivity({
     if (action === 'customerCompanyId')
       return value ? companies.find(company => company.id === value)?.name || 'Empresa anterior' : 'Sin empresa';
     const labels: Record<string, string> = {
-      open: 'Abierto',
-      pending: 'En espera (retirado)',
-      resolved: 'Solucionado',
-      closed: 'Cerrado',
       low: 'Baja',
       normal: 'Normal',
       high: 'Alta',
@@ -294,7 +297,7 @@ export function TicketActivity({
         <SkeletonList label="Cargando actividad…" rows={3} lines={1} />
       ) : events.length ? (
         <ol>
-          {events.map(event => (
+          {events.map((event, index) => (
             <li key={event.id}>
               <div>
                 <strong>{actionLabels[event.action] || 'Actualización del ticket'}</strong>
@@ -305,8 +308,11 @@ export function TicketActivity({
                 {(event.beforeValue !== null || event.afterValue !== null) && (
                   <span>
                     {' '}
-                    · {event.beforeValue !== null ? `${displayValue(event.action, event.beforeValue)} → ` : ''}
-                    {displayValue(event.action, event.afterValue)}
+                    ·{' '}
+                    {event.beforeValue !== null
+                      ? `${displayValue(event.action, event.beforeValue, assignees[index])} → `
+                      : ''}
+                    {displayValue(event.action, event.afterValue, assignees[index])}
                   </span>
                 )}
               </p>

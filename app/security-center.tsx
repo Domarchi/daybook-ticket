@@ -1,4 +1,5 @@
 'use client';
+import { formatDateTime } from '@/lib/date-format';
 import { daybookFetch } from '@/lib/browser-request';
 import { readDaybookJson } from '@/lib/browser-json';
 import { securityResponseValid } from '@/lib/security-response';
@@ -542,7 +543,7 @@ export function SecurityCenter({
                   <div>
                     <strong>{session.label}</strong>
                     <small>
-                      Inicio: {new Date(session.createdAt).toLocaleString('es-CL')}
+                      Inicio: {formatDateTime(session.createdAt)}
                       {session.current ? ' · Esta sesión' : ''}
                     </small>
                   </div>
@@ -778,9 +779,7 @@ export function SecurityHealthPanel({ memberId }: { memberId: string }) {
                     <strong>{job.name}</strong>
                     <p>
                       Última pasada correcta:{' '}
-                      {job.lastSucceededAt
-                        ? new Date(job.lastSucceededAt).toLocaleString('es-CL')
-                        : 'Aún no registrada'}
+                      {job.lastSucceededAt ? formatDateTime(job.lastSucceededAt) : 'Aún no registrada'}
                     </p>
                     {job.lastErrorCode && <p>Revisión pendiente: {job.lastErrorCode}</p>}
                   </div>
@@ -809,7 +808,7 @@ export function SecurityHealthPanel({ memberId }: { memberId: string }) {
                   <li key={event.id}>
                     <strong>{actions[event.action] || 'Acción de seguridad'}</strong>
                     <span>{event.actorName}</span>
-                    <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString('es-CL')}</time>
+                    <time dateTime={event.createdAt}>{formatDateTime(event.createdAt)}</time>
                   </li>
                 ))}
               </ul>

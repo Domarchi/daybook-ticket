@@ -27,6 +27,7 @@ export type NotificationEvent =
   | 'satisfaction_requested'
   | 'member_mentioned'
   | 'ticket_followed_update'
+  | 'ticket_assigned'
   | 'service_due';
 export type NotificationStatus =
   'awaiting_configuration' | 'queued' | 'processing' | 'accepted' | 'failed' | 'unknown' | 'cancelled';
@@ -92,6 +93,7 @@ const EVENTS: NotificationEvent[] = [
   'satisfaction_requested',
   'member_mentioned',
   'ticket_followed_update',
+  'ticket_assigned',
   'service_due',
 ];
 const DELIVERY_STATUSES: DeliveryStatus[] = [
@@ -122,6 +124,11 @@ function configuration() {
     /* An absent or invalid URL is unconfigured, never inferred from a request. */
   }
   return { apiKey, sender, siteUrl, configured: Boolean(apiKey && sender && siteUrl) };
+}
+
+/** Whether «Olvidé mi contraseña» can send its link: the same check the auth route makes before accepting one. */
+export function recoveryMailConfigured(): boolean {
+  return configuration().configured;
 }
 
 /** Add these statements to the SAME transaction as the ticket/message/member change. */
@@ -303,6 +310,7 @@ function makePayload(row: OutboxRow, recipient: Recipient, from: string, siteUrl
   const messages: Record<NotificationEvent, string> = {
     member_mentioned: `Te mencionaron en una nota interna de ${label.toLowerCase()}. Consulta el portal para verla.`,
     ticket_followed_update: `${label} tiene una actualización pública. Consulta el portal para continuar.`,
+    ticket_assigned: `Te asignaron ${label.toLowerCase()}. Revisa la conversación en Daybook Ticket.`,
     ticket_created: `${label} fue creado. Puedes consultar su estado y responder desde Daybook Ticket.`,
     agent_replied: `${label} tiene una nueva respuesta del equipo de soporte.`,
     client_replied: `${label} tiene una nueva respuesta del cliente.`,
@@ -312,7 +320,7 @@ function makePayload(row: OutboxRow, recipient: Recipient, from: string, siteUrl
       'Solicitaste restablecer tu contraseña de Daybook Ticket. Usa el enlace para elegir una nueva. Si no lo solicitaste, puedes ignorar este correo.',
     reminder: `${label} requiere atención. Revisa la conversación y sus plazos en Daybook Ticket.`,
     escalation: `${label} necesita apoyo del equipo. Revisa la atención y el plazo en Daybook Ticket.`,
-    satisfaction_requested: `${label} fue resuelto. Cuéntanos cómo fue la atención desde Daybook Ticket.`,
+    satisfaction_requested: `${label} fue solucionado. Cuéntanos cómo fue la atención desde Daybook Ticket.`,
     service_due:
       'Un equipo o contrato requiere revisión de su vencimiento. Consulta la ficha privada de servicios desde Daybook Ticket.',
   };
