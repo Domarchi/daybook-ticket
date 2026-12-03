@@ -50,8 +50,11 @@ export function chatDayKey(createdAt: string): string {
   return ['year', 'month', 'day'].map(type => parts.find(part => part.type === type)?.value).join('-');
 }
 
+/** «Miércoles, 2 de diciembre de 2026»: only the first letter in capitals, as a sentence. */
 export function chatDateLabel(createdAt: string): string {
-  return Number.isFinite(Date.parse(createdAt)) ? dayLabel.format(new Date(createdAt)) : 'Fecha no disponible';
+  if (!Number.isFinite(Date.parse(createdAt))) return 'Fecha no disponible';
+  const label = dayLabel.format(new Date(createdAt));
+  return label.charAt(0).toLocaleUpperCase('es-CL') + label.slice(1);
 }
 
 export function chatTimeLabel(createdAt: string): string {

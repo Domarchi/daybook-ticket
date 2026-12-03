@@ -38,7 +38,7 @@
 .ticket-chat-viewport { flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; padding: 18px 22px 26px; background-color: var(--chat-bg); background-image: radial-gradient(#8d8b781c .7px, transparent .7px); background-size: 15px 15px; scrollbar-width: thin; scrollbar-color: var(--chat-control) transparent; }
 .ticket-chat-day { display: flex; flex-direction: column; gap: 10px; }
 .ticket-chat-date { display: flex; justify-content: center; margin: 6px 0 13px; }
-.ticket-chat-date span { padding: 6px 12px; border: 1px solid var(--chat-line); border-radius: var(--db-radius-pill); background: var(--chat-surface); color: var(--chat-muted); font-size: var(--db-text-overline); font-weight: var(--db-weight-medium); text-transform: capitalize; box-shadow: 0 1px 2px #00000005; }
+.ticket-chat-date span { padding: 6px 12px; border: 1px solid var(--chat-line); border-radius: var(--db-radius-pill); background: var(--chat-surface); color: var(--chat-muted); font-size: var(--db-text-overline); font-weight: var(--db-weight-medium); box-shadow: 0 1px 2px #00000005; }
 .ticket-chat-message { display: flex; justify-content: flex-start; min-width: 0; scroll-margin: 20px; }
 .ticket-chat-message.is-own { justify-content: flex-end; }
 .ticket-chat-bubble { min-width: 130px; max-width: 84%; padding: 12px 15px 8px; background: var(--chat-surface); border: 1px solid var(--chat-line); border-radius: var(--db-radius-small) var(--db-radius-pill) var(--db-radius-pill); box-shadow: 0 2px 2px #00000004; overflow-wrap: anywhere; }

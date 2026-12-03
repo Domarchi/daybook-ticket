@@ -20,7 +20,8 @@ function ResultsTable({ title, rows }: { title: string; rows: SatisfactionAggreg
         <h3>{title}</h3>
       </div>
       {rows.length ? (
-        <div className="satisfaction-table-wrap">
+        // A keyboard can reach and scroll the table when it is wider than the screen (axe scrollable-region-focusable).
+        <div className="satisfaction-table-wrap" tabIndex={0} role="region" aria-label={title}>
           <table>
             <thead>
               <tr>

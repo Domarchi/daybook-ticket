@@ -30,6 +30,7 @@ import { type Ticket, type Workspace } from '../lib/types';
 import ClientPortal from './client-portal';
 import { LiveStatus } from './live-status';
 import { TicketAlerts } from './ticket-alerts';
+import { CONTENT_ID, SkipLink } from './skip-link';
 import { View, request, Modal, PRIORITY, views, Avatar, ReplyTarget, SignOutDialog } from './desk-parts/shared';
 import { isFinished, statusLabel } from '../lib/ticket-status';
 import { ticketNumber } from '../lib/ticket-number';
@@ -472,6 +473,8 @@ export default function Desk({
     );
   return (
     <div className="app-shell">
+      {/* «Saltar al contenido», the first stop of the Tab key, before the menu. */}
+      <SkipLink />
       {/* El mesón del acceso, quieto, detrás del área de trabajo (app/fondo-meson.css). */}
       <CounterBackground />
       <Sidebar
@@ -527,10 +530,10 @@ export default function Desk({
             <Avatar name={viewerName} small />
           </div>
         </header>
-        <div className="content">
+        <div className="content" id={CONTENT_ID} tabIndex={-1}>
           <div className="workspace-sync">
             <LiveStatus connection={connection} />
-            {data.viewer && <TicketAlerts alerts={alerts} onOpen={openAlert} />}
+            {data.viewer && <TicketAlerts alerts={alerts} onOpen={openAlert} currentTicketId={ticketId} />}
           </div>
           {/* La vista nueva entra con el fundido común (db-view-enter); la key es la vista, no los datos. */}
           <div className="db-view-enter" key={ticketId ? `ticket:${ticketId}` : view}>

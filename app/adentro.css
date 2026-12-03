@@ -135,7 +135,9 @@
 .bar-track {
   background: var(--db-bg);
 }
+/* Las barras van en el dorado de la marca (en oscuro, su versión clara), no en un azul ajeno a la paleta. */
 .bar-track > span {
+  background: var(--db-brand);
   transform-origin: 0 50%;
   animation: adentro-llena 280ms var(--db-ease-out) backwards;
   transition: transform 300ms var(--db-ease-out);

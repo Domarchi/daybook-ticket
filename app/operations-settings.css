@@ -24,7 +24,7 @@
   min-width:0;
 }
 
-.ops-section-heading h3,.ops-my-heading h3{
+.ops-section-heading h2,.ops-my-heading h2{
   margin:0;
   font-size:var(--db-text-heading);
   font-weight:var(--db-weight-semibold);
@@ -559,7 +559,7 @@
   margin-bottom:16px;
 }
 
-.ops-editor-title h4{
+.ops-editor-title h3{
   margin:0;
   font-size:var(--db-text-body);
 }
@@ -713,7 +713,7 @@
   min-width:0;
 }
 
-.ops-my-heading h3{
+.ops-my-heading h2{
   font-size:var(--db-text-body);
 }
 
@@ -768,7 +768,7 @@
     width:100%;
     justify-content:center;
   }
-  .ops-section-heading h3{
+  .ops-section-heading h2{
     font-size:var(--db-text-emphasis);
   }
   .ops-section-icon{
@@ -894,4 +894,9 @@
   .ops-spin{
     animation:none;
   }
+}
+
+/* En el Resumen, «Tu disponibilidad» va sobre la cuadrícula: el mismo aire que hay entre sus paneles. */
+.ops-my-availability + .overview-grid{
+  margin-top:20px;
 }

@@ -1,12 +1,17 @@
 'use client';
 import { CheckCircle2, ChevronRight } from 'lucide-react';
 import { solvedCount } from '../../lib/ticket-status';
+import { countOf } from '../../lib/plural';
 import { type Ticket, type Workspace } from '../../lib/types';
 import { since, Avatar, Status, Empty } from './shared';
 
 export function Overview({ data, now, onOpen }: { data: Workspace; now: number; onOpen: (t: Ticket) => void }) {
   const total = data.ticketCounts?.all ?? data.tickets.length;
+  // The ring counts every finished ticket: solved plus closed. The caption splits them, so it matches the
+  // «Solucionados» card above (solved only) instead of contradicting it.
   const resolved = data.ticketCounts ? solvedCount(data.ticketCounts) : 0;
+  const solvedOnly = data.ticketCounts?.resolved ?? 0,
+    closedOnly = data.ticketCounts?.closed ?? 0;
   return (
     <div className="overview-grid">
       <section className="panel">
@@ -17,7 +22,7 @@ export function Overview({ data, now, onOpen }: { data: Workspace; now: number; 
         <div className="bar-chart">
           {[
             ...new Set([...data.settings.departments, ...(data.ticketDepartments ?? []).map(item => item.department)]),
-          ].map((d, i) => {
+          ].map(d => {
             const n = data.ticketDepartments?.find(item => item.department === d)?.total ?? 0;
             return (
               <div className="bar-row" key={d}>
@@ -27,12 +32,8 @@ export function Overview({ data, now, onOpen }: { data: Workspace; now: number; 
                 </div>
                 <div className="bar-track">
                   {/* Todo el ancho, escalado a su parte: se llena al abrir con transform (app/adentro.css). */}
-                  <span
-                    style={{
-                      transform: `scaleX(${total ? n / total : 0})`,
-                      background: ['#6375d6', '#94afa6', '#c8d58b'][i % 3],
-                    }}
-                  />
+                  {/* Una sola medida, un solo color: el dorado de la marca (claro y oscuro, app/adentro.css). */}
+                  <span style={{ transform: `scaleX(${total ? n / total : 0})` }} />
                 </div>
               </div>
             );
@@ -61,11 +62,12 @@ export function Overview({ data, now, onOpen }: { data: Workspace; now: number; 
             </svg>
             <div>
               <strong>{total ? Math.round((resolved / total) * 100) : 0}%</strong>
-              <span>solucionados</span>
+              <span>terminados</span>
             </div>
           </div>
           <p>
-            {resolved} de {total} tickets.
+            {resolved} de {countOf(total, 'ticket', 'tickets')} terminados:{' '}
+            {countOf(solvedOnly, 'solucionado', 'solucionados')} y {countOf(closedOnly, 'cerrado', 'cerrados')}.
           </p>
         </div>
       </section>

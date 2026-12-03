@@ -1,5 +1,6 @@
 'use client';
 import { formatDateTime } from '@/lib/date-format';
+import { pluralWord } from '@/lib/plural';
 import { daybookFetch } from '@/lib/browser-request';
 
 import { useRef, useState, type FormEvent } from 'react';
@@ -51,6 +52,10 @@ async function request<T = unknown>(path: string, method: string, body: unknown)
 
 export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolean; run: Run }) {
   const [creating, setCreating] = useState(false);
+  const active = data.members.filter(member => member.status !== 'revoked');
+  const teamCount = active.filter(member => member.role !== 'client').length,
+    clientCount = active.filter(member => member.role === 'client').length,
+    invitedCount = data.members.filter(member => member.status === 'invited').length;
   const [importing, setImporting] = useState(false);
   // When the list was opened: enough to tell which links still work, without re-rendering every minute.
   const [now] = useState(() => new Date());
@@ -198,22 +203,18 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
       <div className="access-summary">
         <div>
           <Users size={21} />
-          <strong>
-            {data.members.filter(member => member.role !== 'client' && member.status !== 'revoked').length}
-          </strong>
-          <span>personas en el equipo</span>
+          <strong>{teamCount}</strong>
+          <span>{pluralWord(teamCount, 'persona en el equipo', 'personas en el equipo')}</span>
         </div>
         <div>
           <UserPlus size={21} />
-          <strong>
-            {data.members.filter(member => member.role === 'client' && member.status !== 'revoked').length}
-          </strong>
-          <span>clientes con acceso</span>
+          <strong>{clientCount}</strong>
+          <span>{pluralWord(clientCount, 'cliente con acceso', 'clientes con acceso')}</span>
         </div>
         <div>
           <Mail size={21} />
-          <strong>{data.members.filter(member => member.status === 'invited').length}</strong>
-          <span>invitaciones pendientes</span>
+          <strong>{invitedCount}</strong>
+          <span>{pluralWord(invitedCount, 'invitación pendiente', 'invitaciones pendientes')}</span>
         </div>
       </div>
       {creating && (

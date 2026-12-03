@@ -48,7 +48,11 @@ test('va fijo detrás del área de trabajo, sin puntero, y no se imprime', async
   assert.match(hoja, /@media \(max-width: 750px\)/, 'en el teléfono va más ralo');
 
   const desk = await read('app/desk.tsx');
-  assert.match(desk, /<div className="app-shell">\s*\{\/\*[^]*?\*\/\}\s*<CounterBackground \/>\s*<Sidebar/);
+  // Only «Saltar al contenido» (hidden until focused) may come before it: the first stop of the Tab key.
+  assert.match(
+    desk,
+    /<div className="app-shell">\s*(?:\{\/\*[^]*?\*\/\}\s*<SkipLink \/>\s*)?\{\/\*[^]*?\*\/\}\s*<CounterBackground \/>\s*<Sidebar/,
+  );
   const layout = await read('app/layout.tsx');
   assert.ok(
     layout.indexOf("import './fondo-meson.css';") > layout.indexOf("import './evolution-theme.css';"),

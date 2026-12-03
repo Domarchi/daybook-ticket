@@ -1,5 +1,6 @@
 'use client';
 import { Fragment, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useKeyboardHints } from '@/hooks/use-keyboard-hints';
 import { Bold, Italic, Link, List, ListOrdered, Code, Eye, Pencil, Type } from 'lucide-react';
 import { formatSelection, messageBlocks, messageInlineParts, type MessageFormat } from '@/lib/message-format';
 
@@ -81,6 +82,14 @@ export function MessageEditor({
   const inputId = id || `${editorId}-input`;
   const formatId = `${editorId}-format`;
   const helpId = `${editorId}-help`;
+  const hints = useKeyboardHints();
+  // The compact composer's shortcut hint names the right key for this computer and disappears on a touch phone.
+  const help = compact
+    ? hints.show
+      ? `Enter para una nueva línea · ${hints.mod} + Enter para enviar.`
+      : ''
+    : 'Formato sencillo y enlaces seguros. El mensaje se envía cuando pulses el botón de envío.';
+  const describedBy = [help ? helpId : '', errorId || ''].filter(Boolean).join(' ') || undefined;
 
   useLayoutEffect(() => {
     const input = area.current;
@@ -213,7 +222,7 @@ export function MessageEditor({
           ref={area}
           id={inputId}
           aria-label={label}
-          aria-describedby={errorId ? `${helpId} ${errorId}` : helpId}
+          aria-describedby={describedBy}
           aria-invalid={errorId ? true : undefined}
           aria-keyshortcuts={compact ? 'Control+Enter Meta+Enter' : undefined}
           required
@@ -248,11 +257,11 @@ export function MessageEditor({
           }}
         />
       )}
-      <small className="message-editor-help" id={helpId}>
-        {compact
-          ? 'Enter para una nueva línea · Ctrl/⌘ + Enter para enviar.'
-          : 'Formato sencillo y enlaces seguros. El mensaje se envía cuando pulses el botón de envío.'}
-      </small>
+      {help && (
+        <small className="message-editor-help" id={helpId}>
+          {help}
+        </small>
+      )}
     </div>
   );
 }

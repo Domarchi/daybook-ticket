@@ -172,16 +172,16 @@ export function SecurityCenter({
                     : 'Protege tu acceso con una aplicación autenticadora y códigos de recuperación.'}
               </p>
               <div className="security-badges">
-                <span>{status.enabled ? 'Doble factor activado' : 'Doble factor pendiente'}</span>
-                <span>{status.policy.requireStaffMfa ? 'Obligatorio para el equipo' : 'Activación gradual'}</span>
-                <span>{status.fresh ? 'Identidad verificada recientemente' : 'Verificación sensible pendiente'}</span>
+                <span>{status.enabled ? 'Doble factor activado' : 'Doble factor sin activar'}</span>
+                <span>{status.policy.requireStaffMfa ? 'Obligatorio para el equipo' : 'Opcional para el equipo'}</span>
+                <span>{status.fresh ? 'Identidad verificada hace poco' : 'Identidad sin verificar'}</span>
               </div>
               {!status.enabled && !totpURI && (
                 <div className="security-policy">
                   <h3>Verificar mi identidad</h3>
                   <p>
-                    Confirma tu contraseña para gestionar sesiones y realizar acciones sensibles. La verificación dura
-                    cinco minutos.
+                    Confirma tu contraseña para cerrar sesiones, exportar datos o cambiar políticas. Vale por cinco
+                    minutos.
                   </p>
                   <form
                     onSubmit={event => {
@@ -214,42 +214,48 @@ export function SecurityCenter({
                 </div>
               )}
               {!status.enabled && !totpURI && (
-                <form
-                  onSubmit={event => {
-                    event.preventDefault();
-                    const form = event.currentTarget,
-                      password = String(new FormData(form).get('password') || '');
-                    void run(async () => {
-                      const result = await call<{ totpURI: string; backupCodes: string[] }>(
-                        '/api/auth/two-factor/enable',
-                        memberId,
-                        'POST',
-                        { password, method: 'totp' },
-                      );
-                      setTotpURI(result.totpURI);
-                      setCodes(result.backupCodes);
-                      setRecoverySaved(false);
-                      setShowKey(false);
-                      form.reset();
-                    });
-                  }}
-                >
-                  <label>
-                    Tu contraseña
-                    <input
-                      name="password"
-                      type="password"
-                      autoComplete="current-password"
-                      required
-                      maxLength={128}
-                      disabled={busy}
-                    />
-                  </label>
-                  <button className="primary" disabled={busy}>
-                    <KeyRound size={16} />
-                    Preparar aplicación autenticadora
-                  </button>
-                </form>
+                // A second, separate step: activating the second factor asks for the password again on its own
+                // (the server checks it), so it gets its own title instead of a bare second password box.
+                <div className="security-policy">
+                  <h3>Activar doble factor</h3>
+                  <p>Prepara una aplicación autenticadora en tu teléfono. Para empezar, escribe tu contraseña.</p>
+                  <form
+                    onSubmit={event => {
+                      event.preventDefault();
+                      const form = event.currentTarget,
+                        password = String(new FormData(form).get('password') || '');
+                      void run(async () => {
+                        const result = await call<{ totpURI: string; backupCodes: string[] }>(
+                          '/api/auth/two-factor/enable',
+                          memberId,
+                          'POST',
+                          { password, method: 'totp' },
+                        );
+                        setTotpURI(result.totpURI);
+                        setCodes(result.backupCodes);
+                        setRecoverySaved(false);
+                        setShowKey(false);
+                        form.reset();
+                      });
+                    }}
+                  >
+                    <label>
+                      Contraseña para activar
+                      <input
+                        name="password"
+                        type="password"
+                        autoComplete="current-password"
+                        required
+                        maxLength={128}
+                        disabled={busy}
+                      />
+                    </label>
+                    <button className="primary" disabled={busy}>
+                      <KeyRound size={16} />
+                      Preparar aplicación autenticadora
+                    </button>
+                  </form>
+                </div>
               )}
               {totpURI && (
                 <div className="security-enrollment">

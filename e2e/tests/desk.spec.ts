@@ -339,10 +339,16 @@ test.describe('the support desk', () => {
     const queueCount = async (name: RegExp) =>
       Number((await page.getByRole('button', { name }).innerText()).match(/\d+/)?.[0]);
     const all = await queueCount(/^Todos/);
-    const solved = (await queueCount(/^Solucionados/)) + (await queueCount(/^Cerrados/));
+    const solvedOnly = await queueCount(/^Solucionados/),
+      closedOnly = await queueCount(/^Cerrados/);
+    const solved = solvedOnly + closedOnly;
     expect(solved).toBeGreaterThan(0);
     await page.goto('/?view=overview');
-    await expect(page.locator('.resolution p')).toHaveText(`${solved} de ${all} tickets.`);
+    // The ring counts every finished ticket; the caption splits it so it agrees with the «Solucionados» card.
+    const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+    await expect(page.locator('.resolution p')).toHaveText(
+      `${solved} de ${plural(all, 'ticket', 'tickets')} terminados: ${plural(solvedOnly, 'solucionado', 'solucionados')} y ${plural(closedOnly, 'cerrado', 'cerrados')}.`,
+    );
     await expect(page.locator('.resolution .donut strong')).toHaveText(`${Math.round((solved / all) * 100)}%`);
 
     await page.goto('/');
