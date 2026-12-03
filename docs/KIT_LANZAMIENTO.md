@@ -13,7 +13,7 @@ Los textos usan marcadores entre corchetes: `[Empresa]`, `[dominio]`, `[remitent
 
 | Paso | Qué | Quién | Listo cuando |
 | --- | --- | --- | --- |
-| 1 | Ventana de migraciones 0017–0019 ([VENTANA_0017_0019.md](VENTANA_0017_0019.md)); después, fusionar #95 y #103 | Responsable, con orden expresa | Auditoría posterior en `PASS` y salud con el SHA nuevo |
+| 1 | Ventana de migraciones 0017–0020 ([VENTANA_0017_0020.md](VENTANA_0017_0020.md)); después, fusionar #95, #103 y #111 | Responsable, con orden expresa | Auditoría posterior en `PASS` y salud con el SHA nuevo |
 | 2 | Dominio propio ([DOMINIO_PROPIO.md](DOMINIO_PROPIO.md)) | Responsable o quien administra el DNS | Las comprobaciones de ese documento pasan |
 | 3 | Empresas creadas y planilla del piloto con celular y serie | Administrador | «Revisar archivo» sin problemas |
 | 4 | Anuncio de la empresa del piloto (texto 1) | Jefatura o RR.HH. del cliente | Enviado al menos un día antes |
