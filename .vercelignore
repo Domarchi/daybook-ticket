@@ -16,3 +16,4 @@ scripts/vite
 .outputs
 outputs
 owner-activation*.json
+mobile
