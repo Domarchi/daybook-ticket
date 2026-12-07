@@ -15,6 +15,7 @@ package-lock.json
 mobile/.expo
 mobile/dist
 mobile/expo-env.d.ts
+mobile/.dev-backend.json
 # Prose and tables are written by hand
 *.md
 *.css
