@@ -54,6 +54,15 @@ Si otra persona cambió el ticket primero, el servidor rechaza el cambio y la ap
 
 **Pendiente en estas pantallas:** el seguimiento de requerimientos (etapas, retrasos y entrega), crear tickets a nombre de un cliente, respuestas guardadas y las acciones que el servidor protege con una nueva verificación de identidad.
 
+## Calidad (M5)
+
+- **Tema oscuro y letra grande:** `mobile/.maestro/capturas/` recorre las pantallas sin cambiar datos y saca capturas. Se revisaron en oscuro y con la letra del sistema al 150 %; de ahí salieron los ajustes de la línea de seguimiento, las tarjetas y las pestañas.
+- **Accesibilidad:** `python3 mobile/scripts/auditar-accesibilidad.py "<pantalla>"` revisa la pantalla que muestra el emulador: cada control que se toca debe tener un nombre para el lector de pantalla y medir al menos 48 dp. Todas las pantallas pasaron.
+- **Sin conexión:** la app avisa que lo que se ve puede no estar al día, un ticket que no cargó ofrece «Reintentar» y, al volver la conexión, lo que mostraba un error se vuelve a pedir solo. Lo que la persona escribió en una respuesta que no salió se conserva.
+- **Formato de los mensajes:** negrita, énfasis, código, listas, títulos y citas. Un enlace siempre muestra su dirección y no se abre desde la app.
+
+**No comprobado todavía:** TalkBack con una persona usándolo, un teléfono real, la letra al 200 % y el registro de caídas (necesita un proyecto de Sentry).
+
 ## Probar en Android
 
 Hace falta Java 17 y el SDK de Android con un emulador. Con la web compilada (`npm run build` en la raíz):
@@ -109,6 +118,6 @@ El repositorio es público. No se suben la llave de firma de Android (`*.jks`, `
 | M3 | Cliente: tickets, responder, ticket nuevo, equipos, requerimientos, avisos | Hecha |
 | M3b | Fotos adjuntas en tickets y respuestas | Pendiente |
 | M4 | Soporte: bandeja, responder, nota interna, asignar, estado y cierre | Hecha |
-| M5 | Calidad: pruebas de recorrido, accesibilidad, sin conexión, registro de caídas | Pendiente |
+| M5 | Calidad: tema oscuro, letra grande, accesibilidad, sin conexión, formato de mensajes | Hecha (falta el registro de caídas) |
 | M6 | Archivo instalable firmado y guía de instalación | Pendiente |
 | M7 | Avisos nativos (necesita Firebase y una migración: decisión aparte) | Pendiente |

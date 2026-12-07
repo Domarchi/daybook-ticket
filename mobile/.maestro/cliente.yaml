@@ -80,7 +80,7 @@ appId: cl.daybook.ticket
       visible: 'Volver'
     commands:
       - tapOn: 'Volver'
-- tapOn: 'Mis tickets'
+- tapOn: 'Tickets'
 - assertVisible: 'La impresora no imprime'
 - takeScreenshot: cliente-tickets
 - tapOn: 'Equipos'

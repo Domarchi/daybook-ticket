@@ -1,0 +1,37 @@
+# Screenshots of the support team's screens, without changing any data (see capturas/cliente.yaml).
+appId: cl.daybook.ticket
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: 'Entra a tu cuenta'
+    timeout: 90000
+- tapOn:
+    id: 'campo-correo'
+- inputText: ${EMAIL}
+- tapOn:
+    id: 'campo-contrasena'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: 'Entrar'
+- extendedWaitUntil:
+    visible: 'Bandeja'
+    timeout: 30000
+- tapOn:
+    id: 'campo-buscar'
+- inputText: 'notebook'
+- hideKeyboard
+- extendedWaitUntil:
+    visible: 'El notebook no enciende después de la actualización'
+    timeout: 15000
+- takeScreenshot: bandeja-${SUFIJO}
+- tapOn: 'El notebook no enciende después de la actualización'
+- extendedWaitUntil:
+    visible: 'Respuesta al cliente'
+    timeout: 15000
+- takeScreenshot: atender-${SUFIJO}
+- tapOn: 'Acciones del ticket'
+- extendedWaitUntil:
+    visible: 'RESPONSABLE'
+    timeout: 10000
+- takeScreenshot: acciones-${SUFIJO}

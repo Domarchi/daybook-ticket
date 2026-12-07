@@ -207,7 +207,10 @@ export default function StaffTicket() {
               <Conversation messages={conversation.data?.messages ?? []} viewerId={viewer?.id ?? ''} />
             </>
           ) : conversation.error ? (
-            <Notice text={conversation.error} />
+            <>
+              <Notice text={conversation.error} />
+              <Button label="Reintentar" variant="secondary" onPress={() => void conversation.reload()} />
+            </>
           ) : (
             <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel="Cargando el ticket">
               <ActivityIndicator color={colors.text} />

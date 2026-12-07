@@ -2,8 +2,9 @@ import { Paperclip } from 'lucide-react-native';
 import { StyleSheet, View } from 'react-native';
 
 import type { Message } from '@/data';
+import { parseMarkdown } from '@/format/markdown';
 import { clock, dayLabel } from '@/format/time';
-import { radius, space, useTheme } from '@/theme';
+import { fonts, radius, space, useTheme, type ColorName } from '@/theme';
 import { Txt } from '@/ui';
 
 /** Messages of a ticket, oldest first, grouped by day. The person's own messages sit on the right. */
@@ -25,6 +26,48 @@ export function Conversation({ messages, viewerId }: { messages: Message[]; view
           </View>
         );
       })}
+    </View>
+  );
+}
+
+/** The text of a message. Messages written with formatting show it; the rest are shown exactly as typed. */
+function Body({ message, ink }: { message: Message; ink: ColorName }) {
+  if (message.bodyFormat !== 'markdown')
+    return (
+      <Txt color={ink} selectable>
+        {message.body}
+      </Txt>
+    );
+  return (
+    <View style={styles.blocks}>
+      {parseMarkdown(message.body).map((block, index) => (
+        <View
+          key={index}
+          style={block.kind === 'bullet' ? styles.bullet : block.kind === 'quote' ? styles.quote : undefined}
+        >
+          {block.marker ? <Txt color={ink}>{block.marker}</Txt> : null}
+          <Txt
+            color={ink}
+            selectable
+            style={styles.blockText}
+            weight={block.kind === 'heading' ? 'semibold' : 'regular'}
+          >
+            {block.spans.map((span, at) => (
+              <Txt
+                key={at}
+                color={ink}
+                style={[
+                  span.bold && { fontFamily: fonts.semibold },
+                  span.code && { fontFamily: fonts.mono },
+                  span.italic && styles.italic,
+                ]}
+              >
+                {span.text}
+              </Txt>
+            ))}
+          </Txt>
+        </View>
+      ))}
     </View>
   );
 }
@@ -55,9 +98,7 @@ function Bubble({ message, mine }: { message: Message; mine: boolean }) {
           {message.author}
         </Txt>
       )}
-      <Txt color={ink} selectable>
-        {message.body}
-      </Txt>
+      <Body message={message} ink={ink} />
       {message.attachments.map(file => (
         <View key={file.id} style={[styles.file, { borderColor: mine && !note ? colors.actionText : colors.border }]}>
           <Paperclip size={16} color={colors[ink]} />
@@ -92,4 +133,9 @@ const styles = StyleSheet.create({
   },
   fileName: { flexShrink: 1 },
   time: { alignSelf: 'flex-end', opacity: 0.8 },
+  blocks: { gap: 6 },
+  bullet: { flexDirection: 'row', gap: space[2] },
+  quote: { paddingLeft: space[3], opacity: 0.8 },
+  blockText: { flexShrink: 1 },
+  italic: { fontStyle: 'italic' },
 });

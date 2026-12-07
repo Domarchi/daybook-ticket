@@ -127,7 +127,10 @@ export default function ClientTicket() {
               <Conversation messages={conversation.data?.messages ?? []} viewerId={viewerId} />
             </>
           ) : conversation.error ? (
-            <Notice text={conversation.error} />
+            <>
+              <Notice text={conversation.error} />
+              <Button label="Reintentar" variant="secondary" onPress={() => void conversation.reload()} />
+            </>
           ) : (
             <View style={styles.loading} accessibilityRole="progressbar" accessibilityLabel="Cargando el ticket">
               <ActivityIndicator color={colors.text} />

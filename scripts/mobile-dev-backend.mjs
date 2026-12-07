@@ -142,7 +142,8 @@ await owner.call(`/api/tickets/${first.ticket.id}/claim`, 'POST', { expectedVers
 await owner.call(`/api/tickets/${first.ticket.id}/messages`, 'POST', {
   operationId: crypto.randomUUID(),
   kind: 'reply',
-  body: 'Hola Rosa. Mantén presionado el botón de encendido 15 segundos y vuelve a encender. Si sigue igual, paso a verlo hoy.',
+  body: 'Hola Rosa. Mantén presionado el botón de encendido **15 segundos** y vuelve a encender.\n\n- Si enciende, avísame.\n- Si sigue igual, paso a verlo hoy.',
+  bodyFormat: 'markdown',
 });
 
 writeFileSync(

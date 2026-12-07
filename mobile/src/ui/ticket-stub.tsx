@@ -62,7 +62,7 @@ export function TicketStub({
         </View>
       </View>
       <View style={styles.body}>
-        <Txt weight="semibold" numberOfLines={2}>
+        <Txt weight="semibold" numberOfLines={3}>
           {title}
         </Txt>
         {subtitle ? (

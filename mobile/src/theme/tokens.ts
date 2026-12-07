@@ -79,8 +79,8 @@ export const space = { 1: 4, 2: 8, 3: 12, 4: 16, 5: 24, 6: 32, 7: 48, 8: 64 } as
 
 export const radius = { small: 4, control: 8, card: 12, pill: 999 } as const;
 
-/** Same minimum as the web (`button-height`, `field-height`): a comfortable touch target. */
-export const touchTarget = 44;
+/** Smallest side of anything a finger taps. Android asks for 48; the web's 44 is the floor on iPhone. */
+export const touchTarget = 48;
 
 /**
  * Type ramp. Sizes follow the design scale except the body, which is 15 on a phone (14 on the web) so long ticket

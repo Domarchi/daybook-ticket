@@ -13,7 +13,7 @@ export default function ClientTabs() {
       />
       <Tabs.Screen
         name="tickets"
-        options={{ title: 'Mis tickets', tabBarIcon: ({ color }) => <MessageSquare size={22} color={color} /> }}
+        options={{ title: 'Tickets', tabBarIcon: ({ color }) => <MessageSquare size={22} color={color} /> }}
       />
       <Tabs.Screen
         name="equipos"
