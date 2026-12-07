@@ -42,3 +42,8 @@ example
 /ios
 /android
 
+
+# Disposable local backend for trying the app (fictitious sign-in, dies with its database)
+.dev-backend.json
+.dev-invitation.json
+.env

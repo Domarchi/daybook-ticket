@@ -9,12 +9,23 @@ import { GeistMono_500Medium } from '@expo-google-fonts/geist-mono';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { SessionProvider, createSessionServices, useSession, type SessionServices } from '@/session';
 import { ThemeProvider, useTheme } from '@/theme';
+import { Notice, Screen } from '@/ui';
 
 SplashScreen.preventAutoHideAsync();
+
+/** The services need the site address; a build without it explains itself instead of closing. */
+function buildServices(): SessionServices | Error {
+  try {
+    return createSessionServices();
+  } catch (error) {
+    return error instanceof Error ? error : new Error('La app no está configurada.');
+  }
+}
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
@@ -24,6 +35,7 @@ export default function RootLayout() {
     Geist_700Bold,
     GeistMono_500Medium,
   });
+  const [services] = useState(buildServices);
 
   useEffect(() => {
     // A font that fails to load must not leave the person on the splash: the system font takes over.
@@ -34,7 +46,15 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <Screens />
+        {services instanceof Error ? (
+          <Screen>
+            <Notice text={services.message} />
+          </Screen>
+        ) : (
+          <SessionProvider services={services}>
+            <Screens />
+          </SessionProvider>
+        )}
       </ThemeProvider>
     </SafeAreaProvider>
   );
@@ -42,10 +62,19 @@ export default function RootLayout() {
 
 function Screens() {
   const { colors, scheme } = useTheme();
+  const { state } = useSession();
+  const signedIn = state.status === 'signed-in';
   return (
     <>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }} />
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="(app)" />
+        </Stack.Protected>
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="entrar" />
+        </Stack.Protected>
+      </Stack>
     </>
   );
 }
