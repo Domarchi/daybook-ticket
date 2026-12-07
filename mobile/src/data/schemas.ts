@@ -1,0 +1,152 @@
+import { z } from 'zod';
+
+/**
+ * The shapes the app reads from Daybook Ticket. Only the fields the app uses are declared, and unknown fields are
+ * ignored, so the server can add to its answers without breaking a phone that has not been updated yet.
+ */
+const nullableText = z.string().nullish();
+
+export const memberSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  role: z.enum(['owner', 'admin', 'agent', 'client']),
+  status: z.string(),
+  customerCompanyId: nullableText,
+  phone: nullableText,
+  phoneConfirmedAt: nullableText,
+});
+export type Member = z.infer<typeof memberSchema>;
+
+export const ticketSchema = z.object({
+  id: z.number().int(),
+  subject: z.string(),
+  requesterName: z.string(),
+  requesterMemberId: nullableText,
+  customerCompanyId: nullableText,
+  version: z.number().int(),
+  department: z.string(),
+  assignee: z.string().nullish(),
+  assigneeMemberId: nullableText,
+  status: z.enum(['open', 'pending', 'resolved', 'closed']),
+  priority: z.enum(['low', 'normal', 'high', 'urgent']),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  dueAt: nullableText,
+  requirement: nullableText,
+});
+export type Ticket = z.infer<typeof ticketSchema>;
+
+export const alertSchema = z.object({
+  id: z.string(),
+  event: z.string(),
+  ticketId: z.number().int(),
+  subject: z.string(),
+  createdAt: z.string(),
+  readAt: nullableText,
+  historical: z.boolean().optional(),
+});
+export type Alert = z.infer<typeof alertSchema>;
+
+export const alertsPageSchema = z.object({
+  items: z.array(alertSchema),
+  unreadCount: z.number().int(),
+  nextCursor: nullableText,
+});
+
+const countsSchema = z.object({
+  all: z.number(),
+  active: z.number(),
+  unassigned: z.number(),
+  inProgress: z.number(),
+  resolved: z.number(),
+  closed: z.number(),
+  mine: z.number(),
+  overdue: z.number(),
+});
+
+/** What the periodic check returns: who is looking, their recent tickets and their alerts. */
+export const feedSchema = z.object({
+  viewer: memberSchema,
+  tickets: z.array(ticketSchema),
+  ticketCounts: countsSchema,
+  alertsPage: alertsPageSchema,
+});
+export type Feed = z.infer<typeof feedSchema>;
+
+export const workspaceSchema = feedSchema.extend({
+  workspaceId: z.string(),
+  workspaceName: z.string(),
+  companies: z.array(z.object({ id: z.string(), name: z.string() })),
+  members: z.array(memberSchema),
+  settings: z.object({ brandName: nullableText, departments: z.array(z.string()) }),
+});
+export type WorkspaceData = z.infer<typeof workspaceSchema>;
+
+export const ticketPageSchema = z.object({
+  items: z.array(ticketSchema),
+  total: z.number().int(),
+  nextCursor: nullableText,
+});
+
+export const attachmentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  size: z.number(),
+  contentType: z.string(),
+});
+
+export const messageSchema = z.object({
+  id: z.number().int(),
+  ticketId: z.number().int(),
+  author: z.string(),
+  authorMemberId: nullableText,
+  authorRole: z.string().nullish(),
+  body: z.string(),
+  kind: z.enum(['request', 'reply', 'note']),
+  createdAt: z.string(),
+  attachments: z.array(attachmentSchema).default([]),
+});
+export type Message = z.infer<typeof messageSchema>;
+
+export const conversationSchema = z.object({
+  ticket: ticketSchema,
+  messages: z.array(messageSchema),
+  nextCursor: nullableText,
+});
+
+export const equipmentSchema = z.object({
+  id: z.string(),
+  assetTag: nullableText,
+  name: z.string(),
+  category: z.string(),
+  serial: z.string().nullish(),
+  model: z.string().nullish(),
+  companyName: nullableText,
+});
+export type Equipment = z.infer<typeof equipmentSchema>;
+export const equipmentListSchema = z.object({ equipment: z.array(equipmentSchema) });
+
+export const stageSchema = z.enum(['requested', 'in_progress', 'ready', 'delivered', 'cancelled']);
+export type Stage = z.infer<typeof stageSchema>;
+
+export const ownFulfillmentSchema = z.object({
+  ticketId: z.number().int(),
+  subject: z.string(),
+  requirement: nullableText,
+  stage: stageSchema,
+  expectedOn: nullableText,
+  delayReason: nullableText,
+  delayNote: nullableText,
+  updatedAt: z.string(),
+  overdue: z.boolean(),
+});
+export type OwnFulfillment = z.infer<typeof ownFulfillmentSchema>;
+export const ownFulfillmentsSchema = z.object({ items: z.array(ownFulfillmentSchema) });
+
+export const fulfillmentViewSchema = z.object({
+  fulfillment: z
+    .object({ stage: stageSchema, expectedOn: nullableText, delayNote: nullableText, overdue: z.boolean().optional() })
+    .nullable(),
+  canConfirmReceipt: z.boolean().optional(),
+});

@@ -1,0 +1,92 @@
+# The client's main path from a clean install: sign in, confirm the phone, read a ticket and answer it, and ask for
+# something new. Run against the disposable local backend:
+#   maestro test -e EMAIL=... -e PASSWORD=... .maestro/cliente.yaml
+appId: cl.daybook.ticket
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: 'Entra a tu cuenta'
+    timeout: 90000
+- tapOn:
+    id: 'campo-correo'
+- inputText: ${EMAIL}
+- tapOn:
+    id: 'campo-contrasena'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: 'Entrar'
+- extendedWaitUntil:
+    visible: 'Hola, Rosa.'
+    timeout: 30000
+- assertVisible: 'Constructora Andes'
+- takeScreenshot: cliente-inicio
+# The phone is confirmed only once per account: on a backend that already ran this flow the card is not shown.
+- runFlow:
+    when:
+      visible: 'Confirma tu celular'
+    commands:
+      - scrollUntilVisible:
+          element: 'Confirmar celular'
+      - tapOn: 'Confirmar celular'
+      - extendedWaitUntil:
+          notVisible: 'Confirma tu celular'
+          timeout: 15000
+- scrollUntilVisible:
+    element: 'El notebook no enciende después de la actualización'
+- tapOn: 'El notebook no enciende después de la actualización'
+- extendedWaitUntil:
+    visible: 'En revisión'
+    timeout: 15000
+- assertVisible:
+    text: 'Hola Rosa.*'
+- takeScreenshot: cliente-ticket
+- tapOn:
+    id: 'campo-respuesta'
+- inputText: 'Lo hice y sigue igual.'
+- tapOn: 'Enviar'
+- extendedWaitUntil:
+    visible: 'Lo hice y sigue igual.'
+    timeout: 15000
+- runFlow:
+    when:
+      visible: 'Volver'
+    commands:
+      - tapOn: 'Volver'
+- extendedWaitUntil:
+    visible: 'Nuevo ticket'
+    timeout: 10000
+- tapOn: 'Nuevo ticket'
+- assertVisible: '¿Sobre qué equipo?'
+- tapOn:
+    id: 'campo-asunto'
+- inputText: 'La impresora no imprime'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'campo-descripcion'
+- tapOn:
+    id: 'campo-descripcion'
+- inputText: 'Sale una hoja en blanco.'
+- hideKeyboard
+- takeScreenshot: cliente-nuevo
+- tapOn: 'Enviar ticket'
+- extendedWaitUntil:
+    visible: 'Recibido'
+    timeout: 20000
+- assertVisible: 'Sale una hoja en blanco.'
+- runFlow:
+    when:
+      visible: 'Volver'
+    commands:
+      - tapOn: 'Volver'
+- tapOn: 'Mis tickets'
+- assertVisible: 'La impresora no imprime'
+- takeScreenshot: cliente-tickets
+- tapOn: 'Equipos'
+- assertVisible: 'NB-0231'
+- takeScreenshot: cliente-equipos
+- tapOn: 'Cuenta'
+- assertVisible: 'rosa@example.test'
+- tapOn: 'Cerrar sesión'
+- assertVisible: 'Entra a tu cuenta'

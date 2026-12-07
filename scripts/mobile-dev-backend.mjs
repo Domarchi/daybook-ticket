@@ -1,5 +1,5 @@
 // A disposable local Daybook Ticket for trying the mobile app: empty local database, real migrations, the owner
-// activated through the real invitation flow, and `next start` left running. Fictitious data only; nothing real is
+// and a client activated through the real invitation flow, a few fictitious requests, and `next start` left running. Fictitious data only; nothing real is
 // reachable (no mail, push or provider is configured). Build first (`npm run build`), then:
 //
 //   DAYBOOK_E2E_DATABASE_URL=postgresql://daybook_e2e:...@127.0.0.1:55434/daybook_e2e_mobile?sslmode=disable \
@@ -69,28 +69,89 @@ for (let attempt = 0; ; attempt++) {
   await new Promise(resolve => setTimeout(resolve, 500));
 }
 
-// The owner activates the account exactly as a person would, with the invitation's own token.
-const token = new URL(invitationUrl).searchParams.get('invite') ?? '';
-const password = `Movil-dev-${randomBytes(12).toString('hex')}`;
+// Everyone activates their account exactly as a person would, with the invitation's own token.
 const headers = { 'content-type': 'application/json', origin: site };
-const signUp = await fetch(`${site}/api/auth/sign-up/email`, {
-  method: 'POST',
-  headers: { ...headers, 'x-daybook-invite': token },
-  body: JSON.stringify({ email: OWNER.email, name: OWNER.name, password }),
-});
-if (!signUp.ok) throw new Error(`No se pudo activar la cuenta de prueba (${signUp.status}).`);
-const cookie = signUp.headers
-  .getSetCookie()
-  .map(value => value.split(';')[0])
-  .join('; ');
-const accepted = await fetch(`${site}/api/workspaces/invitations/accept`, {
-  method: 'POST',
-  headers: { ...headers, cookie },
-  body: JSON.stringify({ token }),
-});
-if (!accepted.ok) throw new Error(`No se pudo aceptar la invitación de prueba (${accepted.status}).`);
+const newPassword = () => `Movil-dev-${randomBytes(12).toString('hex')}`;
 
-writeFileSync(`${root}mobile/.dev-backend.json`, JSON.stringify({ site, email: OWNER.email, password }, null, 2), {
-  mode: 0o600,
+async function activate(invitation, person) {
+  const token = new URL(invitation).searchParams.get('invite') ?? '';
+  const password = newPassword();
+  const signUp = await fetch(`${site}/api/auth/sign-up/email`, {
+    method: 'POST',
+    headers: { ...headers, 'x-daybook-invite': token },
+    body: JSON.stringify({ email: person.email, name: person.name, password }),
+  });
+  if (!signUp.ok) throw new Error(`No se pudo activar la cuenta de ${person.email} (${signUp.status}).`);
+  const cookie = signUp.headers
+    .getSetCookie()
+    .map(value => value.split(';')[0])
+    .join('; ');
+  const call = async (path, method = 'GET', body) => {
+    const response = await fetch(site + path, {
+      method,
+      headers: { ...headers, cookie },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(`${method} ${path} → ${response.status}: ${data?.error ?? ''}`);
+    return data;
+  };
+  await call('/api/workspaces/invitations/accept', 'POST', { token });
+  return { email: person.email, password, call };
+}
+
+const owner = await activate(invitationUrl, OWNER);
+
+// A fictitious client with her notebook, three requests and one answer from support.
+const ROSA = { email: 'rosa@example.test', name: 'Rosa Fuentes' };
+const { company } = await owner.call('/api/companies', 'POST', { name: 'Constructora Andes' });
+// Inviting someone is a sensitive action: the server asks for the password again, as it does on the web.
+await owner.call('/api/security', 'POST', { action: 'reauthenticate', password: owner.password });
+const invited = await owner.call('/api/members', 'POST', {
+  ...ROSA,
+  role: 'client',
+  customerCompanyId: company.id,
+  phone: '+56 9 1234 5678',
+  equipment: { assetTag: 'NB-0231', kind: 'computer', serial: 'PF3X9K21', model: 'Lenovo ThinkPad T14' },
 });
+const rosa = await activate(invited.invitationUrl, ROSA);
+const workspace = await rosa.call('/api/workspace');
+const department = workspace.settings.departments[0];
+const [notebook] = (await rosa.call('/api/equipment/mine')).equipment;
+const request = (subject, body, extra = {}) =>
+  rosa.call('/api/tickets', 'POST', {
+    operationId: crypto.randomUUID(),
+    subject,
+    body,
+    department,
+    bodyFormat: 'markdown',
+    ...extra,
+  });
+const first = await request(
+  'El notebook no enciende después de la actualización',
+  'Desde la actualización de anoche queda con la pantalla negra. Ya probé con el cargador de un compañero.',
+  { assetId: notebook.id },
+);
+await request('No puedo entrar a la carpeta de Obra Norte', 'Me pide permisos al abrir la carpeta compartida.');
+await request('Monitor adicional', 'Necesito un segundo monitor para revisar planos.', { requirement: 'equipment' });
+await owner.call(`/api/tickets/${first.ticket.id}/claim`, 'POST', { expectedVersion: first.ticket.version });
+await owner.call(`/api/tickets/${first.ticket.id}/messages`, 'POST', {
+  operationId: crypto.randomUUID(),
+  kind: 'reply',
+  body: 'Hola Rosa. Mantén presionado el botón de encendido 15 segundos y vuelve a encender. Si sigue igual, paso a verlo hoy.',
+});
+
+writeFileSync(
+  `${root}mobile/.dev-backend.json`,
+  JSON.stringify(
+    {
+      site,
+      staff: { email: owner.email, password: owner.password },
+      client: { email: rosa.email, password: rosa.password },
+    },
+    null,
+    2,
+  ),
+  { mode: 0o600 },
+);
 console.log(`\nDaybook local listo en ${site}. Acceso ficticio en mobile/.dev-backend.json. Ctrl+C para detenerlo.`);

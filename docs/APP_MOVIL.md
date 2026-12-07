@@ -28,6 +28,21 @@ La app usa el mismo servidor que la web, sin cambios en él.
 - **Espacios:** después de entrar, la app pregunta al servidor a qué espacios pertenece la persona y con qué rol. Lo que cada rol puede ver lo decide siempre el servidor.
 - **Activar la cuenta y cambiar la contraseña** siguen en la web: el enlace de invitación abre el navegador y, una vez creada la contraseña, la persona entra en la app.
 
+## Pantallas del cliente (M3)
+
+- **Inicio:** saludo, «Nuevo ticket», la confirmación del celular la primera vez, los tickets en curso y los requerimientos con su línea de seguimiento.
+- **Mis tickets:** todos los tickets de la persona, filtrados por estado, con «Ver más antiguos».
+- **Ticket:** estado, equipo, seguimiento del requerimiento (con «Confirmar recepción»), la conversación y la respuesta. En un ticket cerrado no se responde: se ofrece crear uno nuevo.
+- **Nuevo ticket:** una falla o consulta (sobre un equipo o no) o un requerimiento.
+- **Equipos:** los equipos asignados, completar el número de serie que falte y registrar el propio.
+- **Avisos y cuenta.**
+
+La app pregunta por novedades cada 15 segundos mientras está abierta (el servidor responde 304 si no cambió nada) y deja de preguntar en segundo plano.
+
+**Modelo compartido con la web:** los estados, el número de ticket y las reglas del celular se importan directo de `lib/` (archivos sin dependencias, vía `@shared/*`). Lo que no se puede importar se copia en `mobile/src/data/labels.ts`, y `scripts/mobile-labels.test.ts` falla si deja de coincidir.
+
+**Pendiente en estas pantallas:** adjuntar fotos (M3b), el formato de los mensajes escritos con Markdown (hoy se ven como texto) y descargar adjuntos.
+
 ## Probar en Android
 
 Hace falta Java 17 y el SDK de Android con un emulador. Con la web compilada (`npm run build` en la raíz):
@@ -37,11 +52,12 @@ Hace falta Java 17 y el SDK de Android con un emulador. Con la web compilada (`n
 DAYBOOK_E2E_DATABASE_URL=postgresql://…/daybook_e2e_mobile node scripts/mobile-dev-backend.mjs
 # 2. La app, apuntando a ese servidor a través de `adb reverse tcp:5181 tcp:5181`
 cd mobile && EXPO_PUBLIC_DAYBOOK_URL=http://127.0.0.1:5181 npx expo run:android
-# 3. El recorrido de inicio de sesión
+# 3. Los recorridos: inicio de sesión (cuenta del equipo) y cliente (cuenta de la clienta ficticia)
 maestro test -e EMAIL=… -e PASSWORD=… .maestro/entrar.yaml
+maestro test -e EMAIL=… -e PASSWORD=… .maestro/cliente.yaml
 ```
 
-El acceso ficticio queda en `mobile/.dev-backend.json`, que Git ignora y que deja de servir cuando se borra la base.
+Los accesos ficticios (una cuenta del equipo y una clienta con su equipo y tres solicitudes) quedan en `mobile/.dev-backend.json`, que Git ignora y que deja de servir cuando se borra la base.
 
 ## Cómo se trabaja
 
@@ -74,7 +90,8 @@ El repositorio es público. No se suben la llave de firma de Android (`*.jks`, `
 | M0 | Prototipo navegable de las pantallas | Publicado para revisión |
 | M1 | Base: proyecto, tema, componentes, cliente de la API, CI | Hecha |
 | M2 | Inicio de sesión y doble factor, sin cambios en el servidor | Hecha |
-| M3 | Cliente: tickets, responder, ticket nuevo con fotos, equipos, requerimientos | Pendiente |
+| M3 | Cliente: tickets, responder, ticket nuevo, equipos, requerimientos, avisos | Hecha |
+| M3b | Fotos adjuntas en tickets y respuestas | Pendiente |
 | M4 | Soporte: bandeja, responder, nota interna, asignar, estado y cierre | Pendiente |
 | M5 | Calidad: pruebas de recorrido, accesibilidad, sin conexión, registro de caídas | Pendiente |
 | M6 | Archivo instalable firmado y guía de instalación | Pendiente |
