@@ -57,6 +57,10 @@ Para instalar un paquete se usa `npx expo install <paquete>`, que elige la versi
 
 `EXPO_PUBLIC_DAYBOOK_URL` es la dirección de Daybook Ticket a la que se conecta la app. Es pública por diseño (queda dentro de la app): es una dirección, nunca un secreto. Solo se acepta `https`, salvo un servidor local mientras se desarrolla.
 
+## La web y Vercel no ven la app
+
+`mobile/` está en `.vercelignore`, fuera del `tsconfig.json` y del ESLint de la web. Las pruebas de la raíz que comparan la app con la web (`scripts/mobile-*.test.ts`) importan archivos de `mobile/`, así que también quedan fuera del `tsconfig.json` de la web: en Vercel esos archivos no existen y la compilación fallaría al revisar tipos. Esas pruebas igual corren en `npm run test:unit`.
+
 ## Qué revisa CI
 
 El trabajo `mobile` instala con el lockfile, corre lint, tipos y pruebas, y arma el paquete de JavaScript para Android. No usa teléfono, emulador, llave de firma, credenciales de tiendas ni un servidor de Daybook.
