@@ -1,0 +1,73 @@
+# The support team's main path: take a ticket nobody has, leave an internal note, answer the client, raise the
+# priority, hand it to a colleague and mark it solved. Run against a fresh disposable local backend:
+#   maestro test -e EMAIL=... -e PASSWORD=... .maestro/soporte.yaml
+appId: cl.daybook.ticket
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: 'Entra a tu cuenta'
+    timeout: 90000
+- tapOn:
+    id: 'campo-correo'
+- inputText: ${EMAIL}
+- tapOn:
+    id: 'campo-contrasena'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: 'Entrar'
+- extendedWaitUntil:
+    visible: 'Sin asignar.*'
+    timeout: 30000
+- assertVisible: 'No puedo entrar a la carpeta de Obra Norte'
+- assertVisible: 'Rosa Fuentes · Constructora Andes'
+- takeScreenshot: soporte-bandeja
+- tapOn: 'No puedo entrar a la carpeta de Obra Norte'
+- extendedWaitUntil:
+    visible: 'Tomar este ticket'
+    timeout: 15000
+- assertVisible: '\+56 9 1234 5678'
+- tapOn: 'Tomar este ticket'
+- extendedWaitUntil:
+    visible: 'En proceso'
+    timeout: 15000
+- tapOn: 'Nota interna'
+- tapOn:
+    id: 'campo-respuesta'
+- inputText: 'Revisar los permisos del grupo Obras.'
+- tapOn: 'Enviar'
+- extendedWaitUntil:
+    visible: 'Nota interna · solo el equipo'
+    timeout: 15000
+- tapOn: 'Respuesta al cliente'
+- tapOn:
+    id: 'campo-respuesta'
+- inputText: 'Ya tienes acceso. Prueba de nuevo.'
+- tapOn: 'Enviar'
+- extendedWaitUntil:
+    visible: 'Ya tienes acceso. Prueba de nuevo.'
+    timeout: 15000
+- takeScreenshot: soporte-ticket
+- tapOn: 'Acciones del ticket'
+- assertVisible: 'RESPONSABLE'
+- tapOn: 'Alta'
+- tapOn: 'Carla Soto'
+- takeScreenshot: soporte-acciones
+- tapOn: 'Marcar solucionado'
+- extendedWaitUntil:
+    visible: 'Cerrar ticket'
+    timeout: 15000
+- tapOn: 'Cerrar'
+- assertVisible: 'Solucionado'
+- assertVisible: 'Responsable: Carla Soto'
+- tapOn: 'Volver'
+- tapOn:
+    id: 'campo-buscar'
+- inputText: 'monitor'
+- hideKeyboard
+- extendedWaitUntil:
+    visible: 'Monitor adicional'
+    timeout: 15000
+- tapOn: 'Cuenta'
+- tapOn: 'Cerrar sesión'
+- assertVisible: 'Entra a tu cuenta'

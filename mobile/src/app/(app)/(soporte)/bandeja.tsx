@@ -1,0 +1,201 @@
+import { useRouter } from 'expo-router';
+import { Inbox, Search } from 'lucide-react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+
+import {
+  PRIORITY_LABELS,
+  PRIORITY_TONES,
+  WorkspaceGate,
+  isOpen,
+  staffStatus,
+  ticketNumber,
+  ticketPageSchema,
+  useLoad,
+  useWorkspace,
+  type Ticket,
+  type WorkspaceData,
+} from '@/data';
+import { ago, due } from '@/format/time';
+import { fonts, radius, space, useTheme } from '@/theme';
+import { Badge, Button, Chip, Empty, Notice, Screen, TicketStub, Txt } from '@/ui';
+
+const QUEUES = [
+  { queue: 'unassigned', label: 'Sin asignar', count: 'unassigned' },
+  { queue: 'inprogress', label: 'En proceso', count: 'inProgress' },
+  { queue: 'mine', label: 'Míos', count: 'mine' },
+  { queue: 'overdue', label: 'Vencidos', count: 'overdue' },
+  { queue: 'resolved', label: 'Solucionados', count: 'resolved' },
+  { queue: 'all', label: 'Todos', count: 'all' },
+] as const;
+type Queue = (typeof QUEUES)[number]['queue'];
+
+export default function StaffInbox() {
+  return <WorkspaceGate>{data => <InboxScreen data={data} />}</WorkspaceGate>;
+}
+
+/** The team's inbox: what nobody has taken yet comes first, and anything can be found by text. */
+function InboxScreen({ data }: { data: WorkspaceData }) {
+  const router = useRouter();
+  const { colors } = useTheme();
+  const { request, revision, offline } = useWorkspace();
+  const [queue, setQueue] = useState<Queue>('unassigned');
+  const [text, setText] = useState('');
+  const [query, setQuery] = useState('');
+  const [more, setMore] = useState<{ key: string; items: Ticket[]; cursor: string | null } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  // The search waits for a pause in typing, so each letter is not a request.
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(text.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [text]);
+
+  // Searching looks in every ticket; the chips apply when there is no text.
+  const params = query ? `queue=all&q=${encodeURIComponent(query)}` : `queue=${queue}`;
+  const loadFirst = useCallback(
+    async () => (await request(`/api/tickets/search?${params}&limit=30`, { schema: ticketPageSchema })).data,
+    [request, params],
+  );
+  const first = useLoad(loadFirst, revision);
+  const extra = more?.key === params ? more : null;
+  const items = [...(first.data?.items ?? []), ...(extra?.items ?? [])];
+  const cursor = extra ? extra.cursor : (first.data?.nextCursor ?? null);
+  const companies = new Map(data.companies.map(company => [company.id, company.name]));
+
+  async function loadMore() {
+    if (!cursor) return;
+    setLoadingMore(true);
+    try {
+      const page = (
+        await request(`/api/tickets/search?${params}&limit=30&cursor=${encodeURIComponent(cursor)}`, {
+          schema: ticketPageSchema,
+        })
+      ).data;
+      if (page)
+        setMore({ key: params, items: [...(extra?.items ?? []), ...page.items], cursor: page.nextCursor ?? null });
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  return (
+    <Screen onRefresh={first.reload}>
+      <Txt variant="title" weight="bold" accessibilityRole="header">
+        Bandeja
+      </Txt>
+      {offline ? <Notice tone="info" text="Sin conexión con Daybook. Lo que ves puede no estar al día." /> : null}
+      <View style={[styles.search, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+        <Search size={20} color={colors.textMuted} />
+        <TextInput
+          accessibilityLabel="Buscar tickets"
+          testID="campo-buscar"
+          value={text}
+          onChangeText={setText}
+          placeholder="Buscar por asunto, persona o número"
+          placeholderTextColor={colors.textMuted}
+          returnKeyType="search"
+          autoCorrect={false}
+          maxFontSizeMultiplier={2}
+          style={[styles.searchInput, { color: colors.text }]}
+        />
+      </View>
+      {query ? null : (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.bleed}
+          contentContainerStyle={styles.chips}
+        >
+          {QUEUES.map(item => (
+            <Chip
+              key={item.queue}
+              label={`${item.label} ${data.ticketCounts[item.count]}`}
+              selected={item.queue === queue}
+              onPress={() => setQueue(item.queue)}
+            />
+          ))}
+        </ScrollView>
+      )}
+      {first.error && !first.data ? <Notice text={first.error} /> : null}
+      <View style={styles.list}>
+        {items.map(ticket => (
+          <InboxTicket
+            key={ticket.id}
+            ticket={ticket}
+            company={ticket.customerCompanyId ? companies.get(ticket.customerCompanyId) : undefined}
+            showStatus={Boolean(query) || !['unassigned', 'inprogress'].includes(queue)}
+            onPress={() => router.push(`/atender/${ticket.id}`)}
+          />
+        ))}
+        {!items.length && !first.loading && !first.error ? (
+          <Empty
+            icon={<Inbox size={22} color={colors.textMuted} />}
+            title={query ? 'Ningún ticket coincide' : 'No hay tickets aquí'}
+            text={query ? 'Prueba con otras palabras o con el número del ticket.' : undefined}
+          />
+        ) : null}
+        {cursor ? (
+          <Button
+            label={loadingMore ? 'Cargando' : 'Ver más antiguos'}
+            variant="secondary"
+            busy={loadingMore}
+            onPress={() => void loadMore()}
+          />
+        ) : null}
+      </View>
+    </Screen>
+  );
+}
+
+function InboxTicket({
+  ticket,
+  company,
+  showStatus,
+  onPress,
+}: {
+  ticket: Ticket;
+  company?: string;
+  showStatus: boolean;
+  onPress: () => void;
+}) {
+  const status = staffStatus(ticket);
+  const deadline = isOpen(ticket) && ticket.dueAt ? due(ticket.dueAt) : null;
+  const trailing = deadline?.text ?? `Actualizado ${ago(ticket.updatedAt)}`;
+  const priority = PRIORITY_LABELS[ticket.priority];
+  const notable = ticket.priority === 'high' || ticket.priority === 'urgent';
+  return (
+    <TicketStub
+      number={ticketNumber(ticket.id)}
+      title={ticket.subject}
+      subtitle={[ticket.requesterName, company].filter(Boolean).join(' · ')}
+      badge={
+        <View style={styles.badges}>
+          {showStatus ? <Badge label={status.label} tone={status.tone} /> : null}
+          {!showStatus || notable ? <Badge label={priority} tone={PRIORITY_TONES[ticket.priority]} /> : null}
+        </View>
+      }
+      trailing={trailing}
+      urgent={deadline?.urgent}
+      accessibilityLabel={`Ticket ${ticketNumber(ticket.id).slice(1)}: ${ticket.subject}. ${ticket.requesterName}. ${status.label}, prioridad ${priority.toLowerCase()}. ${trailing}.`}
+      onPress={onPress}
+    />
+  );
+}
+
+const styles = StyleSheet.create({
+  search: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[2],
+    paddingHorizontal: space[3],
+    borderWidth: 1,
+    borderRadius: radius.control,
+  },
+  searchInput: { flex: 1, minHeight: 46, fontFamily: fonts.regular, fontSize: 16 },
+  bleed: { marginHorizontal: -20, flexGrow: 0 },
+  chips: { gap: 8, paddingHorizontal: 20 },
+  list: { gap: 10 },
+  badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+});

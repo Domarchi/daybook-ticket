@@ -6,5 +6,5 @@ import { isStaff, useSession } from '@/session';
 export default function RoleHome() {
   const { state } = useSession();
   if (state.status !== 'signed-in') return null;
-  return <Redirect href={isStaff(state.workspace.role) ? '/soporte' : '/inicio'} />;
+  return <Redirect href={isStaff(state.workspace.role) ? '/bandeja' : '/inicio'} />;
 }

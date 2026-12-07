@@ -115,6 +115,10 @@ const invited = await owner.call('/api/members', 'POST', {
   equipment: { assetTag: 'NB-0231', kind: 'computer', serial: 'PF3X9K21', model: 'Lenovo ThinkPad T14' },
 });
 const rosa = await activate(invited.invitationUrl, ROSA);
+// A second person on the support team, so a ticket can be handed to someone else.
+const CARLA = { email: 'carla.soto@example.test', name: 'Carla Soto' };
+const colleague = await owner.call('/api/members', 'POST', { ...CARLA, role: 'agent' });
+await activate(colleague.invitationUrl, CARLA);
 const workspace = await rosa.call('/api/workspace');
 const department = workspace.settings.departments[0];
 const [notebook] = (await rosa.call('/api/equipment/mine')).equipment;

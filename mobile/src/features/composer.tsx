@@ -5,12 +5,28 @@ import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react
 import { fonts, space, useTheme } from '@/theme';
 import { Txt } from '@/ui';
 
-/** Where a reply is written. `onSend` rejects with a message in the person's words; the text stays for a retry. */
-export function Composer({ placeholder, onSend }: { placeholder: string; onSend: (text: string) => Promise<void> }) {
+export type ComposerMode = { id: string; label: string; placeholder: string };
+
+/**
+ * Where a reply is written. `onSend` rejects with a message in the person's words; the text stays for a retry.
+ * With `modes`, the support team chooses between answering the client and leaving an internal note: the choice is
+ * always in sight, because a note sent to the client by mistake cannot be taken back.
+ */
+export function Composer({
+  placeholder,
+  modes,
+  onSend,
+}: {
+  placeholder: string;
+  modes?: readonly ComposerMode[];
+  onSend: (text: string, mode: string) => Promise<void>;
+}) {
   const { colors } = useTheme();
+  const [mode, setMode] = useState(modes?.[0]?.id ?? '');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const hint = modes?.find(item => item.id === mode)?.placeholder ?? placeholder;
   const ready = text.trim().length > 0 && !busy;
 
   async function send() {
@@ -18,7 +34,7 @@ export function Composer({ placeholder, onSend }: { placeholder: string; onSend:
     setBusy(true);
     setError(null);
     try {
-      await onSend(text.trim());
+      await onSend(text.trim(), mode);
       setText('');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No pudimos enviar tu mensaje.');
@@ -29,6 +45,27 @@ export function Composer({ placeholder, onSend }: { placeholder: string; onSend:
 
   return (
     <View style={[styles.base, { backgroundColor: colors.surface, borderTopColor: colors.borderSubtle }]}>
+      {modes ? (
+        <View style={[styles.modes, { backgroundColor: colors.surfaceMuted }]}>
+          {modes.map(item => {
+            const selected = item.id === mode;
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                disabled={busy}
+                onPress={() => setMode(item.id)}
+                style={[styles.mode, selected && { backgroundColor: colors.surface }]}
+              >
+                <Txt variant="meta" weight={selected ? 'semibold' : 'medium'} color={selected ? 'text' : 'textSoft'}>
+                  {item.label}
+                </Txt>
+              </Pressable>
+            );
+          })}
+        </View>
+      ) : null}
       {error ? (
         <Txt variant="meta" color="danger" accessibilityLiveRegion="assertive" style={styles.error}>
           {error}
@@ -36,11 +73,11 @@ export function Composer({ placeholder, onSend }: { placeholder: string; onSend:
       ) : null}
       <View style={styles.row}>
         <TextInput
-          accessibilityLabel={placeholder}
+          accessibilityLabel={hint}
           testID="campo-respuesta"
           value={text}
           onChangeText={setText}
-          placeholder={placeholder}
+          placeholder={hint}
           placeholderTextColor={colors.textMuted}
           multiline
           maxFontSizeMultiplier={2}
@@ -63,7 +100,9 @@ export function Composer({ placeholder, onSend }: { placeholder: string; onSend:
 }
 
 const styles = StyleSheet.create({
-  base: { gap: 6, paddingTop: 10, paddingBottom: space[3], paddingHorizontal: space[3], borderTopWidth: 1 },
+  base: { gap: space[2], paddingTop: 10, paddingBottom: space[3], paddingHorizontal: space[3], borderTopWidth: 1 },
+  modes: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 10 },
+  mode: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 7 },
   error: { paddingHorizontal: space[1] },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: space[2] },
   input: {
