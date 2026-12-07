@@ -24,5 +24,5 @@
     "types": ["node"]
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts", ".next/dev/types/**/*.ts", "**/*.mts"],
-  "exclude": ["node_modules", ".next/cache", "outputs", "work", "mobile"]
+  "exclude": ["node_modules", ".next/cache", "outputs", "work", "mobile", "scripts/mobile-*.test.ts"]
 }
