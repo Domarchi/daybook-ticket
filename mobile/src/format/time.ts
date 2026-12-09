@@ -50,3 +50,23 @@ export function longDate(day: string): string {
   ];
   return `${date} de ${names[month - 1] ?? ''}`;
 }
+
+/**
+ * When a ticket's answer is due, as the support team reads it: `Vence en 40 min`, `Vence mañana, 12:00`,
+ * `Vencido hace 2 h`. `urgent` marks what is late or has under an hour left.
+ */
+export function due(iso: string, now = new Date()): { text: string; urgent: boolean } {
+  const date = new Date(iso);
+  const minutes = Math.round((date.getTime() - now.getTime()) / 60_000);
+  if (minutes < 0) {
+    const late = -minutes;
+    const text =
+      late < 60 ? `${late} min` : late < 1440 ? `${Math.floor(late / 60)} h` : `${Math.floor(late / 1440)} d`;
+    return { text: `Vencido hace ${text}`, urgent: true };
+  }
+  if (minutes < 60) return { text: `Vence en ${Math.max(minutes, 1)} min`, urgent: true };
+  const days = Math.round((startOfDay(date) - startOfDay(now)) / 86_400_000);
+  if (days === 0) return { text: `Vence en ${Math.floor(minutes / 60)} h`, urgent: false };
+  if (days === 1) return { text: `Vence mañana, ${clock(iso)}`, urgent: false };
+  return { text: `Vence el ${date.getDate()} ${MONTHS[date.getMonth()]}`, urgent: false };
+}

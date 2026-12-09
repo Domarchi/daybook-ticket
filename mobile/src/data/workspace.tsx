@@ -55,8 +55,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return;
       }
       failures.current += 1;
-      setOffline(true);
-      if (firstLoad) setError(cause instanceof Error ? cause.message : 'No pudimos cargar tus datos.');
+      // 428: the space asks for two-step verification, which is set up on the web, not here.
+      const needsSecurity = cause instanceof ApiError && cause.status === 428;
+      setOffline(!needsSecurity);
+      if (firstLoad)
+        setError(
+          needsSecurity
+            ? 'Tu espacio exige verificación en dos pasos. Actívala desde la web y vuelve a entrar.'
+            : cause instanceof Error
+              ? cause.message
+              : 'No pudimos cargar tus datos.',
+        );
     },
     [retry],
   );

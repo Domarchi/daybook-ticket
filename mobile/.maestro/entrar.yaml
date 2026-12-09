@@ -1,4 +1,4 @@
-# Sign-in from a clean install: a wrong password is refused in the person's words, the right one opens the home,
+# Sign-in from a clean install: a wrong password is refused in the person's words, the right one opens the team's inbox,
 # and signing out returns to the sign-in screen. Run against the disposable local backend:
 #   maestro test -e EMAIL=... -e PASSWORD=... .maestro/entrar.yaml
 appId: cl.daybook.ticket
@@ -24,14 +24,13 @@ appId: cl.daybook.ticket
 - hideKeyboard
 - tapOn: 'Entrar'
 - extendedWaitUntil:
-    visible: 'Cerrar sesión'
+    visible: 'Bandeja'
     timeout: 20000
-- assertVisible: 'ESPACIO'
-- takeScreenshot: inicio-con-sesion
 - stopApp
 - launchApp
 - extendedWaitUntil:
-    visible: 'Cerrar sesión'
+    visible: 'Bandeja'
     timeout: 20000
+- tapOn: 'Cuenta'
 - tapOn: 'Cerrar sesión'
 - assertVisible: 'Entra a tu cuenta'

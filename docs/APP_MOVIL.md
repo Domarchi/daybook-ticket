@@ -43,6 +43,17 @@ La app pregunta por novedades cada 15 segundos mientras está abierta (el servid
 
 **Pendiente en estas pantallas:** adjuntar fotos (M3b), el formato de los mensajes escritos con Markdown (hoy se ven como texto) y descargar adjuntos.
 
+## Pantallas del equipo de soporte (M4)
+
+- **Bandeja:** colas con su cuenta (Sin asignar, En proceso, Míos, Vencidos, Solucionados, Todos) y búsqueda por asunto, persona o número. Cada ticket muestra quién pide, su empresa, la prioridad y cuándo vence.
+- **Ticket:** quién pide y su empresa, su celular (un toque llama), su equipo, el responsable, la conversación con las notas internas y el redactor con la elección siempre a la vista: **respuesta al cliente** o **nota interna**.
+- **Acciones:** «Tomar este ticket», cambiar el responsable, la prioridad y el estado (solucionado, cerrado, reabrir), con las mismas reglas del servidor.
+- **Avisos** con su cuenta en la pestaña, y **cuenta.**
+
+Si otra persona cambió el ticket primero, el servidor rechaza el cambio y la app muestra su mensaje y vuelve a cargar.
+
+**Pendiente en estas pantallas:** el seguimiento de requerimientos (etapas, retrasos y entrega), crear tickets a nombre de un cliente, respuestas guardadas y las acciones que el servidor protege con una nueva verificación de identidad.
+
 ## Probar en Android
 
 Hace falta Java 17 y el SDK de Android con un emulador. Con la web compilada (`npm run build` en la raíz):
@@ -55,9 +66,10 @@ cd mobile && EXPO_PUBLIC_DAYBOOK_URL=http://127.0.0.1:5181 npx expo run:android
 # 3. Los recorridos: inicio de sesión (cuenta del equipo) y cliente (cuenta de la clienta ficticia)
 maestro test -e EMAIL=… -e PASSWORD=… .maestro/entrar.yaml
 maestro test -e EMAIL=… -e PASSWORD=… .maestro/cliente.yaml
+maestro test -e EMAIL=… -e PASSWORD=… .maestro/soporte.yaml   # sobre datos recién creados
 ```
 
-Los accesos ficticios (una cuenta del equipo y una clienta con su equipo y tres solicitudes) quedan en `mobile/.dev-backend.json`, que Git ignora y que deja de servir cuando se borra la base.
+Los accesos ficticios (dos cuentas del equipo y una clienta con su equipo y tres solicitudes) quedan en `mobile/.dev-backend.json`, que Git ignora y que deja de servir cuando se borra la base.
 
 ## Cómo se trabaja
 
@@ -96,7 +108,7 @@ El repositorio es público. No se suben la llave de firma de Android (`*.jks`, `
 | M2 | Inicio de sesión y doble factor, sin cambios en el servidor | Hecha |
 | M3 | Cliente: tickets, responder, ticket nuevo, equipos, requerimientos, avisos | Hecha |
 | M3b | Fotos adjuntas en tickets y respuestas | Pendiente |
-| M4 | Soporte: bandeja, responder, nota interna, asignar, estado y cierre | Pendiente |
+| M4 | Soporte: bandeja, responder, nota interna, asignar, estado y cierre | Hecha |
 | M5 | Calidad: pruebas de recorrido, accesibilidad, sin conexión, registro de caídas | Pendiente |
 | M6 | Archivo instalable firmado y guía de instalación | Pendiente |
 | M7 | Avisos nativos (necesita Firebase y una migración: decisión aparte) | Pendiente |
