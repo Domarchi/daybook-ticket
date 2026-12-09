@@ -39,6 +39,20 @@ describe('Field', () => {
     fireEvent.changeText(screen.getByLabelText('¿Qué pasa?'), 'No enciende');
     expect(onChangeText).toHaveBeenCalledWith('No enciende');
   });
+
+  it('deja ver y volver a ocultar una contraseña', async () => {
+    await render(<Field label="Contraseña" value="una-clave-larga" secureTextEntry />);
+    expect(screen.getByLabelText('Contraseña').props.secureTextEntry).toBe(true);
+    await fireEvent.press(screen.getByLabelText('Mostrar contraseña'));
+    expect(screen.getByLabelText('Contraseña').props.secureTextEntry).toBe(false);
+    await fireEvent.press(screen.getByLabelText('Ocultar contraseña'));
+    expect(screen.getByLabelText('Contraseña').props.secureTextEntry).toBe(true);
+  });
+
+  it('no ofrece ese botón en un campo corriente', async () => {
+    await render(<Field label="Correo" value="" />);
+    expect(screen.queryByLabelText('Mostrar correo')).toBeNull();
+  });
 });
 
 describe('TicketStub', () => {

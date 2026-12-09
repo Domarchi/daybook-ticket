@@ -26,6 +26,7 @@ La app usa el mismo servidor que la web, sin cambios en él.
 - **`Origin`:** el servidor usa esa cabecera para distinguir sus propias páginas de las de otro sitio. La app no es un navegador, así que declara el único origen con el que habla: el sitio configurado. Las rutas son siempre relativas a ese sitio, de modo que la sesión nunca viaja a otra dirección.
 - **Doble factor:** si la cuenta lo tiene, la app pide el código de la aplicación autenticadora o un código de recuperación.
 - **Espacios:** después de entrar, la app pregunta al servidor a qué espacios pertenece la persona y con qué rol. Lo que cada rol puede ver lo decide siempre el servidor.
+- **Ver la contraseña:** el campo tiene un botón para mostrar lo escrito antes de entrar. En el teclado del teléfono una contraseña oculta se equivoca con facilidad, y el servidor solo responde que el correo o la contraseña no coinciden.
 - **Activar la cuenta y cambiar la contraseña** siguen en la web: el enlace de invitación abre el navegador y, una vez creada la contraseña, la persona entra en la app.
 
 ## Pantallas del cliente (M3)
