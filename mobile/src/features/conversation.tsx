@@ -1,0 +1,95 @@
+import { Paperclip } from 'lucide-react-native';
+import { StyleSheet, View } from 'react-native';
+
+import type { Message } from '@/data';
+import { clock, dayLabel } from '@/format/time';
+import { radius, space, useTheme } from '@/theme';
+import { Txt } from '@/ui';
+
+/** Messages of a ticket, oldest first, grouped by day. The person's own messages sit on the right. */
+export function Conversation({ messages, viewerId }: { messages: Message[]; viewerId: string }) {
+  return (
+    <View style={styles.list}>
+      {messages.map((message, index) => {
+        const day = dayLabel(message.createdAt);
+        const previous = messages[index - 1];
+        const showDay = !previous || dayLabel(previous.createdAt) !== day;
+        return (
+          <View key={message.id} style={styles.item}>
+            {showDay ? (
+              <Txt variant="meta" color="textMuted" style={styles.day}>
+                {day}
+              </Txt>
+            ) : null}
+            <Bubble message={message} mine={message.authorMemberId === viewerId} />
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function Bubble({ message, mine }: { message: Message; mine: boolean }) {
+  const { colors } = useTheme();
+  const note = message.kind === 'note';
+  const ink = mine && !note ? 'actionText' : 'text';
+  return (
+    <View
+      accessible
+      accessibilityLabel={`${mine ? 'Tú' : message.author}${note ? ', nota interna' : ''}, ${clock(message.createdAt)}: ${message.body}`}
+      style={[
+        styles.bubble,
+        note
+          ? [styles.note, { backgroundColor: colors.brandSoft, borderColor: colors.brand }]
+          : mine
+            ? [styles.mine, { backgroundColor: colors.action }]
+            : [styles.theirs, { backgroundColor: colors.surfaceRaised, borderColor: colors.borderSubtle }],
+      ]}
+    >
+      {note ? (
+        <Txt variant="caption" weight="semibold" color="brand">
+          Nota interna · solo el equipo
+        </Txt>
+      ) : mine ? null : (
+        <Txt variant="caption" weight="semibold" color="brand">
+          {message.author}
+        </Txt>
+      )}
+      <Txt color={ink} selectable>
+        {message.body}
+      </Txt>
+      {message.attachments.map(file => (
+        <View key={file.id} style={[styles.file, { borderColor: mine && !note ? colors.actionText : colors.border }]}>
+          <Paperclip size={16} color={colors[ink]} />
+          <Txt variant="meta" color={ink} numberOfLines={1} style={styles.fileName}>
+            {file.name}
+          </Txt>
+        </View>
+      ))}
+      <Txt variant="caption" color={mine && !note ? 'actionText' : 'textMuted'} style={styles.time}>
+        {clock(message.createdAt)}
+      </Txt>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  list: { gap: space[3] },
+  item: { gap: space[3] },
+  day: { alignSelf: 'center' },
+  bubble: { maxWidth: '86%', gap: 6, paddingVertical: space[3], paddingHorizontal: 14, borderRadius: radius.card },
+  mine: { alignSelf: 'flex-end', borderBottomRightRadius: radius.small },
+  theirs: { alignSelf: 'flex-start', borderWidth: 1, borderBottomLeftRadius: radius.small },
+  note: { alignSelf: 'stretch', maxWidth: '100%', borderWidth: 1, borderStyle: 'dashed' },
+  file: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[2],
+    paddingVertical: 6,
+    paddingHorizontal: space[2],
+    borderWidth: 1,
+    borderRadius: radius.control,
+  },
+  fileName: { flexShrink: 1 },
+  time: { alignSelf: 'flex-end', opacity: 0.8 },
+});
