@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     'work/**',
     'test-results/**',
     'playwright-report/**',
+    // The mobile app is its own project (Expo): it has its own lint, types and tests under mobile/.
+    'mobile/**',
   ]),
   {
     // Size and complexity are watched, not enforced yet: these are warnings that name the code worth splitting next.

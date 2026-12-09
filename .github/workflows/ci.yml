@@ -165,3 +165,34 @@ jobs:
           cache: npm
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high || echo "::warning title=npm audit::Production dependencies report advisories at high or above; see docs/QUALITY_PHASE_1.md"
+  # Mobile app (Expo, under mobile/). It has its own lockfile and checks. No device, emulator, signing key, store
+  # credential or Daybook server is used: the last step only proves the JavaScript bundles for Android.
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Check types
+        run: npm run typecheck
+      - name: Unit tests (no device or server)
+        run: npm test
+      - name: Bundle for Android (JavaScript only)
+        run: npx expo export --platform android --output-dir dist

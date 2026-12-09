@@ -1,0 +1,64 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+
+import { ThemeProvider } from '@/theme';
+
+import { Badge } from '../badge';
+import { Button } from '../button';
+import { Field } from '../field';
+import { TicketStub } from '../ticket-stub';
+
+describe('Button', () => {
+  it('avisa al tocarlo y se anuncia como botón', async () => {
+    const onPress = jest.fn();
+    await render(<Button label="Enviar ticket" onPress={onPress} />);
+    const button = screen.getByRole('button', { name: 'Enviar ticket' });
+    fireEvent.press(button);
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('ocupado: no acepta toques y lo dice a los lectores de pantalla', async () => {
+    const onPress = jest.fn();
+    await render(<Button label="Enviando" busy onPress={onPress} />);
+    const button = screen.getByRole('button', { name: 'Enviando' });
+    fireEvent.press(button);
+    expect(onPress).not.toHaveBeenCalled();
+    expect(button.props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+  });
+});
+
+describe('Field', () => {
+  it('muestra el error y lo deja como ayuda del campo', async () => {
+    await render(<Field label="Correo" value="rosa@" error="Escribe un correo completo." />);
+    expect(screen.getByText('Escribe un correo completo.')).toBeTruthy();
+    expect(screen.getByLabelText('Correo').props.accessibilityHint).toBe('Escribe un correo completo.');
+  });
+
+  it('entrega lo que la persona escribe', async () => {
+    const onChangeText = jest.fn();
+    await render(<Field label="¿Qué pasa?" value="" onChangeText={onChangeText} />);
+    fireEvent.changeText(screen.getByLabelText('¿Qué pasa?'), 'No enciende');
+    expect(onChangeText).toHaveBeenCalledWith('No enciende');
+  });
+});
+
+describe('TicketStub', () => {
+  it('se lee como una frase completa y abre el ticket', async () => {
+    const onPress = jest.fn();
+    await render(
+      <ThemeProvider scheme="dark">
+        <TicketStub
+          number="#0042"
+          title="El notebook no enciende"
+          badge={<Badge label="En revisión" tone="info" />}
+          trailing="Hace 20 min"
+          accessibilityLabel="Ticket 0042: El notebook no enciende. En revisión."
+          onPress={onPress}
+        />
+      </ThemeProvider>,
+    );
+    fireEvent.press(screen.getByLabelText('Ticket 0042: El notebook no enciende. En revisión.'));
+    expect(onPress).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('#0042')).toBeTruthy();
+    expect(screen.getByText('En revisión')).toBeTruthy();
+  });
+});
