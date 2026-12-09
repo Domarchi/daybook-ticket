@@ -24,6 +24,8 @@ export type ApiOptions = {
   baseUrl: string;
   /** Session cookie header kept in the phone's secure storage; null while signed out. */
   cookie?: () => string | null | Promise<string | null>;
+  /** Receives every `Set-Cookie` the server sends, so a renewed session is kept. */
+  onSetCookie?: (header: string) => void | Promise<void>;
   fetch?: typeof fetch;
   timeoutMs?: number;
 };
@@ -35,6 +37,7 @@ export type RequestOptions<T> = {
   schema?: ZodType<T>;
   /** Value for `If-None-Match`; a 304 answer resolves to `null`. */
   etag?: string;
+  headers?: Record<string, string>;
   signal?: AbortSignal;
 };
 
@@ -52,7 +55,9 @@ export function createApi(options: ApiOptions) {
 
   async function request<T>(path: string, init: RequestOptions<T> = {}): Promise<ApiResult<T>> {
     if (!path.startsWith('/') || path.startsWith('//')) throw new Error(`La ruta debe ser relativa al sitio: ${path}`);
-    const headers: Record<string, string> = { accept: 'application/json' };
+    // `Origin` is how the server tells its own pages from another site's (CSRF). The app is not a browser and holds
+    // its session in the phone's keystore, so it states the site it talks to: the only origin it ever uses.
+    const headers: Record<string, string> = { accept: 'application/json', origin: options.baseUrl, ...init.headers };
     if (init.body !== undefined) headers['content-type'] = 'application/json';
     if (init.etag) headers['if-none-match'] = init.etag;
     const cookie = await options.cookie?.();
@@ -79,6 +84,8 @@ export function createApi(options: ApiOptions) {
       init.signal?.removeEventListener('abort', abort);
     }
 
+    const setCookie = response.headers.get('set-cookie');
+    if (setCookie) await options.onSetCookie?.(setCookie);
     const etag = response.headers.get('etag');
     if (response.status === 304) return { data: null, etag, status: 304 };
 
@@ -92,7 +99,9 @@ export function createApi(options: ApiOptions) {
       const message =
         payload && typeof payload === 'object' && typeof (payload as { error?: unknown }).error === 'string'
           ? (payload as { error: string }).error
-          : UNEXPECTED;
+          : payload && typeof payload === 'object' && typeof (payload as { message?: unknown }).message === 'string'
+            ? (payload as { message: string }).message
+            : UNEXPECTED;
       throw new ApiError(response.status, message);
     }
     if (!init.schema) return { data: payload as T, etag, status: response.status };

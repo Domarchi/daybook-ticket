@@ -17,7 +17,31 @@ La app nativa vive en [`mobile/`](../mobile), dentro de este mismo repositorio. 
 - **Componentes base** (`mobile/src/ui`): texto, botón, campo, insignia de estado, tarjeta, tarjeta de ticket con talón perforado, botón de ícono, pantalla y marca.
 - **Cliente de la API** (`mobile/src/api/client.ts`): rutas siempre relativas al sitio configurado, validación de cada respuesta, ETag, y errores distintos para «sin conexión» y «el servidor rechazó».
 - **Íconos de la app:** se dibujan desde el símbolo de la familia con `node scripts/build-mobile-icons.mjs`.
-- **Pantalla inicial:** un catálogo de los componentes. La reemplaza el inicio de sesión en la entrega siguiente.
+
+## Inicio de sesión (M2)
+
+La app usa el mismo servidor que la web, sin cambios en él.
+
+- **Sesión:** el servidor entrega la sesión en cookies. La app las guarda en el almacén seguro del teléfono (Keystore en Android) y las manda ella misma en cada petición; no usa las cookies del sistema.
+- **`Origin`:** el servidor usa esa cabecera para distinguir sus propias páginas de las de otro sitio. La app no es un navegador, así que declara el único origen con el que habla: el sitio configurado. Las rutas son siempre relativas a ese sitio, de modo que la sesión nunca viaja a otra dirección.
+- **Doble factor:** si la cuenta lo tiene, la app pide el código de la aplicación autenticadora o un código de recuperación.
+- **Espacios:** después de entrar, la app pregunta al servidor a qué espacios pertenece la persona y con qué rol. Lo que cada rol puede ver lo decide siempre el servidor.
+- **Activar la cuenta y cambiar la contraseña** siguen en la web: el enlace de invitación abre el navegador y, una vez creada la contraseña, la persona entra en la app.
+
+## Probar en Android
+
+Hace falta Java 17 y el SDK de Android con un emulador. Con la web compilada (`npm run build` en la raíz):
+
+```sh
+# 1. Un Daybook local desechable, con datos ficticios (borra la base que se le indique: solo daybook_e2e*)
+DAYBOOK_E2E_DATABASE_URL=postgresql://…/daybook_e2e_mobile node scripts/mobile-dev-backend.mjs
+# 2. La app, apuntando a ese servidor a través de `adb reverse tcp:5181 tcp:5181`
+cd mobile && EXPO_PUBLIC_DAYBOOK_URL=http://127.0.0.1:5181 npx expo run:android
+# 3. El recorrido de inicio de sesión
+maestro test -e EMAIL=… -e PASSWORD=… .maestro/entrar.yaml
+```
+
+El acceso ficticio queda en `mobile/.dev-backend.json`, que Git ignora y que deja de servir cuando se borra la base.
 
 ## Cómo se trabaja
 
@@ -52,8 +76,8 @@ El repositorio es público. No se suben la llave de firma de Android (`*.jks`, `
 | Entrega | Contenido | Estado |
 | --- | --- | --- |
 | M0 | Prototipo navegable de las pantallas | Publicado para revisión |
-| M1 | Base: proyecto, tema, componentes, cliente de la API, CI | Esta entrega |
-| M2 | Inicio de sesión, doble factor y activación por enlace (cambia el servidor) | Pendiente |
+| M1 | Base: proyecto, tema, componentes, cliente de la API, CI | Hecha |
+| M2 | Inicio de sesión y doble factor, sin cambios en el servidor | Hecha |
 | M3 | Cliente: tickets, responder, ticket nuevo con fotos, equipos, requerimientos | Pendiente |
 | M4 | Soporte: bandeja, responder, nota interna, asignar, estado y cierre | Pendiente |
 | M5 | Calidad: pruebas de recorrido, accesibilidad, sin conexión, registro de caídas | Pendiente |
