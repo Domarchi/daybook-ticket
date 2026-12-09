@@ -63,6 +63,40 @@ Si otra persona cambió el ticket primero, el servidor rechaza el cambio y la ap
 
 **No comprobado todavía:** TalkBack con una persona usándolo, un teléfono real, la letra al 200 % y el registro de caídas (necesita un proyecto de Sentry).
 
+## El instalable de Android (M6)
+
+**Permisos:** la app pide solo internet (y saber si hay red). La plantilla de Expo traía cuatro más que no se usan (archivos, superposición de pantalla, vibración y huella): están bloqueados en `mobile/app.json`. Las copias de seguridad de Android están apagadas para la app, de modo que la sesión no sale del teléfono.
+
+**Firma:** Android solo instala una actualización si viene firmada con la misma llave que la versión instalada. Esa llave es de la persona responsable y **no vive en este repositorio**.
+
+- Sin llave, la versión instalable se firma con la llave pública de pruebas de Android. Sirve para ensayar en un emulador o en un teléfono propio. No se reparte: cualquiera puede firmar con esa llave.
+- Con llave, `mobile/plugins/with-release-signing.js` la toma de cuatro propiedades de Gradle, que se guardan en `~/.gradle/gradle.properties` del computador que compila:
+
+```properties
+DAYBOOK_RELEASE_STORE_FILE=/ruta/privada/daybook-ticket.jks
+DAYBOOK_RELEASE_STORE_PASSWORD=…
+DAYBOOK_RELEASE_KEY_ALIAS=daybook-ticket
+DAYBOOK_RELEASE_KEY_PASSWORD=…
+```
+
+La llave se crea una sola vez, con una contraseña que elige y guarda la persona responsable:
+
+```sh
+keytool -genkeypair -v -keystore daybook-ticket.jks -alias daybook-ticket -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Si la llave o su contraseña se pierden, la app instalada no se puede actualizar: habría que desinstalarla y repartir otra. Conviene guardar una copia fuera de este computador, junto con los respaldos.
+
+**Compilar** (la dirección de Daybook queda dentro de la app):
+
+```sh
+cd mobile && npx expo prebuild --platform android
+cd android && EXPO_PUBLIC_DAYBOOK_URL=https://[dominio] ./gradlew :app:assembleRelease
+# → app/build/outputs/apk/release/app-release.apk
+```
+
+**Antes de repartirla** falta decidir la dirección definitiva (el dominio propio), el identificador `cl.daybook.ticket` y subir `version` y `android.versionCode` en `mobile/app.json` en cada entrega.
+
 ## Probar en Android
 
 Hace falta Java 17 y el SDK de Android con un emulador. Con la web compilada (`npm run build` en la raíz):
@@ -119,5 +153,5 @@ El repositorio es público. No se suben la llave de firma de Android (`*.jks`, `
 | M3b | Fotos adjuntas en tickets y respuestas | Pendiente |
 | M4 | Soporte: bandeja, responder, nota interna, asignar, estado y cierre | Hecha |
 | M5 | Calidad: tema oscuro, letra grande, accesibilidad, sin conexión, formato de mensajes | Hecha (falta el registro de caídas) |
-| M6 | Archivo instalable firmado y guía de instalación | Pendiente |
+| M6 | Instalable: permisos mínimos y firma con la llave de la persona responsable | Preparado; falta la llave y la dirección definitiva |
 | M7 | Avisos nativos (necesita Firebase y una migración: decisión aparte) | Pendiente |
