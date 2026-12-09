@@ -38,6 +38,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const failures = useRef(0);
   /** Whether the full workspace has arrived. Until then every check is a full load, never a «what changed?». */
   const loaded = useRef(false);
+  /** The last check failed: when the next one works, screens that showed an error ask again. */
+  const wasOffline = useRef(false);
 
   const request = useCallback(
     <T,>(path: string, init?: RequestOptions<T>) => {
@@ -55,6 +57,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return;
       }
       failures.current += 1;
+      wasOffline.current = true;
       // 428: the space asks for two-step verification, which is set up on the web, not here.
       const needsSecurity = cause instanceof ApiError && cause.status === 428;
       setOffline(!needsSecurity);
@@ -91,6 +94,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const result = await request('/api/tickets/updates', { schema: feedSchema, etag: etag.current ?? undefined });
       failures.current = 0;
       setOffline(false);
+      if (wasOffline.current) {
+        wasOffline.current = false;
+        setRevision(value => value + 1);
+      }
       if (result.etag) etag.current = result.etag;
       const feed = result.data;
       if (!feed) return;

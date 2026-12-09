@@ -1,0 +1,44 @@
+# Screenshots of the client's screens, without changing any data. Used to review dark theme and large text:
+#   adb shell cmd uimode night yes ; adb shell settings put system font_scale 1.5
+#   maestro test -e EMAIL=... -e PASSWORD=... -e SUFIJO=oscuro .maestro/capturas/cliente.yaml
+appId: cl.daybook.ticket
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: 'Entra a tu cuenta'
+    timeout: 90000
+- takeScreenshot: entrar-${SUFIJO}
+- tapOn:
+    id: 'campo-correo'
+- inputText: ${EMAIL}
+- tapOn:
+    id: 'campo-contrasena'
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn: 'Entrar'
+- extendedWaitUntil:
+    visible: 'Hola, Rosa.'
+    timeout: 30000
+- takeScreenshot: inicio-${SUFIJO}
+- scrollUntilVisible:
+    element: 'El notebook no enciende después de la actualización'
+- tapOn: 'El notebook no enciende después de la actualización'
+- extendedWaitUntil:
+    visible: 'Escribe una respuesta'
+    timeout: 15000
+- takeScreenshot: ticket-${SUFIJO}
+- tapOn: 'Volver'
+- scrollUntilVisible:
+    element: 'Nuevo ticket'
+    direction: UP
+- tapOn: 'Nuevo ticket'
+- extendedWaitUntil:
+    visible: 'Enviar ticket'
+    timeout: 10000
+- takeScreenshot: nuevo-${SUFIJO}
+- tapOn: 'Volver'
+- tapOn: 'Equipos'
+- takeScreenshot: equipos-${SUFIJO}
+- tapOn: 'Cuenta'
+- takeScreenshot: cuenta-${SUFIJO}

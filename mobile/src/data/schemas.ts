@@ -103,6 +103,7 @@ export const messageSchema = z.object({
   authorMemberId: nullableText,
   authorRole: z.string().nullish(),
   body: z.string(),
+  bodyFormat: z.string().nullish(),
   kind: z.enum(['request', 'reply', 'note']),
   createdAt: z.string(),
   attachments: z.array(attachmentSchema).default([]),

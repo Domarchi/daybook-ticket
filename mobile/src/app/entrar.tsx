@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { useSession } from '@/session';
-import { space, useTheme } from '@/theme';
+import { space, touchTarget, useTheme } from '@/theme';
 import { BrandLockup, Button, Field, Notice, Screen, Txt } from '@/ui';
 
 /** Sign-in, its second step, and what the person sees while the phone restores or cannot reach the session. */
@@ -232,7 +232,7 @@ const styles = StyleSheet.create({
   heading: { gap: space[2] },
   form: { gap: space[4] },
   links: { gap: space[1] },
-  link: { minHeight: 44, justifyContent: 'center' },
+  link: { minHeight: touchTarget, justifyContent: 'center' },
   underline: { textDecorationLine: 'underline' },
   footnote: { textAlign: 'center' },
 });

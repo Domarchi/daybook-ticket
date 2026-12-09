@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet } from 'react-native';
 
-import { radius, useTheme } from '@/theme';
+import { radius, touchTarget, useTheme } from '@/theme';
 
 import { Txt } from './txt';
 
@@ -30,7 +30,9 @@ export function Chip({ label, selected, onPress }: { label: string; selected: bo
 
 const styles = StyleSheet.create({
   base: {
-    minHeight: 44,
+    minHeight: touchTarget,
+    minWidth: touchTarget,
+    alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 14,
     borderWidth: 1,

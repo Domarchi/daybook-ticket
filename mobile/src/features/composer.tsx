@@ -2,7 +2,7 @@ import { ArrowUp } from 'lucide-react-native';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { fonts, space, useTheme } from '@/theme';
+import { fonts, space, touchTarget, useTheme } from '@/theme';
 import { Txt } from '@/ui';
 
 export type ComposerMode = { id: string; label: string; placeholder: string };
@@ -102,20 +102,26 @@ export function Composer({
 const styles = StyleSheet.create({
   base: { gap: space[2], paddingTop: 10, paddingBottom: space[3], paddingHorizontal: space[3], borderTopWidth: 1 },
   modes: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 10 },
-  mode: { flex: 1, minHeight: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 7 },
+  mode: { flex: 1, minHeight: touchTarget, alignItems: 'center', justifyContent: 'center', borderRadius: 7 },
   error: { paddingHorizontal: space[1] },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: space[2] },
   input: {
     flex: 1,
-    minHeight: 44,
+    minHeight: touchTarget,
     maxHeight: 132,
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderWidth: 1,
-    borderRadius: 22,
+    borderRadius: touchTarget / 2,
     fontFamily: fonts.regular,
     fontSize: 16,
   },
-  send: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 22 },
+  send: {
+    width: touchTarget,
+    height: touchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: touchTarget / 2,
+  },
   inactive: { opacity: 0.4 },
 });
