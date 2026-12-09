@@ -69,7 +69,10 @@ function chime(context: AudioContext) {
   });
 }
 
-export function useTicketAlerts(): AlertControls & { receive: (workspace: Workspace) => void } {
+const DEFAULT_TITLE = 'Daybook Ticket — Servicios Daybook';
+
+/** `pageTitle`: the tab's title for what is on screen (a ticket); without it, the app's name. Unread alerts go first. */
+export function useTicketAlerts(pageTitle?: string): AlertControls & { receive: (workspace: Workspace) => void } {
   const [state, setState] = useState(INITIAL);
   const [pushAccount, setPushAccount] = useState<string | null>(null);
   const push = useWebPush(pushAccount);
@@ -415,12 +418,12 @@ export function useTicketAlerts(): AlertControls & { receive: (workspace: Worksp
   }, [enableSound]);
 
   useEffect(() => {
-    const title = 'Daybook Ticket — Servicios Daybook';
+    const title = pageTitle || DEFAULT_TITLE;
     document.title = state.unreadCount ? `(${state.unreadCount}) ${title}` : title;
     return () => {
-      document.title = title;
+      document.title = DEFAULT_TITLE;
     };
-  }, [state.unreadCount]);
+  }, [state.unreadCount, pageTitle]);
 
   return {
     ...state,

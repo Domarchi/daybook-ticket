@@ -18,7 +18,7 @@ import {
   Search,
   Zap,
 } from 'lucide-react';
-import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { type Member, type Ticket, type Workspace } from '../../lib/types';
 import { MyAvailabilityPanel } from '../operations-settings';
@@ -27,7 +27,7 @@ import { SavedViewPicker } from '../work-organization';
 import {
   PRIORITY,
   since,
-  sla,
+  SlaChip,
   AssigneeBadge,
   Cifra,
   Status,
@@ -43,7 +43,8 @@ import { Combobox } from '../combobox';
 import { Overview } from './overview';
 import { TicketCards } from './ticket-cards';
 import { ClassifyBackfill } from '../classify-backfill';
-import { EmptyState, SkeletonList } from '../estados';
+import { EmptyState, SkeletonList, SkeletonTable } from '../estados';
+import { useRowExit } from '@/hooks/use-row-exit';
 import { TicketDispenser } from '../talon';
 import { ticketNumber } from '../../lib/ticket-number';
 import { lastAttendedId } from '../../lib/ticket-talon';
@@ -117,6 +118,7 @@ export function InboxView({
   setSelected,
   visibleSelected,
   filtered,
+  leaving,
   searchResults,
   searchRef,
   staffMembers,
@@ -150,6 +152,8 @@ export function InboxView({
   setSelected: (ids: number[]) => void;
   visibleSelected: number[];
   filtered: Ticket[];
+  /** Tickets leaving the queue after a bulk solve/close: they fade, close their gap and stay hidden (hooks/use-row-exit). */
+  leaving: ReadonlySet<number>;
   searchResults: ReturnType<typeof useTicketSearch>;
   searchRef: RefObject<HTMLInputElement | null>;
   staffMembers: Member[];
@@ -203,6 +207,16 @@ export function InboxView({
   // El subrayado de la pestaña marcada se desliza a la nueva (.db-seg-thumb--line).
   const tabLine = useSegThumb(queue);
   const [listFocus, setListFocus] = useState(0);
+  const [barFocus, setBarFocus] = useState(0);
+  useEffect(() => {
+    if (barFocus) ticketPanel.current?.querySelector<HTMLElement>('.bulk-bar button')?.focus();
+  }, [barFocus]);
+  const measureRow = useCallback(
+    (id: number) =>
+      ticketPanel.current?.querySelector<HTMLElement>(`[data-row-id="${id}"]`)?.getBoundingClientRect().height ?? 0,
+    [],
+  );
+  const { exitOf, onExitAnimationEnd } = useRowExit(leaving, measureRow);
   useEffect(() => {
     if (listFocus) ticketPanel.current?.querySelector<HTMLElement>('.queue-tabs [aria-pressed="true"]')?.focus();
   }, [listFocus]);
@@ -242,7 +256,7 @@ export function InboxView({
           label="Solucionados"
           value={counts.resolved}
           icon={<CheckCircle2 size={19} />}
-          detail="Conversaciones completadas"
+          detail="Tickets solucionados"
           color="green"
         />
         <Stat
@@ -474,18 +488,16 @@ export function InboxView({
                 title={question.title}
                 description={question.description}
                 confirmLabel={question.confirm}
-                busyLabel="Guardando…"
-                busy={busy}
                 onClose={() => setConfirming(null)}
                 onConfirm={() => {
-                  void resolveSelected(confirming).then(
-                    solved => {
-                      // Same render: the dialog closes first, then the effect moves focus to the list.
-                      setConfirming(null);
-                      if (solved) setListFocus(count => count + 1);
-                    },
-                    () => setConfirming(null),
-                  );
+                  // Optimistic (desk.tsx): the dialog and the bar close now and focus goes to the head of the list;
+                  // tickets that fail come back selected, with the notice naming them.
+                  setConfirming(null);
+                  setListFocus(count => count + 1);
+                  void resolveSelected(confirming).then(solved => {
+                    // Some failed: the bar is back with them, and focus goes to its button to try again.
+                    if (!solved) setBarFocus(count => count + 1);
+                  });
                 }}
               />
             )}
@@ -517,7 +529,11 @@ export function InboxView({
                 {searchResults.error}
               </p>
             ) : searchResults.loading && filtered.length === 0 ? (
-              <SkeletonList label="Buscando tickets y conversaciones…" rows={4} lines={1} />
+              narrow ? (
+                <SkeletonList label="Buscando tickets y conversaciones…" rows={4} lines={1} />
+              ) : (
+                <SkeletonTable label="Buscando tickets y conversaciones…" rows={8} columns={5} />
+              )
             ) : filtered.length === 0 && waitingQueue && counts.active === 0 ? (
               <EmptyState
                 className="inbox-empty"
@@ -542,6 +558,8 @@ export function InboxView({
                 onOpen={openTicket}
                 arrived={arrived}
                 rowIn={rowIn}
+                exitOf={exitOf}
+                onExitAnimationEnd={onExitAnimationEnd}
               />
             ) : (
               <div className="table-scroll">
@@ -567,67 +585,87 @@ export function InboxView({
                     </tr>
                   </thead>
                   <tbody>
-                    {filtered.map(t => (
-                      <tr
-                        key={t.id}
-                        className={arrived.has(t.id) ? 'is-printed' : rowIn(t.id)?.className}
-                        style={rowIn(t.id)?.style}
-                      >
-                        <td className="check-cell">
-                          <input
-                            type="checkbox"
-                            aria-label={`Seleccionar ticket ${t.id}`}
-                            checked={visibleSelected.includes(t.id)}
-                            onChange={e =>
-                              setSelected(
-                                e.target.checked
-                                  ? [...visibleSelected, t.id]
-                                  : visibleSelected.filter(id => id !== t.id),
-                              )
-                            }
-                          />
-                        </td>
-                        <td className="subject-cell">
-                          <DeskLink to={{ ticketId: t.id }} onNavigate={() => openTicket(t)}>
-                            <span>
-                              <span className="ticket-number">{ticketNumber(t.id)}</span>
-                              {t.subject}
-                            </span>
-                            <small>
-                              {t.requesterName}
-                              <i /> {t.department}
-                            </small>
-                          </DeskLink>
-                        </td>
-                        <td>
-                          <Status ticket={t} />
-                        </td>
-                        <td>
-                          <Priority priority={t.priority} />
-                        </td>
-                        <td>
-                          <div className="assignee">
-                            <AssigneeBadge name={t.assignee} />
-                          </div>
-                        </td>
-                        <td className="time-cell">
-                          <span>{since(t.updatedAt, now)}</span>
-                          {isActive(t.status) && (
-                            <small className={sla(t, now) === 'Vencido' ? 'late-text' : ''}>{sla(t, now)}</small>
-                          )}
-                        </td>
-                        <td>
-                          <button
-                            className="icon-button"
-                            onClick={() => openTicket(t)}
-                            aria-label={`Abrir ticket ${t.id}`}
-                            tabIndex={-1}
+                    {filtered.map(t => {
+                      const exit = exitOf(t.id);
+                      if (exit?.phase === 'gone') return null;
+                      // Invisible by now: a spacer the row's height closes the gap (app/fluidez.css).
+                      if (exit?.phase === 'collapse')
+                        return (
+                          <tr
+                            key={t.id}
+                            className="row-exit-spacer"
+                            aria-hidden="true"
+                            onAnimationEnd={event => onExitAnimationEnd(t.id, event)}
                           >
-                            <ChevronRight size={16} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                            <td colSpan={7}>
+                              <div style={{ '--row-h': `${exit.height}px` } as CSSProperties} />
+                            </td>
+                          </tr>
+                        );
+                      const enter = arrived.has(t.id) ? 'is-printed' : rowIn(t.id)?.className;
+                      return (
+                        <tr
+                          key={t.id}
+                          data-row-id={t.id}
+                          className={exit ? 'is-leaving' : enter}
+                          style={exit ? undefined : rowIn(t.id)?.style}
+                          inert={exit ? true : undefined}
+                          onAnimationEnd={exit ? event => onExitAnimationEnd(t.id, event) : undefined}
+                        >
+                          <td className="check-cell">
+                            <input
+                              type="checkbox"
+                              aria-label={`Seleccionar ticket ${ticketNumber(t.id)}`}
+                              checked={visibleSelected.includes(t.id)}
+                              onChange={e =>
+                                setSelected(
+                                  e.target.checked
+                                    ? [...visibleSelected, t.id]
+                                    : visibleSelected.filter(id => id !== t.id),
+                                )
+                              }
+                            />
+                          </td>
+                          <td className="subject-cell">
+                            <DeskLink to={{ ticketId: t.id }} onNavigate={() => openTicket(t)}>
+                              <span>
+                                <span className="ticket-number">{ticketNumber(t.id)}</span>
+                                {t.subject}
+                              </span>
+                              <small>
+                                {t.requesterName}
+                                <i /> {t.department}
+                              </small>
+                            </DeskLink>
+                          </td>
+                          <td>
+                            <Status ticket={t} />
+                          </td>
+                          <td>
+                            <Priority priority={t.priority} />
+                          </td>
+                          <td>
+                            <div className="assignee">
+                              <AssigneeBadge name={t.assignee} />
+                            </div>
+                          </td>
+                          <td className="time-cell">
+                            <span>{since(t.updatedAt, now)}</span>
+                            {isActive(t.status) && <SlaChip ticket={t} now={now} />}
+                          </td>
+                          <td>
+                            <button
+                              className="icon-button"
+                              onClick={() => openTicket(t)}
+                              aria-label={`Abrir ticket ${ticketNumber(t.id)}`}
+                              tabIndex={-1}
+                            >
+                              <ChevronRight size={16} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

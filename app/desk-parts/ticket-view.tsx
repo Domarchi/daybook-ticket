@@ -18,12 +18,15 @@ import { TicketChat } from '../ticket-chat';
 import { TicketDetails } from '../ticket-details';
 import { TicketPresence } from '../ticket-presence';
 import { TicketOrganizationPanel } from '../work-organization';
-import { PRIORITY, fmtDate, Avatar, Status, Priority, request, DeskRun, ReplyTarget } from './shared';
+import { PRIORITY, fmtDate, Avatar, Status, Priority, request, DeskRun, ReplyTarget, type SendMessage } from './shared';
 import { StaffComposer } from './staff-composer';
-import { BitaSuggestions } from '../bita-suggestions';
+import { useBitaTicketHelp } from '../bita-suggestions';
+import { useRef, useState } from 'react';
+import { type Message } from '../../lib/types';
+import { dropPending, pendingMessage } from '@/lib/pending-messages';
+import { plazoChip } from '@/lib/ticket-plazo';
 import { navigateDesk } from '@/lib/desk-url';
 import { contactPhoneHref } from '@/lib/contact-phone';
-import { ticketNumber } from '@/lib/ticket-number';
 import { plazoDelTicket } from '@/lib/ticket-plazo';
 import { useCambios } from '@/hooks/use-movimiento';
 import { TicketStub } from '../talon';
@@ -36,6 +39,7 @@ export function TicketView({
   isAdmin,
   now,
   accessKey,
+  sendMessage,
   email,
   clientMembers,
   replyTarget,
@@ -55,6 +59,7 @@ export function TicketView({
   isAdmin: boolean;
   now: number;
   accessKey: string;
+  sendMessage: SendMessage;
   email: string;
   clientMembers: Member[];
   replyTarget: ReplyTarget;
@@ -74,9 +79,28 @@ export function TicketView({
   const finished = isFinished(current.status);
   const perforaciones = useCambios(finished);
   const plazo = plazoDelTicket(current, now);
+  const bitaHelp = useBitaTicketHelp({
+    ticketId: current.id,
+    onAsk: onAskBita,
+    onOpenTicket: id => navigateDesk({ ticketId: id }),
+  });
+  // Replies and notes being sent: shown in the conversation at once, «Enviando…», until the server answers.
+  const [pending, setPending] = useState<Message[]>([]);
+  const pendingSeq = useRef(0);
+  const viewer = data.viewer;
+  const send = async (message: Parameters<SendMessage>[1]) => {
+    if (!viewer) return false;
+    const copy = pendingMessage(++pendingSeq.current, viewer, current.id, message, Date.now());
+    setPending(list => [...list, copy]);
+    const saved = await sendMessage(current.id, message);
+    // Same render: the pending copy leaves and the stored message arrives (with the chat's arrival animation).
+    setPending(list => dropPending(list, copy.id));
+    if (saved) conversation.adopt(saved);
+    return Boolean(saved);
+  };
   return (
     <>
-      <button className="back-button" disabled={busy} onClick={onBack}>
+      <button className="back-button" onClick={onBack}>
         <ArrowLeft size={16} />
         Volver a la bandeja
       </button>
@@ -86,6 +110,10 @@ export function TicketView({
             <TicketStub key={perforaciones} id={current.id} punched={finished} mini play={perforaciones > 0} />
             <Status ticket={current} />
             <Priority priority={current.priority} />
+            {/* Who else is here: faces only when someone else is active (app/ticket-presence.tsx). */}
+            {data.viewer && (
+              <TicketPresence key={`${data.viewer.id}:${current.id}`} ticketId={current.id} memberId={data.viewer.id} />
+            )}
           </div>
           <h1 className="ticket-title">{current.subject}</h1>
           <p>
@@ -122,47 +150,7 @@ export function TicketView({
           </button>
         </div>
       </div>
-      {data.viewer && (
-        <TicketPresence key={`${data.viewer.id}:${current.id}`} ticketId={current.id} memberId={data.viewer.id} />
-      )}
-      {isAdmin && (
-        <div className="info-note test-ticket-control">
-          <label>
-            <input
-              type="checkbox"
-              checked={Boolean(current.isTest)}
-              disabled={busy}
-              onChange={event => {
-                void run(
-                  () =>
-                    request(`/api/tickets/${current.id}`, 'PATCH', {
-                      isTest: event.target.checked,
-                      expectedVersion: current.version,
-                    }),
-                  'Marca de prueba actualizada',
-                );
-              }}
-            />{' '}
-            Ticket de prueba
-          </label>
-          <small>
-            {isTestTicket(current, data.members)
-              ? 'Excluido de métricas por defecto. El contenido se conserva.'
-              : 'Incluido en métricas.'}
-            {!current.isTest && isTestTicket(current, data.members)
-              ? ' La cuenta solicitante está marcada como prueba.'
-              : ''}
-          </small>
-        </div>
-      )}
-      {onAskBita && (
-        <BitaSuggestions
-          key={current.id}
-          ticketId={current.id}
-          onAsk={onAskBita}
-          onOpenTicket={id => navigateDesk({ ticketId: id })}
-        />
-      )}
+      {bitaHelp.results}
       <div className="detail-grid">
         {/* Only a wrapper: the chat inside is the «Conversación del ticket» region, named by its own heading. */}
         <div className="conversation ticket-chat-panel">
@@ -171,7 +159,7 @@ export function TicketView({
             ticketId={current.id}
             collaboration={Boolean(data.evolution?.features.collaboration)}
             onReplyTo={message => setReplyTarget({ memberId: data.viewer!.id, ticketId: current.id, message })}
-            messages={conversation.messages}
+            messages={pending.length ? [...conversation.messages, ...pending] : conversation.messages}
             viewerId={data.viewer!.id}
             staff
             hasOlder={conversation.hasOlder}
@@ -180,6 +168,7 @@ export function TicketView({
             loading={conversation.loading}
             error={conversation.error}
             title="Conversación del ticket"
+            headerActions={bitaHelp.menu}
           >
             {data.viewer && (
               <StaffComposer
@@ -197,10 +186,7 @@ export function TicketView({
                 savedReplies={data.savedReplies || []}
                 bitaDraft={Boolean(onAskBita)}
                 legacyEmail={email}
-                busy={busy}
-                onSave={message =>
-                  run(() => request(`/api/tickets/${current.id}/messages`, 'POST', message), 'Mensaje guardado')
-                }
+                onSave={send}
               />
             )}
           </TicketChat>
@@ -243,7 +229,7 @@ export function TicketView({
             </label>
             {data.viewer && (
               <AssignmentControls
-                key={`assignment:${current.id}:${current.version}`}
+                key={`assignment:${current.id}`}
                 ticket={current}
                 members={data.members}
                 viewerId={data.viewer.id}
@@ -255,7 +241,7 @@ export function TicketView({
               />
             )}
             <TicketCategoryPanel
-              key={`category:${current.id}:${current.version}`}
+              key={`category:${current.id}`}
               ticket={current}
               disabled={busy}
               onSave={category => {
@@ -330,7 +316,7 @@ export function TicketView({
             <div className={`sla-card${plazo.vencido ? ' late' : ''}`}>
               <Clock3 size={18} />
               <div>
-                <strong>{plazo.texto}</strong>
+                <strong>{plazo.texto === 'Completado' ? plazoChip(current, now).texto : plazo.texto}</strong>
                 {plazo.barra && (
                   // La barra repite lo que dice el texto: verde, ámbar desde el 75 % y roja al vencer.
                   <span className="sla-progress" data-tramo={plazo.barra.tramo} aria-hidden="true">
@@ -355,12 +341,44 @@ export function TicketView({
             )}
             {data.viewer && (
               <TicketEquipment
-                key={`${data.viewer.id}:${current.id}:${current.version}`}
+                key={`${data.viewer.id}:${current.id}`}
                 memberId={data.viewer.id}
                 ticketId={current.id}
+                refreshKey={current.version}
               />
             )}
           </div>
+          {/* At the bottom of the details: a rare, admin-only switch, out of the way of the conversation. */}
+          {isAdmin && (
+            <div className="test-ticket-control">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={Boolean(current.isTest)}
+                  disabled={busy}
+                  onChange={event => {
+                    void run(
+                      () =>
+                        request(`/api/tickets/${current.id}`, 'PATCH', {
+                          isTest: event.target.checked,
+                          expectedVersion: current.version,
+                        }),
+                      'Marca de prueba actualizada',
+                    );
+                  }}
+                />{' '}
+                Ticket de prueba
+              </label>
+              <small>
+                {isTestTicket(current, data.members)
+                  ? 'Excluido de métricas por defecto. El contenido se conserva.'
+                  : 'Incluido en métricas.'}
+                {!current.isTest && isTestTicket(current, data.members)
+                  ? ' La cuenta solicitante está marcada como prueba.'
+                  : ''}
+              </small>
+            </div>
+          )}
         </TicketDetails>
       </div>
       {data.evolution?.features.organization && (
@@ -396,8 +414,9 @@ export function TicketView({
         />
       )}
       <TicketActivity
-        key={`activity:${accessKey}:${current.id}:${current.version}`}
+        key={`activity:${accessKey}:${current.id}`}
         ticketId={current.id}
+        refreshKey={current.version}
         assigneeMemberId={current.assigneeMemberId ?? null}
         members={data.members}
         companies={data.companies || []}

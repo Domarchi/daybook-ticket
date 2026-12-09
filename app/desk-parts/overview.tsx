@@ -56,7 +56,6 @@ export function Overview({ data, now, onOpen }: { data: Workspace; now: number; 
                 cy="70"
                 r="63.25"
                 pathLength={100}
-                stroke="#8daba1"
                 style={{ strokeDashoffset: 100 - (total ? (resolved / total) * 100 : 0) }}
               />
             </svg>

@@ -379,14 +379,29 @@ test.describe('Bita, the staff assistant', () => {
     await expect(page.getByRole('button', { name: 'Abrir el chat con Bita' })).toBeFocused();
 
     await page.goto(`/?ticket=${targetId}`);
+    // One «Bita ▾» menu in the chat header; the box above the conversation appears only with something to show.
     const suggestions = page.getByRole('region', { name: 'Sugerencias de Bita' });
-    await suggestions.getByRole('button', { name: 'Sugerir solución' }).click();
+    await expect(suggestions).toHaveCount(0);
+    const bitaMenu = page.getByRole('button', { name: 'Opciones de Bita' });
+    await bitaMenu.click();
+    await expect(bitaMenu).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.getByRole('menuitem', { name: 'Resumir ticket' })).toBeFocused();
+    await expectNoSeriousViolations(page, 'Menú de Bita en el ticket');
+    await page.getByRole('menuitem', { name: 'Sugerir solución' }).click();
     await expect(suggestions.getByRole('button', { name: `Abrir el ticket ${ticketNumber(similarId)}` })).toBeVisible();
     await expect(suggestions).toContainText('Impresora que no imprime');
     await expectNoSeriousViolations(page, 'Sugerencias de Bita en el ticket');
     await page.screenshot({ path: testInfo.outputPath('bita-sugerencias.png'), fullPage: true });
 
-    await suggestions.getByRole('button', { name: 'Pedir pasos a Bita' }).click();
+    // The menu works from the keyboard: ↑ opens it on the last item, Escape closes it back on its button.
+    await bitaMenu.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(page.getByRole('menuitem', { name: 'Pasos a seguir' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(bitaMenu).toBeFocused();
+    await bitaMenu.click();
+    await page.getByRole('menuitem', { name: 'Pasos a seguir' }).click();
     await expect(panel).toBeVisible();
     await expect(panel.getByText('Revisa la cola de impresión')).toBeVisible();
     await expect(panel).toContainText(`Te quedan ${ASSISTANT_DAILY_LIMIT - 2} mensajes hoy.`);
@@ -414,36 +429,64 @@ test.describe('Bita, the staff assistant', () => {
     await expect(panel).toBeHidden();
   });
 
-  test('the launcher floats in the bottom-right corner and never covers the reply button', async ({
+  test('from 1024 px Bita sits in the topbar with Ctrl+J; narrower, a round button floats and never covers the reply', async ({
     page,
   }, testInfo) => {
     for (const [width, height] of [
       [1440, 900],
       [1024, 768],
-      [375, 812],
     ]) {
       await page.setViewportSize({ width, height });
       await page.goto(`/?ticket=${targetId}`);
-      const launcher = page.getByRole('button', { name: 'Abrir el chat con Bita' });
-      await expect(launcher).toBeVisible();
-      expect(await launcher.evaluate(node => getComputedStyle(node).position)).toBe('fixed');
-      const box = (await launcher.boundingBox())!;
-      const gap = width <= 750 ? 16 : 24;
-      expect(Math.round(width - box.x - box.width)).toBe(gap);
-      expect(Math.round(height - box.y - box.height)).toBe(gap);
-      // Wherever the reply button lands while the page scrolls, the person can still click it.
-      const send = page.getByRole('button', { name: 'Enviar respuesta' });
-      await send.scrollIntoViewIfNeeded();
-      const sendBox = (await send.boundingBox())!;
-      const point = { x: sendBox.x + sendBox.width / 2, y: sendBox.y + sendBox.height / 2 };
-      expect(
-        await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent ?? '', point),
-      ).toContain('Enviar respuesta');
-      await page.screenshot({ path: testInfo.outputPath(`bita-flotante-${width}.png`) });
+      const button = page.getByRole('button', { name: 'Abrir el chat con Bita' });
+      await expect(button).toBeVisible();
+      await expect(page.locator('.bita-launcher')).toBeHidden();
+      // In the topbar, next to search: it moves with the page header, it does not float over the page.
+      expect(await button.evaluate(node => node.closest('.topbar') !== null)).toBe(true);
+      expect(await button.evaluate(node => getComputedStyle(node).position)).not.toBe('fixed');
+      await expect(button.locator('kbd')).toHaveText(/J$/);
+      await page.screenshot({ path: testInfo.outputPath(`bita-barra-${width}.png`) });
     }
+    // Ctrl+J opens and closes the panel; Escape hands focus back to the topbar button.
+    const panel = page.getByRole('dialog', { name: /Bita/ });
+    await page.locator('body').click({ position: { x: 5, y: 300 } });
+    await page.keyboard.press('Control+j');
+    await expect(panel).toBeVisible();
+    await expect(panel.getByLabel('Tu pregunta')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Abrir el chat con Bita' })).toBeFocused();
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto(`/?ticket=${targetId}`);
+    const launcher = page.getByRole('button', { name: 'Abrir el chat con Bita' });
+    await expect(launcher).toBeVisible();
+    expect(await launcher.evaluate(node => node.classList.contains('bita-launcher'))).toBe(true);
+    expect(await launcher.evaluate(node => getComputedStyle(node).position)).toBe('fixed');
+    const box = (await launcher.boundingBox())!;
+    // A 48 px circle, icon only, 16 px from the corner.
+    expect(Math.round(box.width)).toBe(48);
+    expect(Math.round(box.height)).toBe(48);
+    expect(Math.round(375 - box.x - box.width)).toBe(16);
+    expect(Math.round(812 - box.y - box.height)).toBe(16);
+    // Wherever the reply button lands while the page scrolls, the person can still click it.
+    const send = page.getByRole('button', { name: 'Enviar respuesta' });
+    await send.scrollIntoViewIfNeeded();
+    const sendBox = (await send.boundingBox())!;
+    const point = { x: sendBox.x + sendBox.width / 2, y: sendBox.y + sendBox.height / 2 };
+    expect(
+      await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('button')?.textContent ?? '', point),
+    ).toContain('Enviar respuesta');
+    await page.screenshot({ path: testInfo.outputPath('bita-flotante-375.png') });
+    // Scrolling down it steps aside (smaller, fainter); scrolling up brings it back.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.mouse.wheel(0, 600);
+    await expect(launcher).toHaveAttribute('data-shrunk', 'true');
+    await page.mouse.wheel(0, -300);
+    await expect(launcher).not.toHaveAttribute('data-shrunk', 'true');
     // On a phone the open menu covers the launcher instead of the other way round.
     await page.getByRole('button', { name: 'Abrir menú' }).click();
-    const launcherBox = (await page.getByRole('button', { name: 'Abrir el chat con Bita' }).boundingBox())!;
+    const launcherBox = (await launcher.boundingBox())!;
     expect(
       await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.bita-launcher') === null, {
         x: launcherBox.x + launcherBox.width / 2,
@@ -490,15 +533,19 @@ test.describe('Bita, the staff assistant', () => {
     page,
   }, testInfo) => {
     const box = page.getByRole('region', { name: 'Sugerencias de Bita' });
+    const summarize = async () => {
+      await page.getByRole('button', { name: 'Opciones de Bita' }).click();
+      await page.getByRole('menuitem', { name: 'Resumir ticket' }).click();
+    };
     let before = recorded.length;
     await page.goto(`/?ticket=${targetId}`);
-    await box.getByRole('button', { name: 'Resumir ticket' }).click();
+    await summarize();
     await expect(box.getByRole('status', { name: 'Resumen de Bita' })).toContainText('se lee más rápido completo');
     expect(recorded.length).toBe(before);
 
     await page.goto(`/?ticket=${longId}`);
     before = recorded.length;
-    await box.getByRole('button', { name: 'Resumir ticket' }).click();
+    await summarize();
     const recap = box.getByRole('status', { name: 'Resumen de Bita' });
     await expect(recap).toContainText('Pide: que el notebook vuelva a andar rápido.');
     await expect(recap).toContainText('Falta: coordinar la visita');

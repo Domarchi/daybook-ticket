@@ -1,9 +1,11 @@
 'use client';
-import { type CSSProperties } from 'react';
+import { type AnimationEvent, type CSSProperties } from 'react';
 import { type Ticket } from '../../lib/types';
 import { isActive, isFinished } from '../../lib/ticket-status';
 import { TicketStub } from '../talon';
-import { AssigneeBadge, DeskLink, Priority, Status, since, sla } from './shared';
+import type { RowExit } from '@/hooks/use-row-exit';
+import { AssigneeBadge, DeskLink, Priority, SlaChip, Status, since } from './shared';
+import { ticketNumber } from '../../lib/ticket-number';
 
 /**
  * The inbox on narrow screens: one card per ticket instead of a table that scrolls sideways.
@@ -17,6 +19,8 @@ export function TicketCards({
   onOpen,
   arrived,
   rowIn,
+  exitOf,
+  onExitAnimationEnd,
 }: {
   tickets: Ticket[];
   selected: number[];
@@ -27,6 +31,9 @@ export function TicketCards({
   arrived?: ReadonlySet<number>;
   /** La cascada de la primera carga (`.db-row-in` de @daybook/design), por ticket. */
   rowIn?: (id: number) => { className: string; style: CSSProperties } | null;
+  /** Cards leaving the queue (hooks/use-row-exit): they fade and slide, then their place closes. */
+  exitOf?: (id: number) => RowExit | undefined;
+  onExitAnimationEnd?: (id: number, event: AnimationEvent<HTMLElement>) => void;
 }) {
   const allSelected = tickets.length > 0 && tickets.every(ticket => selected.includes(ticket.id));
   return (
@@ -42,19 +49,33 @@ export function TicketCards({
       <ul className="ticket-cards" aria-label="Tickets">
         {tickets.map(ticket => {
           const checked = selected.includes(ticket.id);
-          const late = isActive(ticket.status) && sla(ticket, now) === 'Vencido';
-          const printed = arrived?.has(ticket.id);
-          const enter = printed ? null : rowIn?.(ticket.id);
+          const exit = exitOf?.(ticket.id);
+          if (exit?.phase === 'gone') return null;
+          if (exit?.phase === 'collapse')
+            return (
+              <li
+                key={ticket.id}
+                className="card-exit-spacer"
+                aria-hidden="true"
+                onAnimationEnd={event => onExitAnimationEnd?.(ticket.id, event)}
+                style={{ '--row-h': `${exit.height}px` } as CSSProperties}
+              />
+            );
+          const printed = !exit && arrived?.has(ticket.id);
+          const enter = printed || exit ? null : rowIn?.(ticket.id);
           return (
             <li
               key={ticket.id}
-              className={`ticket-card${checked ? ' is-selected' : ''}${printed ? ' is-printed' : ''}${enter ? ` ${enter.className}` : ''}`}
+              data-row-id={ticket.id}
+              className={`ticket-card${checked ? ' is-selected' : ''}${printed ? ' is-printed' : ''}${enter ? ` ${enter.className}` : ''}${exit ? ' is-leaving' : ''}`}
               style={enter?.style}
+              inert={exit ? true : undefined}
+              onAnimationEnd={exit ? event => onExitAnimationEnd?.(ticket.id, event) : undefined}
             >
               <label className="ticket-card-check">
                 <input
                   type="checkbox"
-                  aria-label={`Seleccionar ticket ${ticket.id}`}
+                  aria-label={`Seleccionar ticket ${ticketNumber(ticket.id)}`}
                   checked={checked}
                   onChange={event =>
                     setSelected(
@@ -85,7 +106,7 @@ export function TicketCards({
                     {isActive(ticket.status) && (
                       <>
                         {' '}
-                        · <span className={late ? 'late-text' : ''}>{sla(ticket, now)}</span>
+                        <SlaChip ticket={ticket} now={now} />
                       </>
                     )}
                   </span>

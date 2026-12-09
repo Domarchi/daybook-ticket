@@ -62,3 +62,35 @@ export function plazoDelTicket(
     vencido: Number.isFinite(hasta) && now >= hasta,
   };
 }
+
+/** El tramo del chip del plazo en la bandeja: `normal` sin color, `cerca` en ámbar, `vencido` en rojo. */
+export type TramoChip = 'normal' | 'cerca' | 'vencido' | 'terminado';
+
+/** Una duración en minutos dicha corta: «45 min», «5 h», «2 d 21 h». Desde un día se cuentan días y horas. */
+export function duracionCorta(minutos: number): string {
+  const total = Math.max(0, Math.round(minutos));
+  if (total < 60) return `${total} min`;
+  if (total < 1440) return `${Math.floor(total / 60)} h`;
+  const dias = Math.floor(total / 1440),
+    horas = Math.floor((total % 1440) / 60);
+  return horas ? `${dias} d ${horas} h` : `${dias} d`;
+}
+
+/**
+ * El chip del plazo en la bandeja y las tarjetas: cuánto queda («2 d 21 h», «45 min») o desde cuándo venció
+ * («Vencido hace 3 h»), con el mismo tramo que la barra del ticket. Un ticket terminado dice su estado.
+ */
+export function plazoChip(
+  ticket: Pick<Ticket, 'status' | 'createdAt' | 'dueAt' | 'slaStartedAt'>,
+  now: number,
+): { texto: string; tramo: TramoChip } {
+  if (isFinished(ticket.status))
+    return { texto: ticket.status === 'closed' ? 'Cerrado' : 'Solucionado', tramo: 'terminado' };
+  const hasta = Date.parse(ticket.dueAt);
+  if (!Number.isFinite(hasta) || !Number.isFinite(now)) return { texto: '', tramo: 'normal' };
+  const minutos = Math.round((hasta - now) / 60_000);
+  if (minutos === 0) return { texto: 'Vence ahora', tramo: now >= hasta ? 'vencido' : 'cerca' };
+  if (minutos < 0) return { texto: `Vencido hace ${duracionCorta(-minutos)}`, tramo: 'vencido' };
+  const { barra } = plazoDelTicket(ticket, now);
+  return { texto: duracionCorta(minutos), tramo: barra?.tramo === 'cerca' ? 'cerca' : 'normal' };
+}

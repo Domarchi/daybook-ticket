@@ -1,0 +1,345 @@
+/*
+ * Fluidez (diciembre 2026): lo que hace que el escritorio responda al tiro. Va al final de app/layout.tsx, después de
+ * pulido-interfaz.css, para ganarle a las reglas antiguas sin subir la especificidad. Solo tokens de
+ * @daybook/design y de app/tokens.css: el modo oscuro sale de ellos. Con movimiento reducido no hay desplazamientos
+ * ni escalas; los fundidos cortos quedan (como app/adentro.css).
+ */
+
+/* ---- Bita en la barra superior (desde 1024 px), junto a la búsqueda, con su atajo Ctrl J ---- */
+.bita-topbar {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .bita-topbar {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 36px;
+    padding: 0 var(--space-2) 0 5px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--db-radius-pill);
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-size: var(--db-text-caption);
+    font-weight: var(--db-weight-semibold);
+    line-height: 1;
+  }
+  .bita-topbar:hover {
+    border-color: var(--color-border-strong);
+    background: var(--db-surface-hover);
+  }
+  .bita-topbar[aria-expanded='true'] {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
+  }
+  .bita-topbar:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-offset);
+  }
+  .bita-topbar kbd {
+    font-weight: var(--db-weight-medium);
+  }
+}
+
+/* ---- «Bandeja › #0008»: dentro de un ticket, «Bandeja» vuelve a la lista ---- */
+.breadcrumb-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: 3px;
+  transition: text-decoration-color 120ms var(--db-ease-out);
+}
+.breadcrumb-link:hover {
+  color: var(--db-text);
+  text-decoration-color: currentColor;
+}
+.breadcrumb-link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--db-radius-small);
+}
+
+/* ---- El plazo como chip: ámbar desde el 75 %, rojo al vencer, con un punto de 6 px. Sin latidos; el color cambia
+   con un fundido de 200 ms, una vez. ---- */
+.sla-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  color: var(--db-text-muted);
+  font-size: var(--db-text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: color 200ms var(--db-ease-out);
+}
+.time-cell .sla-chip {
+  display: flex;
+  width: max-content;
+}
+.ticket-card-time .sla-chip {
+  margin-top: 0;
+}
+.sla-chip::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: transparent;
+  transition: background-color 200ms var(--db-ease-out);
+}
+.sla-chip[data-tramo='normal']::before {
+  background: var(--db-border-strong);
+}
+.sla-chip[data-tramo='cerca'] {
+  color: var(--db-warning);
+}
+.sla-chip[data-tramo='cerca']::before {
+  background: var(--db-warning);
+}
+.sla-chip[data-tramo='vencido'] {
+  color: var(--db-danger);
+  font-weight: var(--db-weight-semibold);
+}
+.sla-chip[data-tramo='vencido']::before {
+  background: var(--db-danger);
+}
+
+/* ---- Avatares: el tono sale del nombre (data-tone), los colores del tema, sin pasteles fijos que encandilen en
+   oscuro ---- */
+.avatar[data-tone],
+.ticket-presence-face[data-tone] {
+  background: var(--db-surface-muted);
+  color: var(--db-text-muted);
+}
+.avatar[data-tone='0'],
+.ticket-presence-face[data-tone='0'] {
+  background: var(--db-info-soft);
+  color: var(--db-info);
+}
+.avatar[data-tone='1'],
+.ticket-presence-face[data-tone='1'] {
+  background: var(--db-success-soft);
+  color: var(--db-success);
+}
+.avatar[data-tone='2'],
+.ticket-presence-face[data-tone='2'] {
+  background: var(--db-warning-soft);
+  color: var(--db-warning);
+}
+
+/* ---- El anillo del Resumen, en el verde de la marca para «terminado» ---- */
+.donut-fill {
+  stroke: var(--db-success);
+}
+
+/* ---- Al apretar: el botón se hunde apenas, la fila se marca. La ficha de la bandeja usa su propio color de fondo
+   al pasar; al apretar baja un poco más. ---- */
+/* A button that stretches over its whole card (.stat-card-link::after) is left out: scaling it would move its
+   hit area under the pointer between press and release, and the click would be lost. */
+button:not(:disabled):not(.stat-card-link):active {
+  transform: scale(0.97);
+  transition: transform 120ms var(--db-ease-out);
+}
+.stat-card.is-link:active {
+  background: color-mix(in oklab, var(--db-text) 4%, var(--db-surface));
+}
+.ticket-table tbody tr:active {
+  background: color-mix(in oklab, var(--db-text) 7%, var(--db-surface));
+}
+.ticket-card:active {
+  background: color-mix(in oklab, var(--db-text) 5%, var(--db-surface));
+}
+/* «.primary» al pasar: antes casi no cambiaba (el negro de la marca pasaba a otro negro). Ahora aclara en claro y
+   oscurece en oscuro, siempre a la vista. */
+.primary:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--db-action) 84%, white);
+  border-color: color-mix(in oklab, var(--db-action) 84%, white);
+}
+:root[data-theme='dark'] .primary:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--db-action) 84%, black);
+  border-color: color-mix(in oklab, var(--db-action) 84%, black);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .primary:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--db-action) 84%, black);
+    border-color: color-mix(in oklab, var(--db-action) 84%, black);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button:not(:disabled):not(.stat-card-link):active {
+    transform: none;
+  }
+}
+
+/* ---- Una fila que sale de la cola (hooks/use-row-exit.ts): se funde y se corre 8 px en 160 ms, después su lugar se
+   cierra en 160 ms. Con movimiento reducido, solo el fundido de 120 ms. ---- */
+.ticket-table tbody tr.is-leaving,
+.ticket-card.is-leaving {
+  animation: fila-sale 160ms var(--db-ease-out) forwards;
+  pointer-events: none;
+}
+@keyframes fila-sale {
+  to {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+.ticket-table tbody tr.row-exit-spacer,
+.ticket-table tbody tr.row-exit-spacer:hover {
+  background: none;
+}
+.ticket-table tbody tr.row-exit-spacer > td {
+  padding: 0;
+  border: 0;
+}
+.row-exit-spacer > td > div {
+  height: var(--row-h);
+  animation: fila-cierra 160ms var(--db-ease-out) forwards;
+}
+@keyframes fila-cierra {
+  from {
+    height: var(--row-h);
+  }
+  to {
+    height: 0;
+  }
+}
+/* Las tarjetas van en columna flexible (no en grilla): el margen negativo absorbe el espacio entre tarjetas mientras
+   la que sale se cierra, y la de abajo sube sin salto. */
+.ticket-cards {
+  display: flex;
+  flex-direction: column;
+}
+.card-exit-spacer {
+  height: var(--row-h);
+  animation: tarjeta-cierra 160ms var(--db-ease-out) forwards;
+}
+@keyframes tarjeta-cierra {
+  from {
+    height: var(--row-h);
+    margin-bottom: 0;
+  }
+  to {
+    height: 0;
+    margin-bottom: calc(-1 * var(--space-3));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ticket-table tbody tr.is-leaving,
+  .ticket-card.is-leaving {
+    animation: fila-funde 120ms linear forwards;
+  }
+}
+@keyframes fila-funde {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---- La respuesta que se está enviando: aparece al tiro, más tenue, con «Enviando…» donde va la hora ---- */
+.ticket-chat-message.is-pending > .ticket-chat-bubble {
+  opacity: 0.6;
+}
+.ticket-chat-sending {
+  font-style: italic;
+}
+
+/* ---- «Bita ▾» en la cabecera de la conversación ---- */
+.bita-menu {
+  position: relative;
+}
+.ticket-chat .bita-menu-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--db-radius-pill);
+  background: var(--chat-surface);
+  color: var(--chat-ink);
+  font-size: var(--db-text-caption);
+  font-weight: var(--db-weight-semibold);
+}
+.ticket-chat .bita-menu-button:hover,
+.ticket-chat .bita-menu-button[aria-expanded='true'] {
+  background: var(--chat-soft);
+}
+.bita-menu-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  min-width: 210px;
+  padding: 4px;
+  border: 1px solid var(--chat-line);
+  border-radius: var(--db-radius-card);
+  background: var(--chat-surface);
+  box-shadow: 0 12px 32px #11120f29;
+  transform-origin: top right;
+  animation: menu-entra 140ms var(--db-ease-out);
+}
+@keyframes menu-entra {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-2px);
+  }
+}
+.ticket-chat .bita-menu-list [role='menuitem'] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--db-radius-control);
+  background: none;
+  color: var(--chat-ink);
+  font-size: var(--db-text-meta);
+  text-align: left;
+}
+.ticket-chat .bita-menu-list [role='menuitem']:hover,
+.ticket-chat .bita-menu-list [role='menuitem']:focus-visible {
+  background: var(--chat-soft);
+}
+.ticket-chat .bita-menu-list [role='menuitem'][aria-disabled='true'] {
+  color: var(--chat-muted);
+  cursor: progress;
+}
+@media (pointer: coarse) {
+  .ticket-chat .bita-menu-list [role='menuitem'] {
+    min-height: var(--touch-target);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bita-menu-list {
+    animation: fila-funde-entra 120ms linear;
+  }
+}
+@keyframes fila-funde-entra {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- «Ticket de prueba», al final de los detalles ---- */
+.detail-aside .test-ticket-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--db-text-meta);
+}
+.detail-aside .test-ticket-control small {
+  color: var(--color-text-muted);
+  font-size: var(--db-text-caption);
+  line-height: 1.5;
+}

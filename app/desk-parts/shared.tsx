@@ -9,7 +9,8 @@ import { deskQuery, type DeskTarget, type View } from '@/lib/desk-url';
 import { usePathname } from 'next/navigation';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { type Message, type Ticket, type TicketPriority } from '../../lib/types';
-import { isFinished, statusLabel, statusView, STATUS_VIEW_CLASS } from '../../lib/ticket-status';
+import { statusLabel, statusView, STATUS_VIEW_CLASS } from '../../lib/ticket-status';
+import { plazoChip } from '../../lib/ticket-plazo';
 import { EmptyState } from '../estados';
 import { useCambios } from '@/hooks/use-movimiento';
 
@@ -60,15 +61,23 @@ export function since(s: string, now: number) {
         ? `${Math.floor(n / 60)} h`
         : `${Math.floor(n / 1440)} d`;
 }
-export function sla(t: Ticket, now: number) {
-  const mins = Math.round((Date.parse(t.dueAt) - now) / 60000);
-  return isFinished(t.status)
-    ? 'Completado'
-    : mins < 0
-      ? 'Vencido'
-      : mins < 60
-        ? `${mins} min restantes`
-        : `${Math.floor(mins / 60)} h restantes`;
+/**
+ * El plazo en la bandeja y en las tarjetas: un chip con lo que queda («2 d 21 h») o desde cuándo venció, en ámbar
+ * desde el 75 % del plazo y en rojo al vencer (lib/ticket-plazo.ts). El lector de pantalla oye «Plazo: …».
+ */
+export function SlaChip({ ticket, now }: { ticket: Ticket; now: number }) {
+  const chip = plazoChip(ticket, now);
+  if (!chip.texto) return null;
+  return (
+    <span className="sla-chip" data-tramo={chip.tramo}>
+      <span className="sr-only">Plazo: </span>
+      {chip.texto}
+    </span>
+  );
+}
+/** El tono del avatar sale del nombre, siempre el mismo para la misma persona; los colores los pone el tema. */
+export function avatarTone(name: string) {
+  return name.length % 4;
 }
 export function Avatar({
   name,
@@ -80,10 +89,7 @@ export function Avatar({
   entering?: boolean;
 }) {
   return (
-    <span
-      className={`avatar ${small ? 'small' : ''}${entering ? ' is-entering' : ''}`}
-      style={{ background: ['#e5e8fa', '#e4eee5', '#f7e8dc', '#e7edf2'][name.length % 4] }}
-    >
+    <span className={`avatar ${small ? 'small' : ''}${entering ? ' is-entering' : ''}`} data-tone={avatarTone(name)}>
       {initials(name) || '?'}
     </span>
   );
@@ -272,6 +278,11 @@ export function SearchShortcut() {
   const hints = useKeyboardHints();
   return hints.show ? <kbd>{hints.mod} K</kbd> : null;
 }
+// Bita's shortcut, written like the search one: «Ctrl J» or «⌘ J»; no hint on a phone.
+export function BitaShortcut() {
+  const hints = useKeyboardHints();
+  return hints.show ? <kbd aria-hidden="true">{hints.mod} J</kbd> : null;
+}
 export function Empty({ title, children, action }: { title: string; children?: ReactNode; action?: ReactNode }) {
   return <EmptyState icon={<Inbox size={22} />} title={title} text={children} action={action} />;
 }
@@ -323,6 +334,19 @@ export function PageTitle({ title, subtitle, action }: { title: string; subtitle
 }
 export type DeskRun = (fn: () => Promise<unknown>, message: string) => Promise<boolean>;
 export type ReplyTarget = { memberId: string; ticketId: number; message: Message } | null;
+/** What the composer sends: the text, its audience, the quote/mentions, the attachments and its idempotency key. */
+export type ComposedMessage = {
+  body: string;
+  bodyFormat?: 'plain' | 'markdown';
+  kind: 'reply' | 'note';
+  replyToMessageId?: number | null;
+  mentionMemberIds?: string[];
+  draftId: string;
+  attachmentIds: string[];
+  operationId: string;
+};
+/** Saves a reply or note and answers with the message the server stored, or null when it failed (already notified). */
+export type SendMessage = (ticketId: number, message: ComposedMessage) => Promise<Message | null>;
 
 /**
  * A real link to a desk location. A plain click is handled in place (no page load); modified clicks

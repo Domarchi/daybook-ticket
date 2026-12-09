@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Locator, type Page } from '@pla
 import { expectNoSeriousViolations } from '../support/axe';
 import { readRunState } from '../support/state';
 import { todayIn } from '../../lib/fulfillment-model';
+import { ticketNumber } from '../../lib/ticket-number';
 import { calculateTicketDueAt, readServicePolicySnapshot } from '../../lib/sla-policy';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -163,10 +164,12 @@ test.describe('the support desk', () => {
     const composer = page.getByPlaceholder('Escribe la respuesta al cliente…');
     await composer.fill('Hola Andrea, ya revisamos tu impresora y te enviamos los pasos.');
     await page.getByRole('button', { name: 'Enviar respuesta' }).click();
-    // The composer empties only once the send has fully finished; reloading before that would restore the draft.
+    // The composer empties at once and the reply shows while it is sent («Enviando…»), until the server stores it.
     await expect(composer).toHaveValue('');
     const conversation = page.getByRole('region', { name: 'Conversación del ticket' });
     await expect(conversation.getByText('ya revisamos tu impresora')).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Respuesta publicada' })).toBeVisible();
+    await expect(conversation.locator('.ticket-chat-message.is-pending')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Nota interna' }).click();
     const noteBox = page.getByPlaceholder('Añade contexto para el seguimiento del caso…');
@@ -174,6 +177,8 @@ test.describe('the support desk', () => {
     await page.getByRole('button', { name: 'Guardar nota' }).click();
     await expect(noteBox).toHaveValue('');
     await expect(conversation.getByText('Revisar el controlador antes de visitar.')).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: 'Nota guardada' })).toBeVisible();
+    await expect(conversation.locator('.ticket-chat-message.is-pending')).toHaveCount(0);
 
     await page.reload();
     await expect(conversation.getByText('ya revisamos tu impresora')).toBeVisible();
@@ -1097,7 +1102,7 @@ test.describe('the support desk', () => {
       const bar = page.locator('.bulk-bar');
       const dialog = page.getByRole('dialog', { name: 'Marcar como solucionados' });
       // With one ticket the question is in singular.
-      await page.getByRole('checkbox', { name: `Seleccionar ticket ${ids[0]}` }).check();
+      await page.getByRole('checkbox', { name: `Seleccionar ticket ${ticketNumber(ids[0])}` }).check();
       await bar.getByRole('button', { name: 'Marcar como solucionados' }).click();
       await expect(dialog).toContainText(
         'Vas a marcar 1 ticket como solucionado. Al cliente se le pedirá que evalúe la atención',
@@ -1105,7 +1110,7 @@ test.describe('the support desk', () => {
       await expect(dialog.getByRole('button', { name: 'Solucionar 1 ticket' })).toBeVisible();
       await dialog.getByRole('button', { name: 'Cancelar' }).click();
       await expect(dialog).toBeHidden();
-      await page.getByRole('checkbox', { name: `Seleccionar ticket ${ids[1]}` }).check();
+      await page.getByRole('checkbox', { name: `Seleccionar ticket ${ticketNumber(ids[1])}` }).check();
       await expect(bar).toContainText('2 seleccionados');
       await bar.getByRole('button', { name: 'Marcar como solucionados' }).click();
       await expect(dialog).toContainText('Vas a marcar 2 tickets como solucionados. A cada cliente');
@@ -1127,8 +1132,8 @@ test.describe('the support desk', () => {
       await expect.poll(statuses).toEqual(['resolved', 'resolved']);
 
       // Once solved, the same two are closed together: closing is offered only when every one is solved.
-      await page.getByRole('checkbox', { name: `Seleccionar ticket ${ids[0]}` }).check();
-      await page.getByRole('checkbox', { name: `Seleccionar ticket ${ids[1]}` }).check();
+      await page.getByRole('checkbox', { name: `Seleccionar ticket ${ticketNumber(ids[0])}` }).check();
+      await page.getByRole('checkbox', { name: `Seleccionar ticket ${ticketNumber(ids[1])}` }).check();
       await expect(bar.getByRole('button', { name: 'Marcar como solucionados' })).toHaveCount(0);
       await bar.getByRole('button', { name: 'Cerrar seleccionados' }).click();
       const closing = page.getByRole('dialog', { name: 'Cerrar tickets' });
@@ -1189,7 +1194,8 @@ test.describe('the support desk', () => {
         await page.setViewportSize({ width, height });
         const ids = await seed([`Foco ${width}: cargador que calienta`, `Foco ${width}: monitor con rayas`]);
         await page.goto('/');
-        for (const id of ids) await page.getByRole('checkbox', { name: `Seleccionar ticket ${id}` }).click();
+        for (const id of ids)
+          await page.getByRole('checkbox', { name: `Seleccionar ticket ${ticketNumber(id)}` }).click();
         await expect(bar).toContainText('2 seleccionados');
         await solveSelected(2);
         await expect(bar).toHaveCount(0);
@@ -1218,7 +1224,8 @@ test.describe('the support desk', () => {
           ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"No se pudo guardar."}' })
           : route.fallback(),
       );
-      for (const id of [kept, refused]) await page.getByRole('checkbox', { name: `Seleccionar ticket ${id}` }).click();
+      for (const id of [kept, refused])
+        await page.getByRole('checkbox', { name: `Seleccionar ticket ${ticketNumber(id)}` }).click();
       await solveSelected(2);
       await expect(page.getByRole('alert').filter({ hasText: 'Se solucionaron 1 de 2' })).toContainText(
         `No se pudieron solucionar: #${String(refused).padStart(4, '0')}.`,
@@ -1234,7 +1241,7 @@ test.describe('the support desk', () => {
       await expect(activeQueue).toBeFocused();
 
       // Solved on a second try, so the ticket does not stay open for the tests that follow.
-      await page.getByRole('checkbox', { name: `Seleccionar ticket ${refused}` }).click();
+      await page.getByRole('checkbox', { name: `Seleccionar ticket ${ticketNumber(refused)}` }).click();
       await solveSelected(1);
       await expect(status).toContainText('Ticket solucionado');
       await expect(activeQueue).toBeFocused();
@@ -1326,7 +1333,7 @@ test.describe('the support desk', () => {
       const reply = composer.getByRole('textbox', { name: 'Añadir una respuesta' });
       await reply.fill('Lo probé con otro cargador y sigue igual.');
       await composer.getByRole('button', { name: 'Enviar respuesta' }).click();
-      const sent = rosa.getByRole('status').filter({ hasText: 'Respuesta enviada.' });
+      const sent = rosa.getByRole('status').filter({ hasText: 'Respuesta enviada' });
       await expectBottomCentre(sent.locator('.toast'), 'Aviso de respuesta enviada');
 
       // A failed send: the error is the red notice with a warning icon, and it stays until it is closed.

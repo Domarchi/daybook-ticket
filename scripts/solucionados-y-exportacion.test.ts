@@ -24,7 +24,7 @@ test('el Resumen y el portal usan la suma de solucionados y cerrados', async () 
   const overview = await read('app/desk-parts/overview.tsx');
   assert.match(overview, /const resolved = data\.ticketCounts \? solvedCount\(data\.ticketCounts\) : 0;/);
   const portal = await read('app/client-portal.tsx');
-  assert.match(portal, /<strong>\{solvedCount\(counts\)\}<\/strong>\s*<small>Solicitudes solucionadas<\/small>/);
+  assert.match(portal, /<strong>\{solvedCount\(counts\)\}<\/strong>\s*<small>Tickets solucionados<\/small>/);
 });
 
 test('exportar tiene su propio estado y no toca el de guardado', async () => {

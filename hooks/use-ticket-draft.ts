@@ -44,5 +44,7 @@ export function useTicketDraft(scope: DraftScope, legacyEmail?: string) {
     selectKind: (kind: DraftKind) => setDraft(store.selectKind(scope, kind)),
     edit: (body: string) => setDraft(store.edit(scope, body)),
     complete: (sent: ReturnType<typeof draftMessage>) => setDraft(store.complete(scope, sent)),
+    /** Puts back the text of a send that failed (TicketDraftStore.restore). */
+    restore: (sent: ReturnType<typeof draftMessage>) => setDraft(store.restore(scope, sent)),
   };
 }

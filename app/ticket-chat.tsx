@@ -22,6 +22,7 @@ import {
   visibleChatMessages,
 } from '@/lib/ticket-chat';
 import { MessageContent } from './message-content';
+import { isPendingMessage } from '@/lib/pending-messages';
 import { MessageAttachments } from './attachments';
 import { TicketCollaborationTools, TicketMessageContext } from './ticket-collaboration';
 import { EmptyState } from './estados';
@@ -39,6 +40,8 @@ export interface TicketChatProps {
   loading?: boolean;
   error?: string;
   title?: string;
+  /** Extra tools at the start of the header's tool row (the ticket's «Bita ▾» menu). */
+  headerActions?: ReactNode;
   children?: ReactNode;
 }
 
@@ -56,6 +59,7 @@ export function TicketChat({
   loading = false,
   error,
   title = 'Conversación',
+  headerActions,
   children,
 }: TicketChatProps) {
   const searchId = useId(),
@@ -82,7 +86,12 @@ export function TicketChat({
     ids: new Set(),
   });
   if (arrivals.visible !== visible) {
-    const appended = appendedChatMessages(arrivals.visible, visible);
+    // A message still being sent (lib/pending-messages.ts) appears quiet; the real one that replaces it is the one
+    // that arrives. Pending copies are left out of the comparison so the real one always counts as new.
+    const appended = appendedChatMessages(
+      arrivals.visible.filter(message => !isPendingMessage(message)),
+      visible.filter(message => !isPendingMessage(message)),
+    );
     setArrivals({
       visible,
       ids: appended.length ? new Set([...arrivals.ids, ...appended.map(message => message.id)]) : arrivals.ids,
@@ -112,7 +121,12 @@ export function TicketChat({
     if (!element) return;
     const previous = previousMessages.current;
     previousMessages.current = visible;
-    const appended = previous ? appendedChatMessages(previous, visible) : [];
+    const appended = previous
+      ? appendedChatMessages(
+          previous.filter(message => !isPendingMessage(message)),
+          visible,
+        )
+      : [];
     const restore = olderPosition.current;
     const prepended =
       restore &&
@@ -216,6 +230,7 @@ export function TicketChat({
           </div>
         </div>
         <div className="ticket-chat-tools">
+          {headerActions}
           {collaboration && ticketId ? (
             <TicketCollaborationTools
               ticketId={ticketId}
@@ -377,7 +392,8 @@ export function TicketChat({
                     else rows.current.delete(message.id);
                   }}
                   data-message-id={message.id}
-                  className={`ticket-chat-message${message.authorMemberId === viewerId ? ' is-own' : ''}${message.kind === 'note' ? ' is-note' : ''}${matchIds.has(message.id) ? ' is-match' : ''}${activeMatch === message.id ? ' is-selected' : ''}${arrivals.ids.has(message.id) ? ' is-arriving' : ''}`}
+                  aria-busy={isPendingMessage(message) || undefined}
+                  className={`ticket-chat-message${isPendingMessage(message) ? ' is-pending' : ''}${message.authorMemberId === viewerId ? ' is-own' : ''}${message.kind === 'note' ? ' is-note' : ''}${matchIds.has(message.id) ? ' is-match' : ''}${activeMatch === message.id ? ' is-selected' : ''}${arrivals.ids.has(message.id) ? ' is-arriving' : ''}`}
                   aria-label={`${message.kind === 'note' ? 'Nota interna de ' : 'Mensaje de '}${message.author}`}
                 >
                   <div className="ticket-chat-bubble">
@@ -410,7 +426,7 @@ export function TicketChat({
                       <MessageAttachments attachments={message.attachments} />
                     </div>
                     <footer className="ticket-chat-message-meta">
-                      {collaboration && onReplyTo && (
+                      {collaboration && onReplyTo && !isPendingMessage(message) && (
                         <button
                           type="button"
                           className="ticket-chat-reply-action"
@@ -421,7 +437,11 @@ export function TicketChat({
                           <Reply size={14} />
                         </button>
                       )}
-                      <time dateTime={message.createdAt}>{chatTimeLabel(message.createdAt)}</time>
+                      {isPendingMessage(message) ? (
+                        <span className="ticket-chat-sending">Enviando…</span>
+                      ) : (
+                        <time dateTime={message.createdAt}>{chatTimeLabel(message.createdAt)}</time>
+                      )}
                       {message.kind === 'note' && <span>Solo el equipo</span>}
                       {message.mentions?.length ? (
                         <span className="ticket-chat-mentions">
