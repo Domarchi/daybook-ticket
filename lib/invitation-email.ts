@@ -29,11 +29,12 @@ export const INVITATION_PRODUCTS: Record<InvitationProduct, ProductCopy> = {
       ['Activa tu cuenta.', 'Toca «Activar mi cuenta» y elige una contraseña.'],
       [
         'Confirma tus datos.',
-        'La primera vez, Daybook te pedirá tu celular y el número de serie de tu equipo. La serie está en la etiqueta del fabricante, debajo o detrás del equipo.',
+        'La primera vez te pediremos tu celular y el número de serie de tu equipo. La serie está en la etiqueta del fabricante, debajo o detrás del equipo.',
       ],
       ['Pide ayuda.', 'Toca «Nuevo ticket». Cada solicitud queda con un número y ves en qué va.'],
     ],
-    footer: 'Daybook Ticket · portal de soporte TI',
+    // The header already says DAYBOOK TICKET: the footer only says what it is.
+    footer: 'Portal de soporte TI',
   },
   'parte-diario': {
     lockup: 'PARTE DIARIO',
@@ -44,7 +45,7 @@ export const INVITATION_PRODUCTS: Record<InvitationProduct, ProductCopy> = {
       ['Confirma tus datos.', 'La primera vez que entres, revisa tu nombre, tu cargo y tu obra.'],
       ['Registra tu parte.', 'Desde el celular o el computador, completa el parte del día de tu obra.'],
     ],
-    footer: 'Daybook Parte Diario · registro diario de obra',
+    footer: 'Registro diario de obra',
   },
 };
 
@@ -163,10 +164,11 @@ export function buildInvitationEmail(input: InvitationEmailInput): InvitationEma
       : '¿El enlace venció? Responde este correo y te enviamos uno nuevo.';
 
   const greeting = first ? `Hola ${first}:` : 'Hola:';
-  const who = organization ? `${organization} te dio acceso a` : 'Te dimos acceso a';
+  // «Daybook» is in the header, once here and in the signature: never in every sentence.
+  const who = organization ? `${organization} te dio acceso a` : 'Ya tienes acceso a';
   const intro = `${who} ${product.name}, el portal ${product.purpose}.`;
   const subject = `Activa tu cuenta de ${product.name}`;
-  const preheader = `Tu enlace personal para entrar a ${product.name}. Vence el ${expires}.`;
+  const preheader = `Tu enlace personal para activar tu cuenta. Vence el ${expires}.`;
 
   const e = escapeHtml;
   const C = COLORS;
@@ -219,7 +221,7 @@ export function buildInvitationEmail(input: InvitationEmailInput): InvitationEma
 
 <tr><td class="db-px" bgcolor="#ffffff" style="background-color:#ffffff;padding:36px 32px 8px 32px;font-family:${FONT};">
 <div style="font-size:12px;line-height:16px;letter-spacing:2px;font-weight:bold;color:${C.brand};padding-bottom:10px;">INVITACIÓN PERSONAL</div>
-<h1 class="db-h1" style="margin:0 0 18px 0;font-family:${FONT};font-size:26px;line-height:32px;font-weight:bold;color:${C.text};">Tu cuenta de ${e(product.name)} está lista</h1>
+<h1 class="db-h1" style="margin:0 0 18px 0;font-family:${FONT};font-size:26px;line-height:32px;font-weight:bold;color:${C.text};">Tu cuenta ya está lista</h1>
 <p style="margin:0 0 12px 0;font-size:16px;line-height:25px;color:${C.text};">${e(greeting)}</p>
 <p style="margin:0 0 26px 0;font-size:16px;line-height:25px;color:${C.soft};">${e(intro)}</p>
 <table class="db-button-wrap" role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
@@ -249,7 +251,7 @@ ${detail('Después entra en', host, site)}
 
 <tr><td class="db-px" bgcolor="#ffffff" style="background-color:#ffffff;padding:24px 32px 8px 32px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
-<td bgcolor="${C.warningBg}" style="background-color:${C.warningBg};border-left:4px solid ${C.warningBorder};padding:12px 16px;font-family:${FONT};font-size:14px;line-height:21px;color:${C.warningText};"><b>Este enlace es solo para ti.</b> No lo reenvíes: quien lo abra puede crear tu cuenta. Daybook nunca te pedirá tu contraseña por correo, chat ni teléfono.</td>
+<td bgcolor="${C.warningBg}" style="background-color:${C.warningBg};border-left:4px solid ${C.warningBorder};padding:12px 16px;font-family:${FONT};font-size:14px;line-height:21px;color:${C.warningText};"><b>Este enlace es solo para ti.</b> No lo reenvíes: quien lo abra puede crear tu cuenta. Nunca te pediremos tu contraseña por correo, chat ni teléfono.</td>
 </tr></table>
 </td></tr>
 
@@ -285,7 +287,7 @@ ${detail('Después entra en', host, site)}
     'Cómo empezar',
     ...product.steps.map(([title, body], index) => `${index + 1}. ${title} ${body}`),
     '',
-    'Este enlace es solo para ti. No lo reenvíes: quien lo abra puede crear tu cuenta. Daybook nunca te pedirá tu contraseña por correo, chat ni teléfono.',
+    'Este enlace es solo para ti. No lo reenvíes: quien lo abra puede crear tu cuenta. Nunca te pediremos tu contraseña por correo, chat ni teléfono.',
     '',
     renew,
     '',

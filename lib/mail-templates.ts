@@ -85,8 +85,9 @@ export function buildMailPayload(input: {
       url: input.url,
       expiresAt: input.expiresAt,
       siteUrl: new URL(input.url).origin,
-      organization: brand === 'Daybook Ticket' ? null : brand,
-      signature: brand === 'Daybook Ticket' ? 'Soporte TI' : brand,
+      // A Daybook-branded space («Servicios Daybook») would repeat the name: it is said once, in the signature.
+      organization: /daybook/i.test(brand) ? null : brand,
+      signature: /daybook/i.test(brand) ? 'El equipo Daybook' : brand,
       // App mail comes from the notification sender; replies do not reach whoever invited.
       replyable: false,
     });
