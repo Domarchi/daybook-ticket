@@ -69,9 +69,10 @@ export const inviteEquipmentSchema = z
 export type InviteEquipment = z.infer<typeof inviteEquipmentSchema>;
 
 /**
- * The rule for a new client: a company, one piece of equipment and a contact mobile are required (the equipment
- * inventory belongs to a company). Staff accounts never carry equipment or a contact phone. Returns the message to
- * show, or null.
+ * The rule for a new client: a company and a contact mobile are required. The equipment is optional (10 dic 2026):
+ * when the administrator does not have it, the person registers it the first time they enter («Confirma tu
+ * equipo»). Equipment that is given is checked in full (ID and serial). Staff accounts never carry equipment or a
+ * contact phone. Returns the message to show, or null.
  */
 export function clientInviteProblem(input: {
   role: string;
@@ -84,7 +85,7 @@ export function clientInviteProblem(input: {
     return input.phone ? 'Solo las cuentas de cliente registran un celular de contacto.' : null;
   }
   if (!input.customerCompanyId) return 'Selecciona la empresa del cliente. Si no existe, créala primero en «Empresas».';
-  if (!input.equipment) return 'Indica el ID del equipo del cliente.';
+  if (!input.equipment) return contactPhoneProblem(input.phone);
   return (
     assetTagProblem(input.equipment.assetTag) ??
     serialProblem(input.equipment.serial) ??

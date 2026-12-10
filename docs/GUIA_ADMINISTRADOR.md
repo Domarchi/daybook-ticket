@@ -5,7 +5,7 @@ Una página para registrar a los empleados y sus equipos en el lanzamiento. Todo
 ## Antes de empezar
 
 1. **Crea las empresas.** Úsalas tal como aparecerán en los informes. También puedes crearlas al importar.
-2. **Junta los datos en una planilla:** nombre, correo, empresa, celular, ID del equipo (etiqueta de inventario), tipo, N° de serie (etiqueta del fabricante) y, si la conoces, marca y modelo. El celular es obligatorio y chileno: escríbelo como `9 1234 5678` (en Excel, «+56…» se lee como fórmula). Si no tienes la serie de alguien, el empleado puede completarla después en el portal, siempre que tenga su ID.
+2. **Junta los datos en una planilla:** nombre, correo, empresa, celular, ID del equipo (etiqueta de inventario), tipo, N° de serie (etiqueta del fabricante) y, si la conoces, marca y modelo. El celular es obligatorio y chileno: escríbelo como `9 1234 5678` (en Excel, «+56…» se lee como fórmula). Si no tienes la serie de alguien, el empleado puede completarla después en el portal, siempre que tenga su ID. Si no tienes ni el ID ni la serie, invítalo igual al crearlo a mano en «Invitar persona»: la primera vez que entre, el portal le pide registrar su equipo.
 3. **Verifica tu contraseña.** Invitar e importar son acciones sensibles: Daybook te pide la contraseña y la verificación dura 5 minutos.
 
 ## Registrar a muchas personas
