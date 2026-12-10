@@ -16,6 +16,8 @@ import {
   type RequirementId,
   type WorkspaceData,
 } from '@/data';
+import { useAttachments } from '@/attachments/use-attachments';
+import { PhotoButtons, PhotoStrip } from '@/features/photo-tray';
 import { radius, space, useTheme } from '@/theme';
 import { Button, Chip, Field, Header, Notice, Screen, Txt } from '@/ui';
 
@@ -56,6 +58,7 @@ function Form({ data }: { data: WorkspaceData }) {
   // With a single piece of equipment it starts selected: most requests are about it.
   const chosen = assetId === undefined ? (mine.length === 1 ? mine[0].id : null) : assetId;
   const askEquipment = kind === 'fault' && mine.length > 0;
+  const photos = useAttachments('request');
 
   const subjectError = touched && !subject.trim() ? 'Escribe en pocas palabras qué pasa.' : null;
   const bodyError = touched && !body.trim() ? 'Cuenta qué pasa para que podamos ayudarte.' : null;
@@ -64,6 +67,14 @@ function Form({ data }: { data: WorkspaceData }) {
     setTouched(true);
     setError(null);
     if (!subject.trim() || !body.trim()) return;
+    if (photos.blocked) {
+      setError(
+        photos.uploading
+          ? 'Espera a que terminen de subir las fotos.'
+          : 'Una foto no se pudo subir. Quítala o vuelve a tomarla.',
+      );
+      return;
+    }
     const payload = {
       subject: subject.trim(),
       body: body.trim(),
@@ -71,6 +82,7 @@ function Form({ data }: { data: WorkspaceData }) {
       department,
       ...(kind === 'requirement' ? { requirement } : {}),
       ...(kind === 'fault' && chosen ? { assetId: chosen } : {}),
+      ...photos.payload(),
     };
     setBusy(true);
     try {
@@ -95,7 +107,12 @@ function Form({ data }: { data: WorkspaceData }) {
         top={<Header title="Nuevo ticket" />}
         bottom={
           <View style={styles.bottom}>
-            <Button label={busy ? 'Enviando' : 'Enviar ticket'} busy={busy} onPress={() => void submit()} />
+            <Button
+              label={busy ? 'Enviando' : photos.uploading ? 'Subiendo fotos' : 'Enviar ticket'}
+              busy={busy}
+              disabled={photos.uploading}
+              onPress={() => void submit()}
+            />
             <Txt variant="meta" color="textMuted" style={styles.center}>
               Solo tú y el equipo de soporte ven este ticket.
             </Txt>
@@ -177,6 +194,16 @@ function Form({ data }: { data: WorkspaceData }) {
             maxLength={20000}
             editable={!busy}
           />
+          <View style={styles.photos}>
+            <Txt variant="meta" weight="semibold" color="textSoft">
+              Fotos (opcional)
+            </Txt>
+            <Txt variant="caption" color="textMuted">
+              Una foto de la pantalla, del mensaje de error o del equipo ayuda a resolverlo antes.
+            </Txt>
+            <PhotoStrip controls={photos} />
+            <PhotoButtons controls={photos} />
+          </View>
           {departments.length > 1 ? (
             <View style={styles.group}>
               <Txt variant="meta" weight="semibold" color="textSoft">
@@ -294,6 +321,7 @@ function EquipmentOption({
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   group: { gap: space[3] },
+  photos: { gap: space[2] },
   step: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   stepNumber: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   kinds: { flexDirection: 'row', gap: space[3] },

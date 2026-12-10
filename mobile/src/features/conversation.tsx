@@ -7,6 +7,8 @@ import { clock, dayLabel } from '@/format/time';
 import { fonts, radius, space, useTheme, type ColorName } from '@/theme';
 import { Avatar, Txt } from '@/ui';
 
+import { AttachmentImage, isPicture } from './attachment-image';
+
 /** Messages of a ticket, oldest first, grouped by day. The person's own messages sit on the right. */
 export function Conversation({ messages, viewerId }: { messages: Message[]; viewerId: string }) {
   return (
@@ -99,14 +101,18 @@ function Bubble({ message, mine }: { message: Message; mine: boolean }) {
         </Txt>
       )}
       <Body message={message} ink={ink} />
-      {message.attachments.map(file => (
-        <View key={file.id} style={[styles.file, { borderColor: mine && !note ? colors.actionText : colors.border }]}>
-          <Paperclip size={16} color={colors[ink]} />
-          <Txt variant="meta" color={ink} numberOfLines={1} style={styles.fileName}>
-            {file.name}
-          </Txt>
-        </View>
-      ))}
+      {message.attachments.map(file =>
+        isPicture(file) ? (
+          <AttachmentImage key={file.id} file={file} />
+        ) : (
+          <View key={file.id} style={[styles.file, { borderColor: mine && !note ? colors.actionText : colors.border }]}>
+            <Paperclip size={16} color={colors[ink]} />
+            <Txt variant="meta" color={ink} numberOfLines={1} style={styles.fileName}>
+              {file.name}
+            </Txt>
+          </View>
+        ),
+      )}
       <Txt variant="caption" color={mine && !note ? 'actionText' : 'textMuted'} style={styles.time}>
         {clock(message.createdAt)}
       </Txt>

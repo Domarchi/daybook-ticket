@@ -18,6 +18,7 @@ import {
   useOperationId,
   useWorkspace,
 } from '@/data';
+import { useAttachments } from '@/attachments/use-attachments';
 import { Composer } from '@/features/composer';
 import { Conversation } from '@/features/conversation';
 import { longDate } from '@/format/time';
@@ -43,6 +44,7 @@ export default function ClientTicket() {
   const { colors } = useTheme();
   const { data, request, revision, refresh } = useWorkspace();
   const operationId = useOperationId();
+  const photos = useAttachments('reply', Number.isFinite(ticketId) ? ticketId : undefined);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   const loadConversation = useCallback(
@@ -66,9 +68,15 @@ export default function ClientTicket() {
   const viewerId = data?.viewer.id ?? '';
 
   async function reply(text: string) {
+    const attached = photos.payload();
     await request(`/api/tickets/${ticketId}/messages`, {
       method: 'POST',
-      body: { operationId: operationId(text), kind: 'reply', body: text },
+      body: {
+        ...attached,
+        operationId: operationId(`${text}:${attached.attachmentIds?.join(',') ?? ''}`),
+        kind: 'reply',
+        body: text,
+      },
     });
     await conversation.reload();
   }
@@ -163,7 +171,7 @@ export default function ClientTicket() {
             <Button label="Nuevo ticket" variant="secondary" onPress={() => router.replace('/nuevo')} />
           </View>
         ) : ticket ? (
-          <Composer placeholder="Escribe una respuesta" onSend={reply} />
+          <Composer placeholder="Escribe una respuesta" photos={{ '': photos }} onSend={reply} />
         ) : null}
       </KeyboardAvoidingView>
     </SafeAreaView>

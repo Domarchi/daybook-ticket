@@ -1,9 +1,12 @@
-import { ArrowUp } from 'lucide-react-native';
-import { useState } from 'react';
+import { ArrowUp, Camera, Images, Plus, X } from 'lucide-react-native';
+import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
-import { fonts, space, touchTarget, useTheme } from '@/theme';
+import type { AttachmentControls } from '@/attachments/use-attachments';
+import { fonts, radius, space, touchTarget, useTheme } from '@/theme';
 import { Txt } from '@/ui';
+
+import { PhotoStrip } from './photo-tray';
 
 export type ComposerMode = { id: string; label: string; placeholder: string };
 
@@ -15,19 +18,25 @@ export type ComposerMode = { id: string; label: string; placeholder: string };
 export function Composer({
   placeholder,
   modes,
+  photos,
   onSend,
 }: {
   placeholder: string;
   modes?: readonly ComposerMode[];
+  /** The photos of each mode (a reply and a note are separate drafts). Without it there is no photo button. */
+  photos?: Readonly<Record<string, AttachmentControls>>;
   onSend: (text: string, mode: string) => Promise<void>;
 }) {
   const { colors } = useTheme();
   const [mode, setMode] = useState(modes?.[0]?.id ?? '');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hint = modes?.find(item => item.id === mode)?.placeholder ?? placeholder;
-  const ready = text.trim().length > 0 && !busy;
+  const attachments = photos?.[mode];
+  const canAttach = Boolean(attachments && attachments.configured && !attachments.full);
+  const ready = text.trim().length > 0 && !busy && !attachments?.blocked;
 
   async function send() {
     if (!ready) return;
@@ -36,6 +45,7 @@ export function Composer({
     try {
       await onSend(text.trim(), mode);
       setText('');
+      attachments?.reset();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'No pudimos enviar tu mensaje.');
     } finally {
@@ -71,7 +81,40 @@ export function Composer({
           {error}
         </Txt>
       ) : null}
+      {attachments ? <PhotoStrip controls={attachments} /> : null}
+      {menu && attachments ? (
+        <View style={styles.menu}>
+          <MenuItem
+            icon={<Camera size={18} color={colors.text} />}
+            label="Tomar foto"
+            onPress={() => {
+              setMenu(false);
+              void attachments.takePhoto();
+            }}
+          />
+          <MenuItem
+            icon={<Images size={18} color={colors.text} />}
+            label="Galería"
+            onPress={() => {
+              setMenu(false);
+              void attachments.choosePhotos();
+            }}
+          />
+        </View>
+      ) : null}
       <View style={styles.row}>
+        {canAttach ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={menu ? 'Cerrar opciones de foto' : 'Adjuntar una foto'}
+            accessibilityState={{ expanded: menu }}
+            disabled={busy}
+            onPress={() => setMenu(value => !value)}
+            style={[styles.attach, { borderColor: colors.border }]}
+          >
+            {menu ? <X size={20} color={colors.text} /> : <Plus size={22} color={colors.text} />}
+          </Pressable>
+        ) : null}
         <TextInput
           accessibilityLabel={hint}
           testID="campo-respuesta"
@@ -99,7 +142,45 @@ export function Composer({
   );
 }
 
+function MenuItem({ icon, label, onPress }: { icon: ReactNode; label: string; onPress: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label === 'Galería' ? 'Elegir fotos de la galería' : label}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.menuItem,
+        { borderColor: colors.border, backgroundColor: pressed ? colors.surfaceHover : colors.surface },
+      ]}
+    >
+      {icon}
+      <Txt variant="meta" weight="semibold">
+        {label}
+      </Txt>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  menu: { flexDirection: 'row', gap: space[2] },
+  menuItem: {
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: space[3],
+    borderWidth: 1,
+    borderRadius: radius.pill,
+  },
+  attach: {
+    width: touchTarget,
+    height: touchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderRadius: touchTarget / 2,
+  },
   base: { gap: space[2], paddingTop: 10, paddingBottom: space[3], paddingHorizontal: space[3], borderTopWidth: 1 },
   modes: { flexDirection: 'row', gap: 4, padding: 4, borderRadius: 10 },
   mode: { flex: 1, minHeight: touchTarget, alignItems: 'center', justifyContent: 'center', borderRadius: 7 },
