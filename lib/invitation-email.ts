@@ -24,8 +24,7 @@ export const INVITATION_PRODUCTS: Record<InvitationProduct, ProductCopy> = {
   ticket: {
     lockup: 'TICKET',
     name: 'Daybook Ticket',
-    purpose:
-      'de soporte TI donde reportas fallas, gestionas accesos y permisos, y también solicitas equipos (por ejemplo, un notebook)',
+    purpose: 'de soporte TI donde reportas fallas, gestionas accesos y permisos, y también solicitas equipos',
     steps: [
       ['Activa tu cuenta.', 'Toca «Activar mi cuenta» y elige una contraseña.'],
       [
