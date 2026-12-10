@@ -14,7 +14,7 @@ interface ProductCopy {
   lockup: string;
   /** Full product name in sentences. */
   name: string;
-  /** What the product is for, after «el portal donde…». */
+  /** What the product is for, after «el portal…» (e.g. «de soporte TI donde…», «donde se registra…»). */
   purpose: string;
   steps: [string, string][];
   footer: string;
@@ -24,7 +24,8 @@ export const INVITATION_PRODUCTS: Record<InvitationProduct, ProductCopy> = {
   ticket: {
     lockup: 'TICKET',
     name: 'Daybook Ticket',
-    purpose: 'donde se piden y se siguen las solicitudes a soporte TI: fallas, accesos, equipos y permisos',
+    purpose:
+      'de soporte TI donde reportas fallas, gestionas accesos y permisos, y también solicitas equipos (por ejemplo, un notebook)',
     steps: [
       ['Activa tu cuenta.', 'Toca «Activar mi cuenta» y elige una contraseña.'],
       [
