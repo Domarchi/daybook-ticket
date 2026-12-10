@@ -4,6 +4,7 @@ import { getDaybookUser } from '@/lib/daybook-auth';
 import { safeTicketReturnPath, ticketLoginPath } from '@/lib/return-path';
 import Brand from '../brand';
 import { SecurityCenter } from '../security-center';
+import { verificationResumePath } from '@/lib/verification-resume';
 export const dynamic = 'force-dynamic';
 export const metadata = {
   title: 'Seguridad · Daybook Ticket',
@@ -11,7 +12,8 @@ export const metadata = {
   referrer: 'no-referrer',
 };
 export default async function SecurityPage({ searchParams }: { searchParams: Promise<{ return_to?: string }> }) {
-  const returnTo = safeTicketReturnPath((await searchParams).return_to),
+  const raw = (await searchParams).return_to,
+    returnTo = safeTicketReturnPath(raw),
     user = await getDaybookUser();
   if (!user) redirect(ticketLoginPath(returnTo));
   return (
@@ -23,7 +25,7 @@ export default async function SecurityPage({ searchParams }: { searchParams: Pro
         <span>Acceso privado</span>
       </header>
       <h1>Protege tu cuenta</h1>
-      <SecurityCenter returnTo={returnTo} />
+      <SecurityCenter returnTo={returnTo} resumeTo={verificationResumePath(raw)} />
     </main>
   );
 }

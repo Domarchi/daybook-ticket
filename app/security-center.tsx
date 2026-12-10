@@ -59,11 +59,17 @@ async function api<T>(path: string, memberId: string | undefined, method = 'GET'
 export function SecurityCenter({
   memberId,
   returnTo = '/',
+  resumeTo = null,
   identityOnly = false,
   embedded = false,
 }: {
   memberId?: string;
   returnTo?: string;
+  /**
+   * Set only when an action sent the person here to verify (`return_to` in the address). After a successful
+   * check the page goes back there, where the person repeats the action; nothing is resent automatically.
+   */
+  resumeTo?: string | null;
   identityOnly?: boolean;
   /**
    * Dentro de Configuración del escritorio: no muestra «Volver a Daybook Ticket»
@@ -128,6 +134,16 @@ export function SecurityCenter({
       setBusy(false);
     }
   };
+  const resume = embedded ? null : resumeTo;
+  // After a successful check: say so, and go back to the screen that asked for it.
+  const verified = (message: string) => {
+    if (!resume) {
+      setNotice(message);
+      return;
+    }
+    setNotice(`${message} Volviendo a donde estabas…`);
+    window.location.assign(resume);
+  };
   const secret = totpURI ? new URL(totpURI).searchParams.get('secret') || '' : '';
   return (
     <div className="security-center">
@@ -161,6 +177,12 @@ export function SecurityCenter({
               {notice}
             </p>
           )}
+          {resume && status && !status.fresh && !notice && (
+            <p className="security-notice" role="status">
+              Para terminar lo que estabas haciendo, confirma tu identidad. Después volverás solo a esa pantalla y
+              tendrás cinco minutos para repetir la acción.
+            </p>
+          )}
           {!status && !error && <SkeletonList label="Consultando tu cuenta…" rows={1} lines={2} />}
           {status && (
             <>
@@ -192,7 +214,7 @@ export function SecurityCenter({
                         await call('/api/security', memberId, 'POST', { action: 'reauthenticate', password });
                         form.reset();
                         await load();
-                        setNotice('Contraseña verificada para esta sesión.');
+                        verified('Contraseña verificada para esta sesión.');
                       });
                     }}
                   >
@@ -284,7 +306,9 @@ export function SecurityCenter({
                     const form = event.currentTarget,
                       fields = new FormData(form),
                       password = String(fields.get('password') || ''),
-                      code = String(fields.get('code') || '');
+                      code = String(fields.get('code') || ''),
+                      // Activating the second factor shows recovery codes on this page: never leave before they are saved.
+                      enrolling = Boolean(totpURI) || codes.length > 0;
                     void run(async () => {
                       if (password)
                         await call('/api/security', memberId, 'POST', { action: 'reauthenticate', password });
@@ -298,7 +322,8 @@ export function SecurityCenter({
                       setTotpURI('');
                       setShowKey(false);
                       await load();
-                      setNotice('Identidad verificada.');
+                      if (enrolling) setNotice('Identidad verificada.');
+                      else verified('Identidad verificada.');
                     });
                   }}
                 >
