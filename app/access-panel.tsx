@@ -123,6 +123,10 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
     const created = await run(async () => {
       const role = form.get('role');
       const model = String(form.get('model') ?? '').trim();
+      const assetTag = String(form.get('assetTag') ?? ''),
+        serial = String(form.get('serial') ?? '');
+      // Equipment is optional: both empty means the person registers it the first time they enter.
+      const withEquipment = Boolean(assetTag.trim() || serial.trim());
       const result = await request<{ member: Member; invitationUrl: string }>('/api/members', 'POST', {
         name: form.get('name'),
         email: form.get('email'),
@@ -131,12 +135,9 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
           ? {
               customerCompanyId: form.get('customerCompanyId') || undefined,
               phone: String(form.get('phone') ?? ''),
-              equipment: {
-                assetTag: String(form.get('assetTag') ?? ''),
-                kind: form.get('equipmentKind'),
-                serial: String(form.get('serial') ?? ''),
-                ...(model ? { model } : {}),
-              },
+              ...(withEquipment
+                ? { equipment: { assetTag, kind: form.get('equipmentKind'), serial, ...(model ? { model } : {}) } }
+                : {}),
             }
           : {}),
       }).catch((reason: unknown) => {
@@ -349,10 +350,9 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                     />
                   </label>
                   <label>
-                    ID del equipo
+                    ID del equipo (opcional)
                     <input
                       name="assetTag"
-                      required
                       maxLength={64}
                       placeholder="Ej.: NB-0042"
                       autoComplete="off"
@@ -380,10 +380,9 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                     </select>
                   </label>
                   <label>
-                    N° de serie
+                    N° de serie (opcional)
                     <input
                       name="serial"
-                      required
                       maxLength={120}
                       autoComplete="off"
                       placeholder="Como en la etiqueta del fabricante"
@@ -404,7 +403,8 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                   </label>
                   <p id="access-asset-tag-help" className="access-equipment-help">
                     El ID es el código de la etiqueta de inventario y la serie, la del fabricante. Si ese equipo ya
-                    existe sin asignar en la empresa, se le asigna a este cliente.
+                    existe sin asignar en la empresa, se le asigna a este cliente. Si no los tienes, déjalos en blanco:
+                    la persona registra su equipo la primera vez que entra.
                     {!data.companies.length &&
                       ' Crea la empresa en «Empresas», más abajo, antes de invitar al cliente.'}
                   </p>
