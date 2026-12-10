@@ -27,7 +27,17 @@ import {
   type ChatOffer,
 } from '@/lib/assistant-ui';
 import { Send, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 import { BitaAvatar } from './bita-avatar';
 import { BitaActionCard } from './bita-action';
 import { BitaReportDownload } from './bita-report';
@@ -103,12 +113,20 @@ async function post(messages: ChatEntry[]) {
 
 export default function Bita({
   name,
+  open,
+  onOpenChange,
+  topbarButton,
   request,
   onOpenTicket,
   onOpenKnowledge,
   onTicketChanged,
 }: {
   name: string;
+  /** Open or closed is the desk's: the topbar button and Ctrl+J live there. */
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The topbar button (from 1024 px): closing the panel gives focus back to it when the round button is hidden. */
+  topbarButton?: RefObject<HTMLButtonElement | null>;
   /** After a confirmed change (feature 6) the desk reloads, so the ticket and the inbox show it. */
   onTicketChanged?: () => void;
   /** A question asked from elsewhere (the ticket's "Pedir a Bita"): opening the panel sends it. */
@@ -116,7 +134,9 @@ export default function Bita({
   onOpenTicket: (id: number) => void;
   onOpenKnowledge: () => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const setOpen = onOpenChange;
+  // Below 1024 px the round button gets smaller while the page scrolls down and comes back when it scrolls up.
+  const [shrunk, setShrunk] = useState(false);
   const [entries, setEntries] = useState<ChatEntry[]>([]);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
@@ -141,7 +161,26 @@ export default function Bita({
     if (open) {
       wasOpen.current = true;
       field.current?.focus();
-    } else if (wasOpen.current) launcher.current?.focus();
+    } else if (wasOpen.current) {
+      // Whichever button is on screen: the round one below 1024 px, the topbar one above.
+      const round = launcher.current;
+      if (round && round.offsetParent !== null) round.focus();
+      else topbarButton?.current?.focus();
+    }
+  }, [open, topbarButton]);
+
+  useEffect(() => {
+    if (open) return;
+    let last = window.scrollY;
+    const onScroll = () => {
+      const y = window.scrollY;
+      // A few pixels of slack, so the bounce at the ends of the page does not toggle it.
+      if (Math.abs(y - last) < 6) return;
+      setShrunk(y > last && y > 24);
+      last = y;
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, [open]);
 
   // The summary is a useful extra: if it cannot be read, the greeting shows without it and a short note says so.
@@ -218,7 +257,7 @@ export default function Bita({
     handledRequest.current = request.id;
     setOpen(true);
     void send(request.text);
-  }, [request, send]);
+  }, [request, send, setOpen]);
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -250,6 +289,7 @@ export default function Bita({
           ref={launcher}
           type="button"
           className="bita-launcher"
+          data-shrunk={shrunk ? 'true' : undefined}
           aria-expanded={false}
           aria-label={`Abrir el chat con ${ASSISTANT_NAME}`}
           onClick={() => {
@@ -257,8 +297,7 @@ export default function Bita({
             setOpen(true);
           }}
         >
-          <BitaAvatar size={30} thinking={sending} />
-          <span>{ASSISTANT_NAME}</span>
+          <BitaAvatar size={40} thinking={sending} />
         </button>
       )}
       {open && (

@@ -102,7 +102,16 @@ export function OwnEquipmentStrip({ items }: { items: OwnEquipment[] }) {
 }
 
 /** The equipment a ticket is about, shown to whoever handles it. Renders nothing when the ticket names none. */
-export function TicketEquipment({ memberId, ticketId }: { memberId: string; ticketId: number }) {
+/** `refreshKey` (the ticket's version) reloads the list quietly: what is shown stays until the new list arrives. */
+export function TicketEquipment({
+  memberId,
+  ticketId,
+  refreshKey,
+}: {
+  memberId: string;
+  ticketId: number;
+  refreshKey?: number;
+}) {
   const [state, setState] = useState<{ key: string; items: OwnEquipment[] }>({ key: '', items: [] });
   const key = `${memberId}:${ticketId}`;
   useEffect(() => {
@@ -111,7 +120,7 @@ export function TicketEquipment({ memberId, ticketId }: { memberId: string; tick
       .then(items => setState({ key, items }))
       .catch(() => undefined);
     return () => controller.abort();
-  }, [memberId, ticketId, key]);
+  }, [memberId, ticketId, key, refreshKey]);
   const items = state.key === key ? state.items : [];
   if (!items.length) return null;
   return (

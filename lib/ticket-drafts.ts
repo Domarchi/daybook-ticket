@@ -122,13 +122,7 @@ export class TicketDraftStore {
     // only if no explicit newer reference selection exists and the text matches.
     for (const kind of (scope.role === 'client' ? ['reply'] : ['reply', 'note']) as DraftKind[]) {
       const previous = this.operations?.previous(`${key}.${kind}`)?.payload;
-      if (
-        !previous ||
-        typeof previous !== 'object' ||
-        Array.isArray(previous) ||
-        draft.references?.[kind] !== undefined
-      )
-        continue;
+      if (!previous || typeof previous !== 'object' || Array.isArray(previous)) continue;
       const attempt = previous as Record<string, unknown>;
       if (
         typeof attempt.body !== 'string' ||
@@ -136,6 +130,21 @@ export class TicketDraftStore {
         (attempt.kind !== undefined && attempt.kind !== kind)
       )
         continue;
+      // The composer empties the field while a message is sent and clears the attempt once the server stored it.
+      // An empty field with an attempt still on record is a send cut short by a reload: the text comes back, with
+      // its quote and mentions, and sending it again reuses the same operation (the server never stores it twice).
+      if (!draft[kind].trim() && attempt.body.trim()) {
+        const refs = safeDraftReferences(attempt, kind, scope.role === 'client');
+        draft = {
+          ...draft,
+          [kind]: attempt.body,
+          ...(Object.keys(refs).length || draft.references
+            ? { references: { ...draft.references, [kind]: refs } }
+            : {}),
+        };
+        continue;
+      }
+      if (draft.references?.[kind] !== undefined) continue;
       if (draft[kind] !== attempt.body) continue;
       const refs = safeDraftReferences(attempt, kind, scope.role === 'client');
       if (Object.keys(refs).length) draft = { ...draft, references: { ...draft.references, [kind]: refs } };
@@ -195,6 +204,28 @@ export class TicketDraftStore {
     return this.write(scope, {
       ...current,
       references: { ...current.references, [kind]: safeDraftReferences(value, kind, scope.role === 'client') },
+    });
+  }
+
+  /**
+   * A send that failed gives its text back to the composer it left. If something was typed there meanwhile, the
+   * failed text goes first and the new text after it, so nothing is lost; the quote and mentions come back only when
+   * the composer has none of its own by now.
+   */
+  restore(scope: DraftScope, sent: DraftMessage): TicketDraft {
+    const current = this.read(scope);
+    if (scope.role === 'client' && sent.kind !== 'reply') return current;
+    const typed = current[sent.kind];
+    const body = !typed.trim() || typed === sent.body ? sent.body : `${sent.body}\n\n${typed}`;
+    const own = references(current, sent.kind);
+    const restored = Object.keys(own).length ? own : safeDraftReferences(sent, sent.kind, scope.role === 'client');
+    return this.write(scope, {
+      ...current,
+      kind: sent.kind,
+      [sent.kind]: body,
+      ...(Object.keys(restored).length || current.references
+        ? { references: { ...current.references, [sent.kind]: restored } }
+        : {}),
     });
   }
 

@@ -16,24 +16,43 @@
   z-index: 28;
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  min-height: var(--bita-launcher-height);
-  padding: 0 var(--space-4) 0 var(--space-2);
+  justify-content: center;
+  width: var(--bita-launcher-height);
+  height: var(--bita-launcher-height);
+  padding: 0;
   border: 1px solid var(--color-accent);
-  border-radius: var(--db-radius-pill);
+  border-radius: 50%;
   background: var(--color-accent);
   color: var(--color-surface);
   box-shadow: 0 10px 28px #11120f33;
-  font-size: var(--db-text-meta);
-  font-weight: var(--db-weight-semibold);
   cursor: pointer;
+  transform-origin: 100% 100%;
+  transition:
+    transform 160ms var(--db-ease-out),
+    opacity 160ms var(--db-ease-out),
+    filter 160ms var(--db-ease-out);
 }
-.bita-launcher:hover { filter: brightness(1.08); }
-.bita-launcher:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
-/* Room under the page so its last line (and the reply button) can always scroll above the launcher: the launcher's
+/* While the page scrolls down it steps aside a little; it comes back as soon as the page scrolls up. */
+.bita-launcher[data-shrunk='true'] {
+  transform: scale(0.9);
+  opacity: 0.72;
+}
+.bita-launcher:hover { filter: brightness(1.08); opacity: 1; }
+.bita-launcher:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .bita-launcher { transition: opacity 120ms linear; }
+  .bita-launcher[data-shrunk='true'] { transform: none; }
+}
+/* From 1024 px Bita is a button in the topbar, next to search (desk.tsx, styles in app/fluidez.css). */
+@media (min-width: 1024px) {
+  .bita-launcher { display: none; }
+}
+/* Room under the page so its last line (and the reply button) can always scroll above the round button: its
    distance from the edge, its height and 24 px of air. On a phone that distance includes the home-indicator area. */
-body:has(.bita-launcher, .bita-panel) .content {
-  padding-bottom: calc(var(--bita-launcher-bottom) + var(--bita-launcher-height) + 24px);
+@media (max-width: 1023px) {
+  body:has(.bita-launcher, .bita-panel) .content {
+    padding-bottom: calc(var(--bita-launcher-bottom) + var(--bita-launcher-height) + 24px);
+  }
 }
 .bita-avatar { flex: 0 0 auto; display: block; }
 

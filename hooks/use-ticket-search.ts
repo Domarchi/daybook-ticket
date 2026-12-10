@@ -1,6 +1,8 @@
 'use client';
 import { daybookFetch } from '@/lib/browser-request';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { adoptMessage } from '@/lib/pending-messages';
+import type { Message } from '@/lib/types';
 import type { TicketPage } from '@/lib/ticket-search';
 import type { TicketSearchQuery } from '@/lib/ticket-search-query';
 
@@ -218,7 +220,19 @@ export function useTicketConversation(
       setLoadingOlder(false);
     }
   };
+  // The message the server just stored joins the conversation now; the next refresh brings it again with the same id.
+  const adopt = useCallback(
+    (message: Message) => {
+      setResult(previous =>
+        previous.key === key && previous.value
+          ? { ...previous, value: { ...previous.value, messages: adoptMessage(previous.value.messages, message) } }
+          : previous,
+      );
+    },
+    [key],
+  );
   return {
+    adopt,
     ticket: value?.ticket ?? null,
     messages: value?.messages ?? [],
     hasOlder: Boolean(value?.nextCursor),

@@ -41,7 +41,7 @@
 .ticket-chat-date span { padding: 6px 12px; border: 1px solid var(--chat-line); border-radius: var(--db-radius-pill); background: var(--chat-surface); color: var(--chat-muted); font-size: var(--db-text-overline); font-weight: var(--db-weight-medium); box-shadow: 0 1px 2px #00000005; }
 .ticket-chat-message { display: flex; justify-content: flex-start; min-width: 0; scroll-margin: 20px; }
 .ticket-chat-message.is-own { justify-content: flex-end; }
-.ticket-chat-bubble { min-width: 130px; max-width: 84%; padding: 12px 15px 8px; background: var(--chat-surface); border: 1px solid var(--chat-line); border-radius: var(--db-radius-small) var(--db-radius-pill) var(--db-radius-pill); box-shadow: 0 2px 2px #00000004; overflow-wrap: anywhere; }
+.ticket-chat-bubble { min-width: 130px; max-width: 84%; padding: 12px 15px 8px; background: var(--chat-surface); border: 1px solid var(--chat-line); border-radius: var(--db-radius-small) var(--db-radius-card) var(--db-radius-card) var(--db-radius-card); box-shadow: 0 2px 2px #00000004; overflow-wrap: anywhere; }
 .is-own > .ticket-chat-bubble { background: var(--chat-own); border-color: #dbc997; border-radius: var(--db-radius-card) var(--db-radius-small) var(--db-radius-card) var(--db-radius-card); }
 .ticket-chat-message-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 15px; margin-bottom: 6px; }
 .ticket-chat-message-heading strong { font-size: var(--db-text-caption); font-weight: var(--db-weight-semibold); color: var(--chat-ink); }

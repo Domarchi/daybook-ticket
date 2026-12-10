@@ -14,16 +14,20 @@ test('solucionar varios avisa si todo salió bien y la bandeja lleva el foco a l
   assert.match(
     desk,
     // Solving one ticket also hands the notice that ticket, for the talón (app/talon.tsx).
-    /notify\(ids\.length === 1 \? words\.one : `\$\{ids\.length\} \$\{words\.many\}`, null, single \?\? null\);\s*setSelected\(\[\]\);\s*return true;/,
+    /notify\(ids\.length === 1 \? words\.one : `\$\{ids\.length\} \$\{words\.many\}`, null, single \?\? null\);\s*return true;/,
   );
   assert.match(desk, /many: 'tickets solucionados'/);
   assert.match(desk, /many: 'tickets cerrados'/);
+  // Optimistic (lib/queue-overlay.ts): the selection clears when the change starts, not when the server answers.
+  assert.match(desk, /setQueueOverlay\(overlay => beginBulk\(overlay, ids, status, queue\)\);\s*setSelected\(\[\]\);/);
   assert.match(desk, /setSelected\(failed\);\s*return false;/);
   assert.match(inbox, /resolveSelected: \(status\?: 'resolved' \| 'closed'\) => Promise<boolean>;/);
   assert.match(inbox, /<section className="ticket-panel" ref=\{ticketPanel\}>/);
   assert.match(inbox, /querySelector<HTMLElement>\('\.queue-tabs \[aria-pressed="true"\]'\)\?\.focus\(\)/);
-  // The dialog closes and the focus moves in the same render, only when every ticket was solved.
-  assert.match(inbox, /setConfirming\(null\);\s*if \(solved\) setListFocus\(count => count \+ 1\);/);
+  // The dialog closes and the focus moves to the list in the same render, at once; if some fail, focus goes to the
+  // bar that comes back with them.
+  assert.match(inbox, /setConfirming\(null\);\s*setListFocus\(count => count \+ 1\);/);
+  assert.match(inbox, /if \(!solved\) setBarFocus\(count => count \+ 1\);/);
   // The bar's own «Cancelar» takes the bar away too: same landing place, not <body>.
   assert.match(inbox, /setSelected\(\[\]\);\s*setListFocus\(count => count \+ 1\);\s*\}\}\s*>\s*Cancelar/);
   // One ticket left in the bar is said in singular.

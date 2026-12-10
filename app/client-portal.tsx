@@ -305,7 +305,7 @@ export default function ClientPortal({
       setCreating(false);
       setSection('tickets');
       setSelectedId(result.ticket.id);
-      setNotice(`Ticket ${number(result.ticket.id)} creado.`);
+      setNotice(`Ticket ${number(result.ticket.id)} creado`);
       try {
         await onRefresh();
       } catch {
@@ -326,7 +326,7 @@ export default function ClientPortal({
     setError('');
     try {
       await post(`/api/tickets/${current.id}/messages`, { ...payload, kind: 'reply' });
-      setNotice('Respuesta enviada.');
+      setNotice('Respuesta enviada');
       try {
         await onRefresh();
       } catch {
@@ -775,7 +775,7 @@ export default function ClientPortal({
                 </span>
                 <span>
                   <strong>{openCount}</strong>
-                  <small>Solicitudes en curso</small>
+                  <small>Tickets en curso</small>
                 </span>
               </div>
               <div>
@@ -784,7 +784,7 @@ export default function ClientPortal({
                 </span>
                 <span>
                   <strong>{solvedCount(counts)}</strong>
-                  <small>Solicitudes solucionadas</small>
+                  <small>Tickets solucionados</small>
                 </span>
               </div>
               <div className="client-overview-help">
@@ -1065,7 +1065,11 @@ function ClientComposer({
         id="client-reply"
         label="Añadir una respuesta"
         value={message.body}
-        onChange={edit}
+        onChange={value => {
+          edit(value);
+          // An empty field has nothing left to send: a failed attempt on record would bring the text back on reload.
+          if (!value.trim() && !busy) getDraftOperations().clear(scope);
+        }}
         disabled={busy}
         rows={5}
         placeholder="Escribe tu respuesta o añade información…"

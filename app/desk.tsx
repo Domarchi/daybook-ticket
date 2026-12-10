@@ -12,6 +12,16 @@ import { AlertTriangle, CheckCircle2, ChevronRight, LoaderCircle, Menu, Search, 
 import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  applyQueueOverlay,
+  beginBulk,
+  EMPTY_QUEUE_OVERLAY,
+  pruneQueueOverlay,
+  rollbackBulk,
+  type BulkStatus,
+  type QueueOverlay,
+} from '@/lib/queue-overlay';
+import { ROW_EXIT_WAIT_MS } from '@/hooks/use-row-exit';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { leaveTicket, navigateDesk, parseDeskLocation } from '@/lib/desk-url';
 import {
@@ -26,12 +36,24 @@ import {
   type Overlay,
   type TicketPatch,
 } from '@/lib/ticket-overlay';
-import { type Ticket, type Workspace } from '../lib/types';
+import { type Message, type Ticket, type Workspace } from '../lib/types';
 import ClientPortal from './client-portal';
 import { LiveStatus } from './live-status';
 import { TicketAlerts } from './ticket-alerts';
 import { CONTENT_ID, SkipLink } from './skip-link';
-import { View, request, Modal, PRIORITY, views, Avatar, ReplyTarget, SignOutDialog } from './desk-parts/shared';
+import {
+  View,
+  request,
+  Modal,
+  PRIORITY,
+  views,
+  Avatar,
+  ReplyTarget,
+  SignOutDialog,
+  BitaShortcut,
+  type SendMessage,
+} from './desk-parts/shared';
+import { BitaAvatar } from './bita-avatar';
 import { isFinished, statusLabel } from '../lib/ticket-status';
 import { ticketNumber } from '../lib/ticket-number';
 import { spreadsheetCsv } from '../lib/spreadsheet-csv';
@@ -124,7 +146,9 @@ export default function Desk({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const alerts = useTicketAlerts();
+  // Inside a ticket the tab says which one: «#0008 · Asunto — Daybook Ticket» (set once the ticket is known, below).
+  const [pageTitle, setPageTitle] = useState<string | undefined>(undefined);
+  const alerts = useTicketAlerts(pageTitle);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -158,6 +182,9 @@ export default function Desk({
   const isAdmin = data.viewer?.role === 'owner' || data.viewer?.role === 'admin';
   const bita = assistant && isAdmin;
   const [bitaRequest, setBitaRequest] = useState<BitaRequest>(null);
+  // Bita opens from the topbar button (from 1024 px), the floating button (narrower) or Ctrl+J / ⌘J.
+  const [bitaOpen, setBitaOpen] = useState(false);
+  const bitaButton = useRef<HTMLButtonElement>(null);
   const askBita = useCallback(
     (text: string) => setBitaRequest(previous => ({ id: (previous?.id ?? 0) + 1, text })),
     [],
@@ -226,11 +253,14 @@ export default function Desk({
         e.preventDefault();
         navigateDesk({ view: 'inbox' });
         searchRef.current?.focus();
+      } else if (bita && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        setBitaOpen(open => !open);
       }
     }
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, []);
+  }, [bita]);
   // `undo`: la acción se pudo revertir y el aviso ofrece «Deshacer» 10 s (Fase 5).
   const run = async (fn: () => Promise<unknown>, message: string, undo?: { run: () => void }) => {
     setBusy(true);
@@ -251,15 +281,16 @@ export default function Desk({
       setBusy(false);
     }
   };
+  // Moving around never waits for a save: whatever is being saved finishes on its own and its notice still arrives.
   const go = (v: View) => {
-    if (busy || (!isAdmin && ['team', 'settings', 'operations', 'metrics'].includes(v))) return;
+    if (!isAdmin && ['team', 'settings', 'operations', 'metrics'].includes(v)) return;
     navigateDesk({ view: v });
     setSearch('');
     setMobile(false);
     setSelected([]);
   };
   const openTicket = (ticket: Ticket) => {
-    if (!busy) navigateDesk({ ticketId: ticket.id });
+    navigateDesk({ ticketId: ticket.id });
   };
   const tickets = data.tickets;
   const counts: Record<string, number> = {
@@ -297,8 +328,21 @@ export default function Desk({
     data.viewer?.role === 'client' ? null : ticketId,
     feedKey,
   );
-  const filtered = searchResults.items;
-  const visibleSelected = visibleTicketSelection(selected, filtered);
+  // Bulk solve/close is shown at once (lib/queue-overlay.ts): new states over the server's list, and the tickets that
+  // no longer fit the queue leave with their animation until the server's list stops bringing them.
+  const [queueOverlay, setQueueOverlay] = useState<QueueOverlay>(EMPTY_QUEUE_OVERLAY);
+  const serverItems = searchResults.items;
+  const [overlayCheckedFor, setOverlayCheckedFor] = useState(serverItems);
+  if (overlayCheckedFor !== serverItems) {
+    setOverlayCheckedFor(serverItems);
+    setQueueOverlay(overlay => pruneQueueOverlay(overlay, serverItems));
+  }
+  const filtered = useMemo(() => applyQueueOverlay(serverItems, queueOverlay), [serverItems, queueOverlay]);
+  const leavingIds = useMemo(() => new Set(queueOverlay.leaving), [queueOverlay.leaving]);
+  const visibleSelected = visibleTicketSelection(
+    selected,
+    filtered.filter(ticket => !leavingIds.has(ticket.id)),
+  );
   const [overlays, setOverlays] = useState<Record<number, Overlay>>({});
   const changeSeq = useRef(0);
   const loadedTicket = conversation.ticket;
@@ -307,6 +351,8 @@ export default function Desk({
     [loadedTicket, overlays],
   );
   const currentOverlay = current ? overlays[current.id] : undefined;
+  const ticketTitle = current ? `${ticketNumber(current.id)} · ${current.subject} — Daybook Ticket` : undefined;
+  if (ticketTitle !== pageTitle) setPageTitle(ticketTitle);
   const savingField = (key: keyof Ticket) => isSaving(currentOverlay, key);
   // Instant, per-field change: the screen updates first, the server confirms or the change is taken back.
   const changeTicket = async (ticket: Ticket, body: TicketPatch, offerUndo = true): Promise<boolean> => {
@@ -339,32 +385,50 @@ export default function Desk({
       return false;
     }
   };
-  // Resolves true when every ticket was solved (or closed): the bulk bar is gone and the inbox moves focus to the list.
-  const resolveSelected = async (status: 'resolved' | 'closed' = 'resolved') => {
+  // Optimistic: the list changes at once and the selection clears; the rows that leave the queue fade out while the
+  // server saves. Tickets that fail come back as they were, still selected, with the notice naming them. Resolves
+  // true when every ticket was solved (or closed).
+  const resolveSelected = async (status: BulkStatus = 'resolved') => {
     const ids = [...visibleSelected];
+    if (!ids.length) return true;
     const words = BULK_WORDS[status];
     // Solving one ticket from the bar is the same moment as solving it from the ticket: the talón gets punched.
     const single = status === 'resolved' && ids.length === 1 ? filtered.find(t => t.id === ids[0]) : undefined;
-    setBusy(true);
     setError('');
+    setQueueOverlay(overlay => beginBulk(overlay, ids, status, queue));
+    setSelected([]);
+    // The list reloads only after the rows finished leaving, so the exit is never cut by the new list.
+    const exit = new Promise(resolve => setTimeout(resolve, ROW_EXIT_WAIT_MS));
     const results = await Promise.allSettled(ids.map(id => request(`/api/tickets/${id}`, 'PATCH', { status })));
     const failed = ids.filter((_, index) => results[index].status === 'rejected');
-    try {
-      await refresh();
-    } catch {
-      setError('Cambios guardados. La vista se actualizará sola; no los reenvíes.');
-    }
-    setBusy(false);
+    if (failed.length) setQueueOverlay(overlay => rollbackBulk(overlay, failed));
+    await exit;
+    if (failed.length < ids.length)
+      refresh().catch(() => {
+        if (!failed.length) setError('Cambios guardados. La vista se actualizará sola; no los reenvíes.');
+      });
     if (failed.length === 0) {
       notify(ids.length === 1 ? words.one : `${ids.length} ${words.many}`, null, single ?? null);
-      setSelected([]);
       return true;
-    } else {
-      setError(
-        `${words.done} ${ids.length - failed.length} de ${ids.length}. ${words.failed}: ${failed.map(ticketNumber).join(', ')}.`,
-      );
-      setSelected(failed);
-      return false;
+    }
+    setError(
+      `${words.done} ${ids.length - failed.length} de ${ids.length}. ${words.failed}: ${failed.map(ticketNumber).join(', ')}.`,
+    );
+    setSelected(failed);
+    return false;
+  };
+  // A reply or note: the conversation shows it while it is sent (TicketView), the desk saves it and says so. It never
+  // touches `busy`, so writing, moving around and other saves keep working meanwhile.
+  const sendMessage: SendMessage = async (ticketId, body) => {
+    setError('');
+    try {
+      const { message } = await request<{ message: Message }>(`/api/tickets/${ticketId}/messages`, 'POST', body);
+      notify(body.kind === 'note' ? 'Nota guardada' : 'Respuesta publicada');
+      refresh().catch(() => setError('Cambio guardado. La vista se actualizará sola; no lo reenvíes.'));
+      return message;
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'No se pudo enviar. Intenta de nuevo.');
+      return null;
     }
   };
   const exportCsv = async () => {
@@ -417,7 +481,7 @@ export default function Desk({
       setExporting(false);
     }
   };
-  const loadDemo = () => run(() => request('/api/demo', 'POST', {}), 'Ejemplos cargados.');
+  const loadDemo = () => run(() => request('/api/demo', 'POST', {}), 'Ejemplos cargados');
   // «Cerrar sesión» (en Configuración) pregunta antes (SignOutDialog); cierra el
   // menú del teléfono primero, para que el diálogo no quede bajo la trampa de foco del cajón.
   const [confirmingSignOut, setConfirmingSignOut] = useState(false);
@@ -508,14 +572,27 @@ export default function Desk({
             >
               <Menu size={20} />
             </button>
-            <span>Espacio de trabajo</span>
-            <ChevronRight size={13} />
-            <strong>{views[view]}</strong>
+            {ticketId ? (
+              // Inside a ticket the trail is «Bandeja › #0008»; «Bandeja» goes back to the list.
+              <>
+                <button type="button" className="breadcrumb-link" onClick={leaveTicket}>
+                  Bandeja
+                </button>
+                <ChevronRight size={13} aria-hidden="true" />
+                <strong aria-current="page">{ticketNumber(ticketId)}</strong>
+              </>
+            ) : (
+              <>
+                <span>Espacio de trabajo</span>
+                <ChevronRight size={13} aria-hidden="true" />
+                <strong>{views[view]}</strong>
+              </>
+            )}
           </div>
           <div className="top-actions">
             {/* Late despacio solo mientras hay conexión en vivo (app/adentro.css). */}
             <span className={connection === 'live' ? 'live-dot is-live' : 'live-dot'} aria-hidden="true" />
-            {busy ? 'Guardando cambios…' : error ? 'Revisa el aviso' : 'Equipo Daybook'}{' '}
+            {busy ? 'Guardando cambios…' : error ? 'Revisa el aviso' : ''}
             <span className="top-separator" />
             <button
               className="icon-button"
@@ -527,6 +604,23 @@ export default function Desk({
             >
               <Search size={18} />
             </button>
+            {/* From 1024 px Bita lives here, next to search, so it never covers a button of the page. */}
+            {bita && (
+              <button
+                ref={bitaButton}
+                type="button"
+                className="bita-topbar"
+                aria-expanded={bitaOpen}
+                aria-keyshortcuts="Control+J Meta+J"
+                onClick={() => setBitaOpen(open => !open)}
+              >
+                <BitaAvatar size={24} />
+                {/* The name is the visible word with a hidden lead-in: «Abrir el chat con Bita». */}
+                <span className="sr-only">Abrir el chat con </span>
+                <span>Bita</span>
+                <BitaShortcut />
+              </button>
+            )}
             <Avatar name={viewerName} small />
           </div>
         </header>
@@ -558,6 +652,7 @@ export default function Desk({
                 isAdmin={isAdmin}
                 now={now}
                 accessKey={accessKey}
+                sendMessage={sendMessage}
                 email={email}
                 clientMembers={clientMembers}
                 replyTarget={replyTarget}
@@ -606,6 +701,7 @@ export default function Desk({
                 setSelected={setSelected}
                 visibleSelected={visibleSelected}
                 filtered={filtered}
+                leaving={leavingIds}
                 searchResults={searchResults}
                 searchRef={searchRef}
                 staffMembers={staffMembers}
@@ -650,10 +746,14 @@ export default function Desk({
           </footer>
         </div>
       </main>
-      {/* Bita floats over the page (bottom right), outside `main` so the open menu's scrim covers it on a phone. */}
+      {/* Bita's panel (and, below 1024 px, its round button) float over the page, outside `main` so the open menu's
+          scrim covers them on a phone. From 1024 px the button is in the topbar. */}
       {bita && (
         <Bita
           name={viewerName}
+          open={bitaOpen}
+          onOpenChange={setBitaOpen}
+          topbarButton={bitaButton}
           request={bitaRequest}
           onOpenTicket={id => navigateDesk({ ticketId: id })}
           onOpenKnowledge={() => go('knowledge')}

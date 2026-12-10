@@ -84,6 +84,12 @@ export function AssignmentControls({
   onConflict: () => void;
 }) {
   const [assignee, setAssignee] = useState(ticket.assigneeMemberId || '');
+  // Mounted once per ticket: a newer version of it (saved here or elsewhere) brings its responsible person along.
+  const [seenVersion, setSeenVersion] = useState(ticket.version);
+  if (seenVersion !== ticket.version) {
+    setSeenVersion(ticket.version);
+    setAssignee(ticket.assigneeMemberId || '');
+  }
   const [saving, setSaving] = useState(false),
     [problem, setProblem] = useState('');
   const staff = members.filter(member => member.role !== 'client' && member.status === 'active');
@@ -206,11 +212,14 @@ export function TicketCompanyLink({
 
 export function TicketActivity({
   ticketId,
+  refreshKey,
   assigneeMemberId,
   members,
   companies,
 }: {
   ticketId: number;
+  /** The ticket's version: when it changes the list reloads quietly, keeping what it shows until the new one arrives. */
+  refreshKey?: number;
   assigneeMemberId: string | null;
   members: Member[];
   companies: CompanyItem[];
@@ -271,7 +280,7 @@ export function TicketActivity({
     return () => {
       active = false;
     };
-  }, [ticketId, revision]);
+  }, [ticketId, revision, refreshKey]);
   return (
     <section className="panel ticket-activity">
       <div className="section-head">
@@ -293,7 +302,7 @@ export function TicketActivity({
         </button>
       </div>
       {error && <p role="alert">{error}</p>}
-      {loading ? (
+      {loading && !events.length && !error ? (
         <SkeletonList label="Cargando actividad…" rows={3} lines={1} />
       ) : events.length ? (
         <ol>

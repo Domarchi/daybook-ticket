@@ -2,7 +2,6 @@
 import { daybookFetch } from '@/lib/browser-request';
 
 import { useEffect, useState } from 'react';
-import { UsersRound } from 'lucide-react';
 import {
   PRESENCE_HEARTBEAT_MS,
   currentPresenceActivity,
@@ -12,9 +11,13 @@ import {
   type PresencePerson,
 } from '@/lib/ticket-presence-model';
 import { TICKET_PRESENCE_ACTIVITY_EVENT, ticketPresenceTabId } from '@/lib/ticket-presence-client';
+import { avatarTone, initials } from './desk-parts/shared';
 import './ticket-presence.css';
 // Los tres puntos que laten de «escribiendo» son los de Bita (.bita-dots).
 import './bita.css';
+
+/** Faces drawn before the rest is summed up as «+N». */
+const MAX_FACES = 4;
 
 const activityLabel: Record<PresenceActivity, string> = {
   viewing: 'viendo',
@@ -158,39 +161,47 @@ export function TicketPresence({ ticketId, memberId }: { ticketId: number; membe
       window.removeEventListener(TICKET_PRESENCE_ACTIVITY_EVENT, typing);
     };
   }, [key, memberId, ticketId]);
-  const current = state.key === key ? state : { people: [], phase: 'loading' };
+  const current = state.key === key ? state : { people: [] as PresencePerson[], phase: 'loading' as const };
+  // Only someone else on the ticket is news: with nobody else, nothing is drawn (the region stays, silent).
+  const people = current.phase === 'ready' ? current.people : [];
+  const shown = people.slice(0, MAX_FACES);
+  const typing = people.filter(person => person.activity !== 'viewing');
   return (
-    <section className="ticket-presence" aria-label="Equipo activo en este ticket">
-      <div className="ticket-presence-heading">
-        <UsersRound size={17} aria-hidden="true" />
-        <strong>Equipo en este ticket</strong>
-      </div>
-      <div className="ticket-presence-status" role="status" aria-live="polite" aria-atomic="true">
-        {current.phase === 'loading' ? (
-          <span>Consultando actividad…</span>
-        ) : current.phase === 'paused' ? (
-          <span>Presencia en pausa.</span>
-        ) : current.people.length ? (
-          <ul>
-            {current.people.map(person => (
-              <li key={person.memberId} className={person.activity === 'viewing' ? '' : 'is-typing'}>
-                {person.activity === 'viewing' ? (
-                  <span aria-hidden="true" />
-                ) : (
-                  <span className="bita-dots" aria-hidden="true">
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                )}
-                <strong>{person.name}</strong> {activityLabel[person.activity]}
-              </li>
+    <span className="ticket-presence" role="status" aria-live="polite" aria-atomic="true">
+      {people.length > 0 && (
+        <>
+          <span className="ticket-presence-faces" aria-hidden="true">
+            {shown.map(person => (
+              <span
+                key={person.memberId}
+                className={`ticket-presence-face${person.activity === 'viewing' ? '' : ' is-typing'}`}
+                data-tone={avatarTone(person.name)}
+                title={`${person.name}, ${activityLabel[person.activity]}`}
+              >
+                {initials(person.name) || '?'}
+              </span>
             ))}
-          </ul>
-        ) : (
-          <span>No hay otra persona activa en este momento.</span>
-        )}
-      </div>
-    </section>
+            {people.length > shown.length && (
+              <span className="ticket-presence-face is-more">+{people.length - shown.length}</span>
+            )}
+          </span>
+          {typing.length > 0 && (
+            <span className="ticket-presence-typing" aria-hidden="true">
+              <span className="bita-dots">
+                <i />
+                <i />
+                <i />
+              </span>
+              {typing.length === 1
+                ? `${typing[0].name.split(' ')[0]} ${typing[0].activity === 'note' ? 'escribe una nota' : 'responde'}`
+                : `${typing.length} personas escriben`}
+            </span>
+          )}
+          <span className="sr-only">
+            En este ticket: {people.map(person => `${person.name}, ${activityLabel[person.activity]}`).join('; ')}.
+          </span>
+        </>
+      )}
+    </span>
   );
 }

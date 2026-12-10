@@ -50,7 +50,7 @@ test('each ticket is a card with a real link, readable status and a labelled che
   assert.equal((html.match(/<li /g) || []).length, 2);
   assert.match(html, /<a [^>]*class="ticket-card-main"[^>]*href="\?ticket=7"/);
   assert.match(html, /href="\?ticket=12"/);
-  assert.match(html, /aria-label="Seleccionar ticket 7"/);
+  assert.match(html, /aria-label="Seleccionar ticket #0007"/);
   assert.match(html, /Seleccionar tickets de esta vista/);
   assert.match(html, /En proceso/);
   assert.match(html, /Solucionado/);
@@ -60,19 +60,22 @@ test('each ticket is a card with a real link, readable status and a labelled che
 
 test('overdue work is marked, assignment is explicit and a fresh update reads naturally', () => {
   const html = render();
-  assert.match(html, /<span class="late-text">Vencido<\/span>/);
+  assert.match(
+    html,
+    /<span class="sla-chip" data-tramo="vencido"><span class="sr-only">Plazo: <\/span>Vencido hace 2 h<\/span>/,
+  );
   assert.match(html, /Sin asignar/);
   assert.match(html, /Mario/);
   assert.match(html, /Actualizado hace 1 h/);
   assert.match(html, /Actualizado ahora/);
   assert.doesNotMatch(html, /hace Ahora/);
   const resolved = html.slice(html.indexOf('href="?ticket=12"'));
-  assert.doesNotMatch(resolved, /restantes|Vencido/, 'a resolved ticket shows no deadline');
+  assert.doesNotMatch(resolved, /sla-chip|Vencido/, 'a resolved ticket shows no deadline');
 });
 
 test('selected cards are marked and checked', () => {
   const html = render([12]);
   assert.match(html, /ticket-card is-selected/);
   assert.equal((html.match(/is-selected/g) || []).length, 1);
-  assert.match(html, /<input type="checkbox" aria-label="Seleccionar ticket 12" checked=""/);
+  assert.match(html, /<input type="checkbox" aria-label="Seleccionar ticket #0012" checked=""/);
 });

@@ -19,7 +19,6 @@ export function StaffComposer({
   viewer,
   savedReplies,
   legacyEmail,
-  busy,
   onSave,
   replyTarget,
   onClearReply,
@@ -37,7 +36,7 @@ export function StaffComposer({
   /** Bita can write a draft of the reply (feature 3): only when the server offers Bita to this person. */
   bitaDraft?: boolean;
   savedReplies: SavedReplyItem[];
-  busy: boolean;
+  /** Resolves true once the server stored the message; false when it failed (the text then comes back here). */
   onSave: (message: {
     body: string;
     bodyFormat?: 'plain' | 'markdown';
@@ -49,13 +48,15 @@ export function StaffComposer({
     operationId: string;
   }) => Promise<boolean>;
 }) {
-  const { draft, message, persistent, selectKind, edit, complete, setReferences } = useTicketDraft(
+  const { draft, message, persistent, selectKind, edit, complete, restore, setReferences } = useTicketDraft(
     { memberId: viewer.id, role: viewer.role, ticketId: ticket.id },
     legacyEmail,
   );
   const scope = `${ticketDraftKey({ memberId: viewer.id, role: viewer.role, ticketId: ticket.id })}.${message.kind}`;
   const attachments = useDraftAttachments(scope, message.kind, ticket.id);
+  // The composer's own sending state: it never locks the text field, and nothing else on the desk waits for it.
   const saving = useRef(false);
+  const [sending, setSending] = useState(false);
   // The draft arrives seconds after the click: it is added to what the composer holds then, not when it was asked.
   const latestBody = useRef(message.body);
   useEffect(() => {
@@ -87,7 +88,6 @@ export function StaffComposer({
       onSubmit={async event => {
         event.preventDefault();
         if (
-          busy ||
           saving.current ||
           !message.body.trim() ||
           !attachments.canSubmit ||
@@ -101,16 +101,23 @@ export function StaffComposer({
         }
         setPendingWarning(false);
         saving.current = true;
+        setSending(true);
+        const sent = message;
         try {
-          const payload = { ...message, ...attachments.payload(), bodyFormat: 'markdown' as const };
+          const payload = { ...sent, ...attachments.payload(), bodyFormat: 'markdown' as const };
           const operations = getDraftOperations();
-          if (await onSave({ ...payload, operationId: operations.forPayload(scope, payload) })) {
-            complete(message);
+          const operationId = operations.forPayload(scope, payload);
+          // The text leaves the field at once: the conversation shows it as «Enviando…» until the server answers.
+          complete(sent);
+          if (await onSave({ ...payload, operationId })) {
             attachments.complete();
             operations.clear(scope);
-          }
+          } else restore(sent);
+        } catch {
+          restore(sent);
         } finally {
           saving.current = false;
+          setSending(false);
         }
       }}
     >
@@ -118,7 +125,7 @@ export function StaffComposer({
         <button
           type="button"
           className={message.kind === 'reply' ? 'chosen' : ''}
-          disabled={busy || attachments.busy}
+          disabled={attachments.busy}
           aria-pressed={message.kind === 'reply'}
           onClick={() => selectKind('reply')}
         >
@@ -128,7 +135,7 @@ export function StaffComposer({
         <button
           type="button"
           className={message.kind === 'note' ? 'chosen' : ''}
-          disabled={busy || attachments.busy}
+          disabled={attachments.busy}
           aria-pressed={message.kind === 'note'}
           onClick={() => selectKind('note')}
         >
@@ -143,14 +150,14 @@ export function StaffComposer({
         </summary>
         <SavedReplyPicker
           replies={savedReplies}
-          busy={busy}
+          busy={false}
           onInsert={body => edit(message.body ? `${message.body}\n\n${body}` : body)}
         />
       </details>
       {bitaDraft && message.kind === 'reply' && (
         <BitaDraft
           ticketId={ticket.id}
-          disabled={busy}
+          disabled={false}
           onDraft={text => {
             edit(withDraft(latestBody.current, text));
             setPendingWarning(false);
@@ -204,7 +211,7 @@ export function StaffComposer({
             <select
               aria-label="Mencionar a un compañero"
               value=""
-              disabled={busy || mentionIds.length >= 10}
+              disabled={mentionIds.length >= 10}
               onChange={event => {
                 const person = members.find(member => member.id === event.target.value);
                 if (person && mentionIds.length < 10 && !mentionIds.includes(person.id)) {
@@ -247,16 +254,17 @@ export function StaffComposer({
         compact
         label={message.kind === 'note' ? 'Escribir nota interna' : 'Escribir respuesta'}
         value={message.body}
-        disabled={busy}
         onChange={value => {
           edit(value);
+          // An empty field has nothing left to send: a failed attempt on record would bring the text back on reload.
+          if (!value.trim() && !saving.current) getDraftOperations().clear(scope);
           notifyTicketPresenceActivity(ticket.id, message.kind);
         }}
         placeholder={
           message.kind === 'note' ? 'Añade contexto para el seguimiento del caso…' : 'Escribe la respuesta al cliente…'
         }
       />
-      <AttachmentComposer controls={attachments} disabled={busy} />
+      <AttachmentComposer controls={attachments} disabled={sending} />
       {pendingWarning && message.kind === 'reply' && PENDING_PLACEHOLDER.test(message.body) && (
         <p className="draft-notice bita-draft-pending" role="alert">
           La respuesta todavía tiene partes marcadas «[completar: …]». Escríbelas o bórralas antes de enviar.
@@ -273,15 +281,15 @@ export function StaffComposer({
         <button
           className="primary"
           disabled={
-            busy ||
+            sending ||
             !message.body.trim() ||
             !attachments.canSubmit ||
             resolvedQuote.loading ||
             Boolean(resolvedQuote.error)
           }
         >
-          {busy ? <LoaderCircle className="spin" size={15} /> : <Send size={15} />}{' '}
-          {busy ? 'Guardando…' : message.kind === 'note' ? 'Guardar nota' : 'Enviar respuesta'}
+          {sending ? <LoaderCircle className="spin" size={15} /> : <Send size={15} />}{' '}
+          {message.kind === 'note' ? 'Guardar nota' : 'Enviar respuesta'}
         </button>
       </div>
     </form>

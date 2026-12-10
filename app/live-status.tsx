@@ -3,7 +3,7 @@ import './live-status.css';
 
 const labels: Record<ConnectionStatus, string> = {
   connecting: 'Conectando…',
-  live: 'Actualización automática',
+  live: 'En vivo',
   reconnecting: 'Reconectando…',
   offline: 'Sin conexión · reintentando',
 };
