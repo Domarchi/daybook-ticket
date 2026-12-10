@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
-import { Inbox, Plus, Search } from 'lucide-react-native';
+import { Inbox, Plus, Search, SlidersHorizontal } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import {
   PRIORITY_LABELS,
@@ -16,6 +16,13 @@ import {
   type Ticket,
   type WorkspaceData,
 } from '@/data';
+import {
+  InboxFiltersSheet,
+  NO_FILTERS,
+  activeFilters,
+  filterParams,
+  type InboxFilters,
+} from '@/features/inbox-filters';
 import { ago, due } from '@/format/time';
 import { brand, fonts, radius, space, useTheme } from '@/theme';
 import { Badge, BrandLockup, Button, Chip, Empty, Hero, HeroButton, Notice, Screen, Stat, TicketStub, Txt } from '@/ui';
@@ -42,6 +49,9 @@ function InboxScreen({ data }: { data: WorkspaceData }) {
   const [queue, setQueue] = useState<Queue>('unassigned');
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
+  const [filters, setFilters] = useState<InboxFilters>(NO_FILTERS);
+  const [filtering, setFiltering] = useState(false);
+  const filterCount = activeFilters(filters);
   const [more, setMore] = useState<{ key: string; items: Ticket[]; cursor: string | null } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
 
@@ -52,7 +62,7 @@ function InboxScreen({ data }: { data: WorkspaceData }) {
   }, [text]);
 
   // Searching looks in every ticket; the chips apply when there is no text.
-  const params = query ? `queue=all&q=${encodeURIComponent(query)}` : `queue=${queue}`;
+  const params = `${query ? `queue=all&q=${encodeURIComponent(query)}` : `queue=${queue}`}${filterParams(filters)}`;
   const loadFirst = useCallback(
     async () => (await request(`/api/tickets/search?${params}&limit=30`, { schema: ticketPageSchema })).data,
     [request, params],
@@ -106,21 +116,51 @@ function InboxScreen({ data }: { data: WorkspaceData }) {
         />
       </Hero>
       {offline ? <Notice tone="info" text="Sin conexión con Daybook. Lo que ves puede no estar al día." /> : null}
-      <View style={[styles.search, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-        <Search size={20} color={colors.textMuted} />
-        <TextInput
-          accessibilityLabel="Buscar tickets"
-          testID="campo-buscar"
-          value={text}
-          onChangeText={setText}
-          placeholder="Buscar por asunto, persona o número"
-          placeholderTextColor={colors.textMuted}
-          returnKeyType="search"
-          autoCorrect={false}
-          maxFontSizeMultiplier={2}
-          style={[styles.searchInput, { color: colors.text }]}
-        />
+      <View style={styles.searchRow}>
+        <View style={[styles.search, styles.fill, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <Search size={20} color={colors.textMuted} />
+          <TextInput
+            accessibilityLabel="Buscar tickets"
+            testID="campo-buscar"
+            value={text}
+            onChangeText={setText}
+            placeholder="Buscar por asunto, persona o número"
+            placeholderTextColor={colors.textMuted}
+            returnKeyType="search"
+            autoCorrect={false}
+            maxFontSizeMultiplier={2}
+            style={[styles.searchInput, { color: colors.text }]}
+          />
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={filterCount ? `Filtros: ${filterCount} activos` : 'Filtros'}
+          onPress={() => setFiltering(true)}
+          style={[
+            styles.filterButton,
+            {
+              backgroundColor: filterCount ? colors.action : colors.surface,
+              borderColor: filterCount ? colors.action : colors.border,
+            },
+          ]}
+        >
+          <SlidersHorizontal size={20} color={filterCount ? colors.actionText : colors.text} />
+          {filterCount ? (
+            <Txt variant="caption" weight="bold" color="actionText">
+              {filterCount}
+            </Txt>
+          ) : null}
+        </Pressable>
       </View>
+      {filtering ? (
+        <InboxFiltersSheet
+          visible
+          data={data}
+          value={filters}
+          onChange={setFilters}
+          onClose={() => setFiltering(false)}
+        />
+      ) : null}
       {query ? null : (
         <ScrollView
           horizontal
@@ -152,8 +192,19 @@ function InboxScreen({ data }: { data: WorkspaceData }) {
         {!items.length && !first.loading && !first.error ? (
           <Empty
             icon={<Inbox size={26} color={colors.brand} />}
-            title={query ? 'Ningún ticket coincide' : 'No hay tickets aquí'}
-            text={query ? 'Prueba con otras palabras o con el número del ticket.' : undefined}
+            title={query || filterCount ? 'Ningún ticket coincide' : 'No hay tickets aquí'}
+            text={
+              query
+                ? 'Prueba con otras palabras o con el número del ticket.'
+                : filterCount
+                  ? 'Prueba quitando algún filtro.'
+                  : undefined
+            }
+            action={
+              filterCount ? (
+                <Button label="Quitar filtros" variant="secondary" onPress={() => setFilters(NO_FILTERS)} />
+              ) : undefined
+            }
           />
         ) : null}
         {cursor ? (
@@ -211,6 +262,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space[2],
+    paddingHorizontal: space[3],
+    borderWidth: 1,
+    borderRadius: radius.control,
+  },
+  searchRow: { flexDirection: 'row', gap: space[2] },
+  fill: { flex: 1 },
+  filterButton: {
+    minWidth: 48,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
     paddingHorizontal: space[3],
     borderWidth: 1,
     borderRadius: radius.control,

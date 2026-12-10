@@ -1,6 +1,6 @@
 import { contactPhoneHref } from '@shared/contact-phone';
 import { useLocalSearchParams } from 'expo-router';
-import { Ellipsis, Laptop, Phone, User } from 'lucide-react-native';
+import { Ellipsis, History, Laptop, Phone, User } from 'lucide-react-native';
 import { useCallback, useRef, useState, type ComponentRef } from 'react';
 import {
   ActivityIndicator,
@@ -20,6 +20,8 @@ import {
   PRIORITY_TONES,
   conversationSchema,
   equipmentListSchema,
+  fulfillmentViewSchema,
+  savedRepliesSchema,
   isOpen,
   staffStatus,
   ticketNumber,
@@ -31,7 +33,9 @@ import {
 import { useAttachments } from '@/attachments/use-attachments';
 import { Composer, type ComposerMode } from '@/features/composer';
 import { Conversation } from '@/features/conversation';
+import { StaffRequirement, type FulfillmentChange } from '@/features/fulfillment-staff';
 import { TicketActions, type TicketChange } from '@/features/ticket-actions';
+import { TicketActivity } from '@/features/ticket-activity';
 import { due } from '@/format/time';
 import { space, useTheme } from '@/theme';
 import { Badge, Button, Card, Header, IconButton, Notice, Txt } from '@/ui';
@@ -53,6 +57,7 @@ export default function StaffTicket() {
   const notePhotos = useAttachments('note', Number.isFinite(ticketId) ? ticketId : undefined);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [actions, setActions] = useState(false);
+  const [activity, setActivity] = useState(false);
   const [claiming, setClaiming] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
 
@@ -65,8 +70,18 @@ export default function StaffTicket() {
       (await request(`/api/tickets/${ticketId}/equipment`, { schema: equipmentListSchema })).data?.equipment ?? [],
     [request, ticketId],
   );
+  const loadFulfillment = useCallback(
+    async () => (await request(`/api/tickets/${ticketId}/fulfillment`, { schema: fulfillmentViewSchema })).data,
+    [request, ticketId],
+  );
+  const loadReplies = useCallback(
+    async () => (await request('/api/saved-replies', { schema: savedRepliesSchema })).data?.savedReplies ?? [],
+    [request],
+  );
   const conversation = useLoad(loadConversation, revision);
   const equipment = useLoad(loadEquipment);
+  const fulfillment = useLoad(loadFulfillment, revision);
+  const replies = useLoad(loadReplies);
 
   const ticket = conversation.data?.ticket;
   const viewer = data?.viewer;
@@ -89,17 +104,41 @@ export default function StaffTicket() {
     await conversation.reload();
   }
 
-  /** Changing who is responsible needs the version the person is looking at: the server refuses a stale one. */
+  /**
+   * Every change carries the version the person is looking at: the server refuses a stale one where it matters
+   * (who is responsible, the classification, the company), as on the web.
+   */
   async function change(update: TicketChange) {
     if (!ticket) return;
     try {
       await request(`/api/tickets/${ticketId}`, {
         method: 'PATCH',
-        body: 'assigneeMemberId' in update ? { ...update, expectedVersion: ticket.version } : update,
+        body: { ...update, expectedVersion: ticket.version },
         schema: changedSchema,
       });
     } finally {
-      await Promise.all([conversation.reload(), refresh()]);
+      await Promise.all([conversation.reload(), fulfillment.reload(), refresh()]);
+    }
+  }
+
+  /** A requirement's stage, delay, date or delivery, with the version of its follow-up. */
+  async function changeFulfillment(update: FulfillmentChange) {
+    const version = fulfillment.data?.fulfillment?.version ?? 0;
+    try {
+      await request(`/api/tickets/${ticketId}/fulfillment`, {
+        method: 'PATCH',
+        body: { ...update, expectedVersion: version },
+      });
+    } finally {
+      await Promise.all([fulfillment.reload(), conversation.reload(), refresh()]);
+    }
+  }
+
+  async function startFulfillment() {
+    try {
+      await request(`/api/tickets/${ticketId}/fulfillment`, { method: 'POST', body: {} });
+    } finally {
+      await Promise.all([fulfillment.reload(), refresh()]);
     }
   }
 
@@ -132,9 +171,14 @@ export default function StaffTicket() {
           mono
           action={
             ticket ? (
-              <IconButton label="Acciones del ticket" onPress={() => setActions(true)}>
-                <Ellipsis size={24} color={colors.text} />
-              </IconButton>
+              <View style={styles.headerActions}>
+                <IconButton label="Actividad del ticket" onPress={() => setActivity(true)}>
+                  <History size={22} color={colors.text} />
+                </IconButton>
+                <IconButton label="Acciones del ticket" onPress={() => setActions(true)}>
+                  <Ellipsis size={24} color={colors.text} />
+                </IconButton>
+              </View>
             ) : undefined
           }
         />
@@ -202,6 +246,9 @@ export default function StaffTicket() {
                   </Txt>
                 </View>
               </Card>
+              {fulfillment.data ? (
+                <StaffRequirement view={fulfillment.data} onStart={startFulfillment} onChange={changeFulfillment} />
+              ) : null}
               {isOpen(ticket) && !ticket.assigneeMemberId ? (
                 <>
                   {claimError ? <Notice text={claimError} /> : null}
@@ -231,6 +278,7 @@ export default function StaffTicket() {
             placeholder="Escribe al cliente"
             modes={MODES}
             photos={{ reply: replyPhotos, note: notePhotos }}
+            savedReplies={replies.data ?? undefined}
             onSend={send}
           />
         ) : null}
@@ -240,10 +288,14 @@ export default function StaffTicket() {
           visible={actions}
           ticket={ticket}
           staff={staff}
+          companies={data?.companies ?? []}
           viewerId={viewer?.id ?? ''}
           onChange={change}
           onClose={() => setActions(false)}
         />
+      ) : null}
+      {ticket && data && activity ? (
+        <TicketActivity ticketId={ticketId} data={data} visible onClose={() => setActivity(false)} />
       ) : null}
     </SafeAreaView>
   );
@@ -251,6 +303,7 @@ export default function StaffTicket() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  headerActions: { flexDirection: 'row', alignItems: 'center' },
   content: { gap: space[4], paddingHorizontal: 20, paddingTop: space[1], paddingBottom: space[5] },
   heading: { gap: 10 },
   meta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space[2] },

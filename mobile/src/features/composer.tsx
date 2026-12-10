@@ -1,12 +1,14 @@
-import { ArrowUp, Camera, Images, Plus, X } from 'lucide-react-native';
+import { ArrowUp, Camera, Images, MessageSquareQuote, Plus, X } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import type { AttachmentControls } from '@/attachments/use-attachments';
+import type { SavedReply } from '@/data';
 import { fonts, radius, space, touchTarget, useTheme } from '@/theme';
 import { Txt } from '@/ui';
 
 import { PhotoStrip } from './photo-tray';
+import { SavedRepliesPicker } from './saved-replies';
 
 export type ComposerMode = { id: string; label: string; placeholder: string };
 
@@ -19,12 +21,15 @@ export function Composer({
   placeholder,
   modes,
   photos,
+  savedReplies,
   onSend,
 }: {
   placeholder: string;
   modes?: readonly ComposerMode[];
   /** The photos of each mode (a reply and a note are separate drafts). Without it there is no photo button. */
   photos?: Readonly<Record<string, AttachmentControls>>;
+  /** The team's saved replies; with them the menu offers to insert one. */
+  savedReplies?: SavedReply[];
   onSend: (text: string, mode: string) => Promise<void>;
 }) {
   const { colors } = useTheme();
@@ -32,10 +37,12 @@ export function Composer({
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hint = modes?.find(item => item.id === mode)?.placeholder ?? placeholder;
   const attachments = photos?.[mode];
   const canAttach = Boolean(attachments && attachments.configured && !attachments.full);
+  const hasMenu = canAttach || Boolean(savedReplies);
   const ready = text.trim().length > 0 && !busy && !attachments?.blocked;
 
   async function send() {
@@ -82,31 +89,45 @@ export function Composer({
         </Txt>
       ) : null}
       {attachments ? <PhotoStrip controls={attachments} /> : null}
-      {menu && attachments ? (
+      {menu ? (
         <View style={styles.menu}>
-          <MenuItem
-            icon={<Camera size={18} color={colors.text} />}
-            label="Tomar foto"
-            onPress={() => {
-              setMenu(false);
-              void attachments.takePhoto();
-            }}
-          />
-          <MenuItem
-            icon={<Images size={18} color={colors.text} />}
-            label="Galería"
-            onPress={() => {
-              setMenu(false);
-              void attachments.choosePhotos();
-            }}
-          />
+          {canAttach && attachments ? (
+            <>
+              <MenuItem
+                icon={<Camera size={18} color={colors.text} />}
+                label="Tomar foto"
+                onPress={() => {
+                  setMenu(false);
+                  void attachments.takePhoto();
+                }}
+              />
+              <MenuItem
+                icon={<Images size={18} color={colors.text} />}
+                label="Galería"
+                onPress={() => {
+                  setMenu(false);
+                  void attachments.choosePhotos();
+                }}
+              />
+            </>
+          ) : null}
+          {savedReplies ? (
+            <MenuItem
+              icon={<MessageSquareQuote size={18} color={colors.text} />}
+              label="Respuesta guardada"
+              onPress={() => {
+                setMenu(false);
+                setPicking(true);
+              }}
+            />
+          ) : null}
         </View>
       ) : null}
       <View style={styles.row}>
-        {canAttach ? (
+        {hasMenu ? (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={menu ? 'Cerrar opciones de foto' : 'Adjuntar una foto'}
+            accessibilityLabel={menu ? 'Cerrar opciones' : 'Más opciones: fotos y respuestas guardadas'}
             accessibilityState={{ expanded: menu }}
             disabled={busy}
             onPress={() => setMenu(value => !value)}
@@ -138,6 +159,17 @@ export function Composer({
           {busy ? <ActivityIndicator color={colors.actionText} /> : <ArrowUp size={20} color={colors.actionText} />}
         </Pressable>
       </View>
+      {savedReplies && picking ? (
+        <SavedRepliesPicker
+          visible
+          replies={savedReplies}
+          onClose={() => setPicking(false)}
+          onInsert={body => {
+            setText(current => (current.trim() ? `${current.trimEnd()}\n\n${body}` : body));
+            setPicking(false);
+          }}
+        />
+      ) : null}
     </View>
   );
 }
@@ -163,7 +195,7 @@ function MenuItem({ icon, label, onPress }: { icon: ReactNode; label: string; on
 }
 
 const styles = StyleSheet.create({
-  menu: { flexDirection: 'row', gap: space[2] },
+  menu: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
   menuItem: {
     minHeight: 40,
     flexDirection: 'row',
