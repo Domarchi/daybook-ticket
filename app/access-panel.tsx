@@ -27,6 +27,15 @@ import { MemberImportPanel } from './member-import';
 import { PendingInvitationsPanel } from './invitation-links';
 import { AccessRequestsPanel } from './access-requests-panel';
 import { invitationState, invitationStateLabel } from '../lib/invitation-links-model';
+import { workspaceStorageKey } from '../lib/workspace-client';
+import {
+  INVITE_DRAFT_KEY,
+  clearInviteDraft,
+  readInviteDraft,
+  saveInviteDraft,
+  sessionDraftStorage,
+  type InviteDraft,
+} from '../lib/verification-resume';
 
 export const ROLE_LABELS: Record<MemberRole, string> = {
   owner: 'Propietario',
@@ -47,13 +56,20 @@ async function request<T = unknown>(path: string, method: string, body: unknown)
   const result: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
     const message = result && typeof result === 'object' && 'error' in result ? result.error : null;
-    throw new Error(typeof message === 'string' ? message : 'No se pudo completar la operación.');
+    // The status travels with the message: a 428 means this tab is going to verify identity and will come back.
+    throw Object.assign(new Error(typeof message === 'string' ? message : 'No se pudo completar la operación.'), {
+      status: response.status,
+    });
   }
   return result as T;
 }
 
 export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolean; run: Run }) {
-  const [creating, setCreating] = useState(false);
+  // What was typed before an identity check interrupted «Crear invitación» (see lib/verification-resume.ts).
+  const [restored, setRestored] = useState<InviteDraft | null>(() =>
+    readInviteDraft(sessionDraftStorage(), workspaceStorageKey(INVITE_DRAFT_KEY), Date.now()),
+  );
+  const [creating, setCreating] = useState(() => restored !== null);
   const active = data.members.filter(member => member.status !== 'revoked');
   const teamCount = active.filter(member => member.role !== 'client').length,
     clientCount = active.filter(member => member.role === 'client').length,
@@ -61,7 +77,11 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
   const [importing, setImporting] = useState(false);
   // When the list was opened: enough to tell which links still work, without re-rendering every minute.
   const [now] = useState(() => new Date());
-  const [inviteRole, setInviteRole] = useState<MemberRole>('client');
+  const [inviteRole, setInviteRole] = useState<MemberRole>(() =>
+    restored?.role === 'agent' || (restored?.role === 'admin' && data.viewer?.role === 'owner')
+      ? restored.role
+      : 'client',
+  );
   const [filter, setFilter] = useState('all');
   // The one link on screen: an invitation, or a password reset link (Fase 7). Both are shown only once.
   const [invitation, setInvitation] = useState<{
@@ -85,35 +105,50 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
       (filter === 'invited' && member.status === 'invited'),
   );
 
+  const forgetDraft = () => {
+    clearInviteDraft(sessionDraftStorage(), workspaceStorageKey(INVITE_DRAFT_KEY));
+    setRestored(null);
+  };
   const invite = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    if (
-      await run(async () => {
-        const role = form.get('role');
-        const model = String(form.get('model') ?? '').trim();
-        const result = await request<{ member: Member; invitationUrl: string }>('/api/members', 'POST', {
-          name: form.get('name'),
-          email: form.get('email'),
-          role,
-          ...(role === 'client'
-            ? {
-                customerCompanyId: form.get('customerCompanyId') || undefined,
-                phone: String(form.get('phone') ?? ''),
-                equipment: {
-                  assetTag: String(form.get('assetTag') ?? ''),
-                  kind: form.get('equipmentKind'),
-                  serial: String(form.get('serial') ?? ''),
-                  ...(model ? { model } : {}),
-                },
-              }
-            : {}),
-        });
-        setInvitation({ memberId: result.member.id, email: result.member.email, url: result.invitationUrl });
-        setCopied(false);
-      }, 'Invitación creada')
-    )
-      setCreating(false);
+    // Kept until the invitation exists: an identity check on the way (428) leaves this page and comes back.
+    saveInviteDraft(
+      sessionDraftStorage(),
+      workspaceStorageKey(INVITE_DRAFT_KEY),
+      Object.fromEntries(form.entries()),
+      Date.now(),
+    );
+    let verifying = false;
+    const created = await run(async () => {
+      const role = form.get('role');
+      const model = String(form.get('model') ?? '').trim();
+      const result = await request<{ member: Member; invitationUrl: string }>('/api/members', 'POST', {
+        name: form.get('name'),
+        email: form.get('email'),
+        role,
+        ...(role === 'client'
+          ? {
+              customerCompanyId: form.get('customerCompanyId') || undefined,
+              phone: String(form.get('phone') ?? ''),
+              equipment: {
+                assetTag: String(form.get('assetTag') ?? ''),
+                kind: form.get('equipmentKind'),
+                serial: String(form.get('serial') ?? ''),
+                ...(model ? { model } : {}),
+              },
+            }
+          : {}),
+      }).catch((reason: unknown) => {
+        verifying = (reason as { status?: unknown })?.status === 428;
+        throw reason;
+      });
+      setInvitation({ memberId: result.member.id, email: result.member.email, url: result.invitationUrl });
+      setCopied(false);
+    }, 'Invitación creada');
+    // Kept only for the trip to «Seguridad»; any other outcome leaves the form as it is on screen.
+    if (!verifying) forgetDraft();
+    if (created) setCreating(false);
   };
 
   const renew = (member: Member) =>
@@ -193,6 +228,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
             onClick={() => {
               // A new form always starts as a client invitation, whatever was chosen last time.
               if (!creating) setInviteRole('client');
+              else forgetDraft();
               setCreating(!creating);
               setImporting(false);
             }}
@@ -227,10 +263,24 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
             <ShieldCheck size={18} />
           </div>
           <form className="form" onSubmit={invite}>
+            {restored && (
+              <p className="access-draft-notice" role="status">
+                Recuperamos lo que habías escrito antes de verificar tu identidad. Revisa los datos y pulsa «Crear
+                invitación».
+              </p>
+            )}
             <div className="form-grid">
               <label>
                 Nombre
-                <input name="name" required maxLength={120} placeholder="Nombre y apellido" autoFocus disabled={busy} />
+                <input
+                  name="name"
+                  required
+                  maxLength={120}
+                  placeholder="Nombre y apellido"
+                  autoFocus
+                  defaultValue={restored?.name}
+                  disabled={busy}
+                />
               </label>
               <label>
                 Correo de acceso
@@ -240,6 +290,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                   required
                   maxLength={254}
                   placeholder="persona@empresa.com"
+                  defaultValue={restored?.email}
                   disabled={busy}
                 />
               </label>
@@ -263,7 +314,16 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                   <legend>Empresa, contacto y equipo del cliente</legend>
                   <label>
                     Empresa
-                    <select name="customerCompanyId" required defaultValue="" disabled={busy}>
+                    <select
+                      name="customerCompanyId"
+                      required
+                      defaultValue={
+                        data.companies.some(company => company.id === restored?.customerCompanyId)
+                          ? restored?.customerCompanyId
+                          : ''
+                      }
+                      disabled={busy}
+                    >
                       <option value="" disabled>
                         {data.companies.length ? 'Selecciona la empresa' : 'Primero crea una empresa'}
                       </option>
@@ -284,6 +344,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                       inputMode="tel"
                       autoComplete="off"
                       placeholder="+56 9 1234 5678"
+                      defaultValue={restored?.phone}
                       disabled={busy}
                     />
                   </label>
@@ -296,12 +357,21 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                       placeholder="Ej.: NB-0042"
                       autoComplete="off"
                       aria-describedby="access-asset-tag-help"
+                      defaultValue={restored?.assetTag}
                       disabled={busy}
                     />
                   </label>
                   <label>
                     Tipo de equipo
-                    <select name="equipmentKind" defaultValue="computer" disabled={busy}>
+                    <select
+                      name="equipmentKind"
+                      defaultValue={
+                        EQUIPMENT_KINDS.some(kind => kind.id === restored?.equipmentKind)
+                          ? restored?.equipmentKind
+                          : 'computer'
+                      }
+                      disabled={busy}
+                    >
                       {EQUIPMENT_KINDS.map(kind => (
                         <option value={kind.id} key={kind.id}>
                           {kind.label}
@@ -317,6 +387,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                       maxLength={120}
                       autoComplete="off"
                       placeholder="Como en la etiqueta del fabricante"
+                      defaultValue={restored?.serial}
                       disabled={busy}
                     />
                   </label>
@@ -327,6 +398,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                       maxLength={120}
                       autoComplete="off"
                       placeholder="Ej.: Dell Latitude 5440"
+                      defaultValue={restored?.model}
                       disabled={busy}
                     />
                   </label>
@@ -353,7 +425,15 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
               </div>
             </div>
             <div className="form-footer">
-              <button type="button" className="secondary" disabled={busy} onClick={() => setCreating(false)}>
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => {
+                  forgetDraft();
+                  setCreating(false);
+                }}
+              >
                 Cancelar
               </button>
               <button className="primary" disabled={busy}>

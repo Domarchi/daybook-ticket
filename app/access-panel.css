@@ -121,6 +121,7 @@
 .access-client-equipment { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 17px; margin: 0; padding: 16px; border: 1px solid var(--line, #d9dbdc); border-radius: var(--db-radius-card); min-width: 0; }
 .access-client-equipment legend { padding: 0 6px; font-size: var(--db-text-meta); font-weight: var(--db-weight-semibold); color: var(--ink, #11120f); }
 .access-client-equipment label { display: grid; gap: 7px; }
+.access-draft-notice { margin: 0 0 14px; padding: 10px 12px; border-radius: var(--db-radius-control); background: var(--db-brand-soft); color: var(--db-text); font-size: var(--db-text-meta); line-height: 1.6; }
 .access-equipment-help { grid-column: 1 / -1; margin: 0; font-size: var(--db-text-caption); line-height: 1.7; color: var(--muted, #69675f); }
 @media (max-width: 600px) { .access-client-equipment { grid-template-columns: 1fr; padding: 14px 12px; } }
 /* Dark mode: this sheet fixes light colours and loads after the global dark theme, so it states its own dark values. */
