@@ -6,7 +6,7 @@ import { Txt } from './txt';
 
 export type BadgeTone = 'info' | 'warning' | 'success' | 'danger' | 'neutral';
 
-const TONES: Record<BadgeTone, { ink: ColorName; fill: ColorName }> = {
+export const TONES: Record<BadgeTone, { ink: ColorName; fill: ColorName }> = {
   info: { ink: 'info', fill: 'infoSoft' },
   warning: { ink: 'warning', fill: 'warningSoft' },
   success: { ink: 'success', fill: 'successSoft' },

@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { KeyRound, MailOpen } from 'lucide-react-native';
+import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { useSession } from '@/session';
-import { space, touchTarget, useTheme } from '@/theme';
-import { BrandLockup, Button, Field, Notice, Screen, Txt } from '@/ui';
+import { brand, radius, space, touchTarget, useTheme } from '@/theme';
+import { BrandLockup, Button, Field, Hero, Notice, Screen, Txt } from '@/ui';
 
 /** Sign-in, its second step, and what the person sees while the phone restores or cannot reach the session. */
 export default function SignIn() {
@@ -12,7 +13,10 @@ export default function SignIn() {
     <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen edges={['top', 'left', 'right', 'bottom']}>
         <View style={styles.brand}>
-          <BrandLockup markSize={56} />
+          <Hero>
+            <BrandLockup markSize={48} onDark />
+            <Txt style={{ color: brand.creamMuted }}>Tu portal de soporte TI: pide ayuda y sigue tus tickets.</Txt>
+          </Hero>
         </View>
         {state.status === 'loading' ? (
           <Restoring />
@@ -99,7 +103,7 @@ function Credentials() {
         <Txt variant="display" weight="bold" accessibilityRole="header">
           Entra a tu cuenta
         </Txt>
-        <Txt color="textMuted">Pide soporte TI y sigue tus solicitudes desde el teléfono.</Txt>
+        <Txt color="textMuted">Con tu correo de trabajo y tu contraseña.</Txt>
       </View>
       {error ? <Notice text={error} /> : null}
       <View style={styles.form}>
@@ -135,11 +139,44 @@ function Credentials() {
         />
         <Button label={busy ? 'Entrando' : 'Entrar'} busy={busy} onPress={() => void submit()} />
       </View>
-      <Notice tone="info" text="¿Olvidaste tu contraseña? Pídele a tu administrador un enlace para crear una nueva." />
-      <Txt variant="meta" color="textMuted" style={styles.footnote}>
-        ¿Primera vez? Abre el enlace de invitación que te enviaron y crea tu contraseña. Después entra aquí.
-      </Txt>
+      <Help />
     </>
+  );
+}
+
+/** The two questions people have at the door, each with its answer in one line. */
+function Help() {
+  const { colors } = useTheme();
+  return (
+    <View style={[styles.help, { backgroundColor: colors.surfaceMuted }]}>
+      <HelpRow
+        icon={<MailOpen size={20} color={colors.brand} />}
+        title="¿Primera vez?"
+        text="Abre el enlace de tu invitación, crea tu contraseña y vuelve aquí."
+      />
+      <View style={[styles.helpRule, { backgroundColor: colors.border }]} />
+      <HelpRow
+        icon={<KeyRound size={20} color={colors.brand} />}
+        title="¿Olvidaste tu contraseña?"
+        text="Pídele a tu administrador un enlace para crear una nueva."
+      />
+    </View>
+  );
+}
+
+function HelpRow({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
+  return (
+    <View style={styles.helpRow} accessible accessibilityLabel={`${title} ${text}`}>
+      {icon}
+      <View style={styles.helpText}>
+        <Txt variant="meta" weight="semibold">
+          {title}
+        </Txt>
+        <Txt variant="meta" color="textMuted">
+          {text}
+        </Txt>
+      </View>
+    </View>
   );
 }
 
@@ -226,7 +263,7 @@ function SecondFactor() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  brand: { paddingTop: space[6] },
+  brand: { paddingTop: space[4] },
   centered: { paddingTop: space[8], alignItems: 'center' },
   block: { gap: space[4] },
   heading: { gap: space[2] },
@@ -234,5 +271,8 @@ const styles = StyleSheet.create({
   links: { gap: space[1] },
   link: { minHeight: touchTarget, justifyContent: 'center' },
   underline: { textDecorationLine: 'underline' },
-  footnote: { textAlign: 'center' },
+  help: { padding: space[4], gap: space[3], borderRadius: radius.card },
+  helpRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space[3] },
+  helpText: { flex: 1, gap: 2 },
+  helpRule: { height: StyleSheet.hairlineWidth },
 });

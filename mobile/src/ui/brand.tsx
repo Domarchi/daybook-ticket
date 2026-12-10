@@ -1,14 +1,17 @@
 import { StyleSheet, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
-import { useTheme } from '@/theme';
+import { brand, useTheme } from '@/theme';
 
 import { Txt } from './txt';
 
-/** The Daybook symbol, drawn from `@daybook/design` (src/marca): ink on light, bone on dark. */
-export function BrandMark({ size = 40 }: { size?: number }) {
+/**
+ * The Daybook symbol, drawn from `@daybook/design` (src/marca): ink on light, bone on dark. `onDark` forces the bone
+ * version, for the graphite brand band that looks the same in both themes.
+ */
+export function BrandMark({ size = 40, onDark = false }: { size?: number; onDark?: boolean }) {
   const { scheme } = useTheme();
-  const dark = scheme === 'dark';
+  const dark = onDark || scheme === 'dark';
   const ink = dark ? ['#F9F7F0', '#E5E0D4', '#B9B4AA'] : ['#11120F', '#2B2D28', '#5C5E57'];
   return (
     <Svg
@@ -47,15 +50,15 @@ export function BrandMark({ size = 40 }: { size?: number }) {
 }
 
 /** Symbol + DAYBOOK + TICKET, the family lockup. The words are text, so they scale and are read as one name. */
-export function BrandLockup({ markSize = 40 }: { markSize?: number }) {
+export function BrandLockup({ markSize = 40, onDark = false }: { markSize?: number; onDark?: boolean }) {
   return (
     <View style={styles.lockup} accessible accessibilityRole="header" accessibilityLabel="Daybook Ticket">
-      <BrandMark size={markSize} />
+      <BrandMark size={markSize} onDark={onDark} />
       <View style={styles.type} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-        <Txt weight="bold" style={styles.name}>
+        <Txt weight="bold" style={[styles.name, onDark && { color: brand.cream }]}>
           DAYBOOK
         </Txt>
-        <Txt weight="semibold" color="brand" style={styles.product}>
+        <Txt weight="semibold" color="brand" style={[styles.product, onDark && { color: brand.gold }]}>
           TICKET
         </Txt>
       </View>

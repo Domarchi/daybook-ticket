@@ -1,3 +1,4 @@
+export { Avatar, initials } from './avatar';
 export { Badge, type BadgeTone } from './badge';
 export { BrandLockup, BrandMark } from './brand';
 export { Button, type ButtonProps } from './button';
@@ -6,8 +7,10 @@ export { Chip } from './chip';
 export { Empty } from './empty';
 export { Field, type FieldProps } from './field';
 export { Header } from './header';
+export { Hero, HeroButton, Shortcut, Stat } from './hero';
 export { IconButton } from './icon-button';
 export { Notice } from './notice';
+export { PageTitle, SectionLabel } from './page-title';
 export { Screen } from './screen';
 export { Steps } from './steps';
 export { TicketStub, type TicketStubProps } from './ticket-stub';

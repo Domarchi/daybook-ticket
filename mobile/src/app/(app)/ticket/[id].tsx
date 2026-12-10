@@ -9,6 +9,7 @@ import {
   STAGE_LABELS,
   TRACK_STAGES,
   clientStatus,
+  clientStatusView,
   conversationSchema,
   equipmentListSchema,
   fulfillmentViewSchema,
@@ -24,6 +25,15 @@ import { space, useTheme } from '@/theme';
 import { Badge, Button, Card, Header, Notice, Steps, Txt } from '@/ui';
 
 const SHORT_STAGES = ['Solicitado', 'En gestión', 'Listo', 'Entregado'] as const;
+
+/** Where an ordinary ticket stands for the person who asked, as a short tracking line. */
+const TICKET_STEPS = ['Recibido', 'En revisión', 'Solucionado'] as const;
+const TICKET_PROGRESS = {
+  received: { step: 0, text: 'Lo recibimos. Alguien del equipo lo tomará pronto.' },
+  in_review: { step: 1, text: 'Alguien del equipo lo está revisando.' },
+  resolved: { step: 2, text: 'Lo dimos por solucionado. Si sigue el problema, responde aquí y se reabre.' },
+  closed: { step: 2, text: 'Este ticket está cerrado.' },
+} as const;
 
 /** One ticket as the person who asked sees it: where it stands, the conversation and a place to answer. */
 export default function ClientTicket() {
@@ -73,6 +83,7 @@ export default function ClientTicket() {
   }
 
   const status = ticket ? clientStatus(ticket) : null;
+  const progress = ticket ? TICKET_PROGRESS[clientStatusView(ticket)] : null;
   const tracked = fulfillment.data?.fulfillment;
   const linked = equipment.data?.[0];
 
@@ -122,6 +133,13 @@ export default function ClientTicket() {
                   {fulfillment.data?.canConfirmReceipt ? (
                     <Button label="Confirmar recepción" variant="secondary" onPress={() => void confirmReceipt()} />
                   ) : null}
+                </Card>
+              ) : progress ? (
+                <Card style={styles.tracking}>
+                  <Steps labels={TICKET_STEPS} current={progress.step} />
+                  <Txt variant="meta" color="textMuted">
+                    {progress.text}
+                  </Txt>
                 </Card>
               ) : null}
               <Conversation messages={conversation.data?.messages ?? []} viewerId={viewerId} />

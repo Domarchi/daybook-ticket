@@ -17,8 +17,8 @@ import {
   type WorkspaceData,
 } from '@/data';
 import { ago, due } from '@/format/time';
-import { fonts, radius, space, useTheme } from '@/theme';
-import { Badge, Button, Chip, Empty, Notice, Screen, TicketStub, Txt } from '@/ui';
+import { brand, fonts, radius, space, useTheme } from '@/theme';
+import { Badge, BrandLockup, Button, Chip, Empty, Hero, Notice, Screen, Stat, TicketStub, Txt } from '@/ui';
 
 const QUEUES = [
   { queue: 'unassigned', label: 'Sin asignar', count: 'unassigned' },
@@ -62,6 +62,7 @@ function InboxScreen({ data }: { data: WorkspaceData }) {
   const items = [...(first.data?.items ?? []), ...(extra?.items ?? [])];
   const cursor = extra ? extra.cursor : (first.data?.nextCursor ?? null);
   const companies = new Map(data.companies.map(company => [company.id, company.name]));
+  const counts = data.ticketCounts;
 
   async function loadMore() {
     if (!cursor) return;
@@ -81,9 +82,24 @@ function InboxScreen({ data }: { data: WorkspaceData }) {
 
   return (
     <Screen onRefresh={first.reload}>
-      <Txt variant="title" weight="bold" accessibilityRole="header">
-        Bandeja
-      </Txt>
+      <Hero>
+        <BrandLockup markSize={32} onDark />
+        <View style={styles.heading}>
+          <Txt variant="title" weight="bold" accessibilityRole="header" style={{ color: brand.cream }}>
+            Hola, {data.viewer.name.split(/\s+/)[0]}.
+          </Txt>
+          <Txt variant="meta" style={{ color: brand.creamMuted }}>
+            {counts.unassigned
+              ? `${counts.unassigned === 1 ? 'Hay 1 ticket' : `Hay ${counts.unassigned} tickets`} esperando a alguien.`
+              : 'Nadie está esperando: todo tiene responsable.'}
+          </Txt>
+        </View>
+        <View style={styles.stats}>
+          <Stat value={counts.unassigned} label="sin asignar" accent />
+          <Stat value={counts.mine} label={counts.mine === 1 ? 'mío' : 'míos'} />
+          <Stat value={counts.overdue} label={counts.overdue === 1 ? 'vencido' : 'vencidos'} />
+        </View>
+      </Hero>
       {offline ? <Notice tone="info" text="Sin conexión con Daybook. Lo que ves puede no estar al día." /> : null}
       <View style={[styles.search, { backgroundColor: colors.surface, borderColor: colors.border }]}>
         <Search size={20} color={colors.textMuted} />
@@ -130,7 +146,7 @@ function InboxScreen({ data }: { data: WorkspaceData }) {
         ))}
         {!items.length && !first.loading && !first.error ? (
           <Empty
-            icon={<Inbox size={22} color={colors.textMuted} />}
+            icon={<Inbox size={26} color={colors.brand} />}
             title={query ? 'Ningún ticket coincide' : 'No hay tickets aquí'}
             text={query ? 'Prueba con otras palabras o con el número del ticket.' : undefined}
           />
@@ -175,6 +191,7 @@ function InboxTicket({
           {!showStatus || notable ? <Badge label={priority} tone={PRIORITY_TONES[ticket.priority]} /> : null}
         </View>
       }
+      tone={notable ? PRIORITY_TONES[ticket.priority] : status.tone}
       trailing={trailing}
       urgent={deadline?.urgent}
       accessibilityLabel={`Ticket ${ticketNumber(ticket.id).slice(1)}: ${ticket.subject}. ${ticket.requesterName}. ${status.label}, prioridad ${priority.toLowerCase()}. ${trailing}.`}
@@ -198,4 +215,6 @@ const styles = StyleSheet.create({
   chips: { gap: 8, paddingHorizontal: 20 },
   list: { gap: 10 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  heading: { gap: 4 },
+  stats: { flexDirection: 'row', gap: space[3] },
 });

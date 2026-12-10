@@ -17,6 +17,7 @@ appId: cl.daybook.ticket
 - extendedWaitUntil:
     visible: 'Bandeja'
     timeout: 30000
+- takeScreenshot: resumen-${SUFIJO}
 - tapOn:
     id: 'campo-buscar'
 - inputText: 'notebook'
@@ -35,3 +36,9 @@ appId: cl.daybook.ticket
     visible: 'RESPONSABLE'
     timeout: 10000
 - takeScreenshot: acciones-${SUFIJO}
+- tapOn: 'Cerrar'
+- tapOn: 'Volver'
+- tapOn: 'Avisos'
+- takeScreenshot: avisos-${SUFIJO}
+- tapOn: 'Cuenta'
+- takeScreenshot: cuenta-${SUFIJO}

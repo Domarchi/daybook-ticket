@@ -5,7 +5,7 @@ import type { Message } from '@/data';
 import { parseMarkdown } from '@/format/markdown';
 import { clock, dayLabel } from '@/format/time';
 import { fonts, radius, space, useTheme, type ColorName } from '@/theme';
-import { Txt } from '@/ui';
+import { Avatar, Txt } from '@/ui';
 
 /** Messages of a ticket, oldest first, grouped by day. The person's own messages sit on the right. */
 export function Conversation({ messages, viewerId }: { messages: Message[]; viewerId: string }) {
@@ -76,7 +76,7 @@ function Bubble({ message, mine }: { message: Message; mine: boolean }) {
   const { colors } = useTheme();
   const note = message.kind === 'note';
   const ink = mine && !note ? 'actionText' : 'text';
-  return (
+  const bubble = (
     <View
       accessible
       accessibilityLabel={`${mine ? 'Tú' : message.author}${note ? ', nota interna' : ''}, ${clock(message.createdAt)}: ${message.body}`}
@@ -112,6 +112,14 @@ function Bubble({ message, mine }: { message: Message; mine: boolean }) {
       </Txt>
     </View>
   );
+  if (mine || note) return bubble;
+  // The other person's initials beside their message, so a long thread shows at a glance who said what.
+  return (
+    <View style={styles.theirsRow}>
+      <Avatar name={message.author} size={28} />
+      {bubble}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -120,7 +128,8 @@ const styles = StyleSheet.create({
   day: { alignSelf: 'center' },
   bubble: { maxWidth: '86%', gap: 6, paddingVertical: space[3], paddingHorizontal: 14, borderRadius: radius.card },
   mine: { alignSelf: 'flex-end', borderBottomRightRadius: radius.small },
-  theirs: { alignSelf: 'flex-start', borderWidth: 1, borderBottomLeftRadius: radius.small },
+  theirs: { flexShrink: 1, maxWidth: '100%', borderWidth: 1, borderBottomLeftRadius: radius.small },
+  theirsRow: { maxWidth: '94%', alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'flex-end', gap: space[2] },
   note: { alignSelf: 'stretch', maxWidth: '100%', borderWidth: 1, borderStyle: 'dashed' },
   file: {
     flexDirection: 'row',

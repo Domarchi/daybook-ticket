@@ -2,9 +2,11 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { ThemeProvider } from '@/theme';
 
+import { initials } from '../avatar';
 import { Badge } from '../badge';
 import { Button } from '../button';
 import { Field } from '../field';
+import { SectionLabel } from '../page-title';
 import { TicketStub } from '../ticket-stub';
 
 describe('Button', () => {
@@ -74,5 +76,21 @@ describe('TicketStub', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
     expect(screen.getByText('#0042')).toBeTruthy();
     expect(screen.getByText('En revisión')).toBeTruthy();
+  });
+});
+
+describe('initials', () => {
+  it('toma la primera letra del nombre y la del último apellido', () => {
+    expect(initials('Rosa Fuentes')).toBe('RF');
+    expect(initials('  maría josé  pérez soto ')).toBe('MS');
+    expect(initials('Soporte')).toBe('S');
+    expect(initials('')).toBe('?');
+  });
+});
+
+describe('SectionLabel', () => {
+  it('se anuncia como encabezado e incluye la cantidad', async () => {
+    await render(<SectionLabel label="En curso" count={3} />);
+    expect(screen.getByRole('header', { name: 'En curso, 3' })).toBeTruthy();
   });
 });

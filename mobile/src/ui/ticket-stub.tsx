@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { radius, space, useTheme } from '@/theme';
 
+import { TONES, type BadgeTone } from './badge';
+
 import { Txt } from './txt';
 
 export type TicketStubProps = {
@@ -17,6 +19,8 @@ export type TicketStubProps = {
   trailing?: string;
   /** Marks the trailing text as urgent (a deadline about to pass). */
   urgent?: boolean;
+  /** Tints the tear-off side with the colour of the state, so a list reads at a glance. The badge still says it. */
+  tone?: BadgeTone;
   /** Full sentence for screen readers: number, title and state. */
   accessibilityLabel: string;
   onPress?: () => void;
@@ -35,10 +39,12 @@ export function TicketStub({
   badge,
   trailing,
   urgent = false,
+  tone = 'neutral',
   accessibilityLabel,
   onPress,
 }: TicketStubProps) {
   const { colors } = useTheme();
+  const { ink, fill } = TONES[tone];
   return (
     <Pressable
       accessibilityRole="button"
@@ -49,8 +55,8 @@ export function TicketStub({
         { backgroundColor: pressed ? colors.surfaceHover : colors.surfaceRaised, borderColor: colors.borderSubtle },
       ]}
     >
-      <View style={styles.number}>
-        <Txt variant="meta" weight="mono" color="textMuted">
+      <View style={[styles.number, { backgroundColor: colors[fill] }]}>
+        <Txt variant="meta" weight="mono" color={tone === 'neutral' ? 'textMuted' : ink}>
           {number}
         </Txt>
       </View>
