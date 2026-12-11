@@ -43,6 +43,14 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Daybook Ticket abre tus fotos solo cuando eliges una para adjuntarla a un ticket.",
+          "cameraPermission": "Daybook Ticket usa la cámara solo cuando tomas una foto para un ticket.",
+          "microphonePermission": false
+        }
+      ],
       "./plugins/with-release-signing"
     ],
     "experiments": {

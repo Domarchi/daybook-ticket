@@ -28,6 +28,7 @@ import {
   useOperationId,
   useWorkspace,
 } from '@/data';
+import { useAttachments } from '@/attachments/use-attachments';
 import { Composer, type ComposerMode } from '@/features/composer';
 import { Conversation } from '@/features/conversation';
 import { TicketActions, type TicketChange } from '@/features/ticket-actions';
@@ -48,6 +49,8 @@ export default function StaffTicket() {
   const { colors } = useTheme();
   const { data, request, revision, refresh } = useWorkspace();
   const operationId = useOperationId();
+  const replyPhotos = useAttachments('reply', Number.isFinite(ticketId) ? ticketId : undefined);
+  const notePhotos = useAttachments('note', Number.isFinite(ticketId) ? ticketId : undefined);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [actions, setActions] = useState(false);
   const [claiming, setClaiming] = useState(false);
@@ -73,9 +76,15 @@ export default function StaffTicket() {
   const linked = equipment.data?.[0];
 
   async function send(text: string, mode: string) {
+    const attached = (mode === 'note' ? notePhotos : replyPhotos).payload();
     await request(`/api/tickets/${ticketId}/messages`, {
       method: 'POST',
-      body: { operationId: operationId(`${mode}:${text}`), kind: mode === 'note' ? 'note' : 'reply', body: text },
+      body: {
+        ...attached,
+        operationId: operationId(`${mode}:${text}:${attached.attachmentIds?.join(',') ?? ''}`),
+        kind: mode === 'note' ? 'note' : 'reply',
+        body: text,
+      },
     });
     await conversation.reload();
   }
@@ -217,7 +226,14 @@ export default function StaffTicket() {
             </View>
           )}
         </ScrollView>
-        {ticket ? <Composer placeholder="Escribe al cliente" modes={MODES} onSend={send} /> : null}
+        {ticket ? (
+          <Composer
+            placeholder="Escribe al cliente"
+            modes={MODES}
+            photos={{ reply: replyPhotos, note: notePhotos }}
+            onSend={send}
+          />
+        ) : null}
       </KeyboardAvoidingView>
       {ticket ? (
         <TicketActions

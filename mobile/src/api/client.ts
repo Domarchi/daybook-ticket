@@ -110,7 +110,19 @@ export function createApi(options: ApiOptions) {
     return { data: parsed.data, etag, status: response.status };
   }
 
-  return { request };
+  /**
+   * What an image view needs to load a private file of Daybook: the address and the session headers. Like
+   * `request`, only paths on the configured site are accepted, so the session never travels to another host.
+   */
+  async function source(path: string): Promise<{ uri: string; headers: Record<string, string> }> {
+    if (!path.startsWith('/') || path.startsWith('//')) throw new Error(`La ruta debe ser relativa al sitio: ${path}`);
+    const headers: Record<string, string> = { origin: options.baseUrl };
+    const cookie = await options.cookie?.();
+    if (cookie) headers.cookie = cookie;
+    return { uri: options.baseUrl + path, headers };
+  }
+
+  return { request, source };
 }
 
 export type Api = ReturnType<typeof createApi>;
