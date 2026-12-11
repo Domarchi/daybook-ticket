@@ -38,7 +38,10 @@ appId: cl.daybook.ticket
 - takeScreenshot: acciones-${SUFIJO}
 - tapOn: 'Cerrar'
 - tapOn: 'Volver'
-- tapOn: 'Avisos'
+- tapOn: 'Avisos.*'
 - takeScreenshot: avisos-${SUFIJO}
+- tapOn: 'Volver'
+- tapOn: 'Resumen'
+- takeScreenshot: resumen-tab-${SUFIJO}
 - tapOn: 'Cuenta'
 - takeScreenshot: cuenta-${SUFIJO}

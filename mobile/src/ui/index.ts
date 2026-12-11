@@ -1,5 +1,6 @@
 export { Avatar, initials } from './avatar';
 export { Badge, type BadgeTone } from './badge';
+export { Bars, Figure } from './bars';
 export { BrandLockup, BrandMark } from './brand';
 export { Button, type ButtonProps } from './button';
 export { Card } from './card';

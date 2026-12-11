@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Inbox, Plus, Search, SlidersHorizontal } from 'lucide-react-native';
+import { Bell, Inbox, Plus, Search, SlidersHorizontal } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
@@ -25,7 +25,21 @@ import {
 } from '@/features/inbox-filters';
 import { ago, due } from '@/format/time';
 import { brand, fonts, radius, space, useTheme } from '@/theme';
-import { Badge, BrandLockup, Button, Chip, Empty, Hero, HeroButton, Notice, Screen, Stat, TicketStub, Txt } from '@/ui';
+import {
+  Badge,
+  BrandLockup,
+  Button,
+  Chip,
+  Empty,
+  Hero,
+  HeroButton,
+  IconButton,
+  Notice,
+  Screen,
+  Stat,
+  TicketStub,
+  Txt,
+} from '@/ui';
 
 const QUEUES = [
   { queue: 'unassigned', label: 'Sin asignar', count: 'unassigned' },
@@ -73,6 +87,7 @@ function InboxScreen({ data }: { data: WorkspaceData }) {
   const cursor = extra ? extra.cursor : (first.data?.nextCursor ?? null);
   const companies = new Map(data.companies.map(company => [company.id, company.name]));
   const counts = data.ticketCounts;
+  const unread = data.alertsPage.unreadCount;
 
   async function loadMore() {
     if (!cursor) return;
@@ -93,7 +108,19 @@ function InboxScreen({ data }: { data: WorkspaceData }) {
   return (
     <Screen onRefresh={first.reload}>
       <Hero>
-        <BrandLockup markSize={32} onDark />
+        <View style={styles.top}>
+          <BrandLockup markSize={32} onDark />
+          <IconButton label={unread ? `Avisos: ${unread} sin leer` : 'Avisos'} onPress={() => router.push('/avisos')}>
+            <Bell size={22} color={brand.cream} />
+            {unread ? (
+              <View style={[styles.dot, { backgroundColor: brand.gold, borderColor: brand.graphite }]}>
+                <Txt variant="caption" weight="bold" style={{ color: brand.graphite }}>
+                  {unread > 9 ? '9+' : unread}
+                </Txt>
+              </View>
+            ) : null}
+          </IconButton>
+        </View>
         <View style={styles.heading}>
           <Txt variant="title" weight="bold" accessibilityRole="header" style={{ color: brand.cream }}>
             Hola, {data.viewer.name.split(/\s+/)[0]}.
@@ -265,6 +292,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[3],
     borderWidth: 1,
     borderRadius: radius.control,
+  },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginRight: -8 },
+  dot: {
+    position: 'absolute',
+    top: 4,
+    right: 2,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 4,
+    borderRadius: 10,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   searchRow: { flexDirection: 'row', gap: space[2] },
   fill: { flex: 1 },
