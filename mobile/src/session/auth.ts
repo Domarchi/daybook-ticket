@@ -65,6 +65,46 @@ export function createAuth(api: Api) {
       }
     },
 
+    /**
+     * Creating the account of an invitation, as the web's «Activa tu cuenta»: the server checks the email against the
+     * invitation and takes the name from it. Leaves the session open, like signing in.
+     */
+    async activate(token: string, email: string, password: string): Promise<void> {
+      const address = email.trim().toLowerCase();
+      try {
+        await api.request('/api/auth/sign-up/email', {
+          method: 'POST',
+          body: { email: address, name: address.split('@')[0] || address, password },
+          headers: { 'x-daybook-invite': token },
+        });
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 403)
+          throw new Error('El enlace no es válido para ese correo, ya se usó o venció. Pide una invitación nueva.');
+        if (!(error instanceof ApiError && error.status === 422)) throw signInError(error, false);
+        // The person already has a Daybook account (another workspace): their own password opens it and the
+        // invitation is added to it, as when the web asks them to sign in to accept.
+        const result = await this.signIn(address, password).catch(() => {
+          throw new Error(
+            'Ya tienes una cuenta con ese correo. Escribe tu contraseña actual para aceptar la invitación.',
+          );
+        });
+        if (result.step === 'second-factor')
+          throw new Error('Tu cuenta usa verificación en dos pasos: acepta esta invitación desde la web.');
+      }
+      await api.request('/api/workspaces/invitations/accept', { method: 'POST', body: { token } });
+    },
+
+    /** A new password with the link an administrator created («Enlace para nueva contraseña»). */
+    async resetPassword(token: string, password: string): Promise<void> {
+      try {
+        await api.request('/api/auth/reset-password', { method: 'POST', body: { token, newPassword: password } });
+      } catch (error) {
+        if (error instanceof ApiError && error.status < 500 && error.status !== 429)
+          throw new Error('El enlace venció, ya se usó o fue reemplazado por otro. Pide uno nuevo a tu administrador.');
+        throw signInError(error, false);
+      }
+    },
+
     /** Second step: a code from the authenticator app, or one of the single-use recovery codes. */
     async verifySecondFactor(code: string, kind: 'totp' | 'recovery'): Promise<void> {
       try {

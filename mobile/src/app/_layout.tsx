@@ -73,6 +73,8 @@ function Screens() {
         </Stack.Protected>
         <Stack.Protected guard={!signedIn}>
           <Stack.Screen name="entrar" />
+          <Stack.Screen name="activar" />
+          <Stack.Screen name="nueva-contrasena" />
         </Stack.Protected>
       </Stack>
     </>

@@ -11,3 +11,26 @@ describe('enlaces de invitación', () => {
     expect(message).toMatch(/sirve una sola vez\.$/);
   });
 });
+
+describe('pedir la eliminación de la cuenta', () => {
+  const { deletionRequest } = jest.requireActual<typeof import('../delete-account')>('../delete-account');
+  const viewer = {
+    id: 'm1',
+    name: 'Rosa Fuentes',
+    email: 'rosa@example.test',
+    role: 'client' as const,
+    status: 'active',
+    customerCompanyId: null,
+    phone: null,
+    phoneConfirmedAt: null,
+  };
+  it('dice qué se pide y de qué cuenta, con el motivo si lo hay', () => {
+    expect(deletionRequest(viewer, '')).toEqual({
+      subject: 'Eliminar mi cuenta',
+      body: 'Pido eliminar mi cuenta de Daybook Ticket (rosa@example.test) y mis datos personales.\n\nSolicitud enviada desde la app.',
+    });
+    expect(deletionRequest(viewer, ' Ya no trabajo en la empresa ').body).toContain(
+      'Motivo: Ya no trabajo en la empresa',
+    );
+  });
+});
