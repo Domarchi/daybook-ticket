@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import {
   BookOpen,
+  Settings2,
   Building,
   ChevronRight,
   Layers,
@@ -85,6 +86,14 @@ function AccountScreen({ data }: { data: WorkspaceData }) {
           detail="Verificación en dos pasos y sesiones abiertas"
           onPress={() => router.push('/seguridad')}
         />
+        {viewer.role !== 'client' ? (
+          <LinkRow
+            icon={<Settings2 size={20} color={colors.brand} />}
+            title="Administración"
+            detail="Disponibilidad, respuestas guardadas, enlaces y ajustes"
+            onPress={() => router.push('/admin')}
+          />
+        ) : null}
         {help ? (
           <LinkRow
             icon={<BookOpen size={20} color={colors.brand} />}
