@@ -1,23 +1,42 @@
 import { useRouter } from 'expo-router';
-import { BellOff } from 'lucide-react-native';
+import {
+  AlarmClock,
+  AtSign,
+  BellOff,
+  BellRing,
+  Clock,
+  Inbox,
+  MessageSquare,
+  MessageSquareReply,
+  Star,
+  UserPlus,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { WorkspaceGate, alertsPageSchema, ticketNumber, useWorkspace, type Alert, type WorkspaceData } from '@/data';
 import { ago } from '@/format/time';
-import { radius, space, useTheme } from '@/theme';
-import { Button, Empty, Header, Screen, Txt } from '@/ui';
+import { radius, space, useTheme, type ColorName } from '@/theme';
+import { Button, Empty, Header, PageTitle, Screen, Txt } from '@/ui';
 
-const EVENTS: Record<string, string> = {
-  ticket_created: 'Ticket nuevo',
-  agent_replied: 'Soporte respondió',
-  client_replied: 'El cliente respondió',
-  reminder: 'Recordatorio',
-  escalation: 'Ticket por vencer',
-  satisfaction_requested: 'Cuéntanos cómo te fue',
-  member_mentioned: 'Te mencionaron',
-  ticket_followed_update: 'Novedad en un ticket que sigues',
-  ticket_assigned: 'Te asignaron un ticket',
+type EventLook = { label: string; icon: LucideIcon; ink: ColorName; fill: ColorName };
+const EVENTS: Record<string, EventLook> = {
+  ticket_created: { label: 'Ticket nuevo', icon: Inbox, ink: 'info', fill: 'infoSoft' },
+  agent_replied: { label: 'Soporte respondió', icon: MessageSquareReply, ink: 'brand', fill: 'brandSoft' },
+  client_replied: { label: 'El cliente respondió', icon: MessageSquare, ink: 'brand', fill: 'brandSoft' },
+  reminder: { label: 'Recordatorio', icon: AlarmClock, ink: 'warning', fill: 'warningSoft' },
+  escalation: { label: 'Ticket por vencer', icon: Clock, ink: 'danger', fill: 'dangerSoft' },
+  satisfaction_requested: { label: 'Cuéntanos cómo te fue', icon: Star, ink: 'success', fill: 'successSoft' },
+  member_mentioned: { label: 'Te mencionaron', icon: AtSign, ink: 'info', fill: 'infoSoft' },
+  ticket_followed_update: {
+    label: 'Novedad en un ticket que sigues',
+    icon: BellRing,
+    ink: 'textSoft',
+    fill: 'surfaceMuted',
+  },
+  ticket_assigned: { label: 'Te asignaron un ticket', icon: UserPlus, ink: 'info', fill: 'infoSoft' },
 };
+const OTHER: EventLook = { label: 'Novedad', icon: BellRing, ink: 'textSoft', fill: 'surfaceMuted' };
 
 /**
  * The latest news about the person's tickets. Opening one marks it as read. It is a screen of its own for clients
@@ -54,11 +73,7 @@ function AlertsScreen({ data, back }: { data: WorkspaceData; back: boolean }) {
       onRefresh={refresh}
       edges={back ? ['top', 'left', 'right', 'bottom'] : ['top', 'left', 'right']}
     >
-      {back ? null : (
-        <Txt variant="title" weight="bold" accessibilityRole="header">
-          Avisos
-        </Txt>
-      )}
+      {back ? null : <PageTitle title="Avisos" subtitle={unreadCount ? `${unreadCount} sin leer` : 'Estás al día.'} />}
       {unreadCount ? (
         <Button
           label="Marcar todos como leídos"
@@ -70,7 +85,8 @@ function AlertsScreen({ data, back }: { data: WorkspaceData; back: boolean }) {
         <View style={styles.list}>
           {items.map(alert => {
             const unread = !alert.readAt && !alert.historical;
-            const event = EVENTS[alert.event] ?? 'Novedad';
+            const look = EVENTS[alert.event] ?? OTHER;
+            const event = look.label;
             return (
               <Pressable
                 key={alert.id}
@@ -85,23 +101,28 @@ function AlertsScreen({ data, back }: { data: WorkspaceData; back: boolean }) {
                   },
                 ]}
               >
-                <View style={[styles.dot, { backgroundColor: unread ? colors.brand : 'transparent' }]} />
+                <View style={[styles.icon, { backgroundColor: colors[look.fill] }]}>
+                  <look.icon size={20} color={colors[look.ink]} />
+                </View>
                 <View style={styles.text}>
                   <Txt weight={unread ? 'semibold' : 'regular'}>{event}</Txt>
                   <Txt variant="meta" color="textMuted" numberOfLines={2}>
                     {ticketNumber(alert.ticketId)} · {alert.subject}
                   </Txt>
                 </View>
-                <Txt variant="caption" color="textMuted">
-                  {ago(alert.createdAt)}
-                </Txt>
+                <View style={styles.side}>
+                  <Txt variant="caption" color="textMuted">
+                    {ago(alert.createdAt)}
+                  </Txt>
+                  {unread ? <View style={[styles.dot, { backgroundColor: colors.brand }]} /> : null}
+                </View>
               </Pressable>
             );
           })}
         </View>
       ) : (
         <Empty
-          icon={<BellOff size={22} color={colors.textMuted} />}
+          icon={<BellOff size={26} color={colors.brand} />}
           title="No tienes avisos"
           text={
             data.viewer.role === 'client'
@@ -125,6 +146,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: radius.card,
   },
-  dot: { width: 8, height: 8, borderRadius: 4 },
+  icon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  side: { alignItems: 'flex-end', gap: 6 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
   text: { flex: 1, gap: 2 },
 });

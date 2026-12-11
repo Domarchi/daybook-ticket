@@ -5,7 +5,10 @@ import { radius, space, useTheme } from '@/theme';
 
 import { Txt } from './txt';
 
-/** What a list says when it has nothing: what that means and, when there is one, the next step. */
+/**
+ * What a list says when it has nothing: what that means and, when there is one, the next step. The icon sits on the
+ * soft brand circle; pass it in the brand colour.
+ */
 export function Empty({
   icon,
   title,
@@ -20,7 +23,7 @@ export function Empty({
   const { colors } = useTheme();
   return (
     <View style={styles.base}>
-      <View style={[styles.icon, { backgroundColor: colors.surfaceMuted }]}>{icon}</View>
+      <View style={[styles.icon, { backgroundColor: colors.brandSoft }]}>{icon}</View>
       <Txt weight="semibold" style={styles.center}>
         {title}
       </Txt>
@@ -37,11 +40,11 @@ export function Empty({
 const styles = StyleSheet.create({
   base: { alignItems: 'center', gap: space[2], paddingVertical: space[6], paddingHorizontal: space[5] },
   icon: {
-    width: 44,
-    height: 44,
+    width: 56,
+    height: 56,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: radius.control,
+    borderRadius: radius.pill,
     marginBottom: space[1],
   },
   center: { textAlign: 'center' },

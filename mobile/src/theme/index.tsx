@@ -4,6 +4,7 @@ import { useColorScheme } from 'react-native';
 import { colors, type Palette, type Scheme } from './tokens';
 
 export * from './tokens';
+export { brand } from './brand';
 
 type Theme = { scheme: Scheme; colors: Palette };
 

@@ -14,7 +14,7 @@ import {
 } from '@/data';
 import { ago } from '@/format/time';
 import { useTheme } from '@/theme';
-import { Badge, Button, Chip, Empty, Notice, Screen, TicketStub, Txt } from '@/ui';
+import { Badge, Button, Chip, Empty, Notice, PageTitle, Screen, TicketStub } from '@/ui';
 
 const FILTERS = [
   { queue: 'open', label: 'En curso', empty: 'No tienes tickets en curso' },
@@ -61,9 +61,7 @@ export default function ClientTickets() {
 
   return (
     <Screen onRefresh={first.reload}>
-      <Txt variant="title" weight="bold" accessibilityRole="header">
-        Mis tickets
-      </Txt>
+      <PageTitle title="Mis tickets" subtitle="Todo lo que has pedido a soporte, con lo último arriba." />
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -89,6 +87,7 @@ export default function ClientTickets() {
               number={ticketNumber(ticket.id)}
               title={ticket.subject}
               badge={<Badge label={status.label} tone={status.tone} />}
+              tone={status.tone}
               trailing={`Actualizado ${ago(ticket.updatedAt)}`}
               accessibilityLabel={clientTicketLabel(ticket)}
               onPress={() => router.push(`/ticket/${ticket.id}`)}
@@ -96,7 +95,18 @@ export default function ClientTickets() {
           );
         })}
         {!items.length && !first.loading && !first.error ? (
-          <Empty icon={<Inbox size={22} color={colors.textMuted} />} title={filter.empty} />
+          <Empty
+            icon={<Inbox size={26} color={colors.brand} />}
+            title={filter.empty}
+            text={
+              queue === 'open' || queue === 'all' ? 'Cuando necesites ayuda, crea un ticket y síguelo aquí.' : undefined
+            }
+            action={
+              queue === 'open' || queue === 'all' ? (
+                <Button label="Nuevo ticket" variant="secondary" onPress={() => router.push('/nuevo')} />
+              ) : undefined
+            }
+          />
         ) : null}
         {cursor ? (
           <Button

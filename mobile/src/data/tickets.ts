@@ -35,6 +35,6 @@ export function clientTicketLabel(ticket: Ticket, now = new Date()): string {
   return `Ticket ${ticketNumber(ticket.id).slice(1)}: ${ticket.subject}. ${clientStatus(ticket).label}. Actualizado ${ago(ticket.updatedAt, now)}.`;
 }
 
-export { ticketNumber };
+export { clientStatusView, ticketNumber };
 
 export * from './labels';

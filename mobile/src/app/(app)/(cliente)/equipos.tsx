@@ -12,8 +12,9 @@ import {
   type EquipmentKind,
   type WorkspaceData,
 } from '@/data';
+import { EquipmentTile } from '@/features/equipment-icon';
 import { space, useTheme } from '@/theme';
-import { Button, Card, Chip, Empty, Field, Notice, Screen, Txt } from '@/ui';
+import { Button, Card, Chip, Empty, Field, Notice, PageTitle, Screen, Txt } from '@/ui';
 
 export default function ClientEquipment() {
   return <WorkspaceGate>{data => <EquipmentScreen data={data} />}</WorkspaceGate>;
@@ -33,9 +34,7 @@ function EquipmentScreen({ data }: { data: WorkspaceData }) {
 
   return (
     <Screen onRefresh={equipment.reload}>
-      <Txt variant="title" weight="bold" accessibilityRole="header">
-        Mis equipos
-      </Txt>
+      <PageTitle title="Mis equipos" subtitle="Lo que tienes asignado. Soporte lo ve cuando pides ayuda." />
       {equipment.error && !equipment.data ? <Notice text={equipment.error} /> : null}
       {items.map(item => (
         <EquipmentCard key={item.id} item={item} onSaved={equipment.reload} />
@@ -44,7 +43,7 @@ function EquipmentScreen({ data }: { data: WorkspaceData }) {
         hasCompany ? (
           <>
             <Empty
-              icon={<Laptop size={22} color={colors.textMuted} />}
+              icon={<Laptop size={26} color={colors.brand} />}
               title="Aún no tienes un equipo registrado"
               text="Regístralo con la etiqueta de inventario y el número de serie. Así soporte sabe con qué trabajas."
             />
@@ -52,7 +51,7 @@ function EquipmentScreen({ data }: { data: WorkspaceData }) {
           </>
         ) : (
           <Empty
-            icon={<Laptop size={22} color={colors.textMuted} />}
+            icon={<Laptop size={26} color={colors.brand} />}
             title="Tu cuenta aún no tiene una empresa"
             text="Pide a soporte que te asigne tu empresa para registrar tu equipo."
           />
@@ -63,6 +62,7 @@ function EquipmentScreen({ data }: { data: WorkspaceData }) {
 }
 
 function EquipmentCard({ item, onSaved }: { item: Equipment; onSaved: () => Promise<void> }) {
+  const { colors } = useTheme();
   const { request } = useWorkspace();
   const [serial, setSerial] = useState('');
   const [model, setModel] = useState(item.model ?? '');
@@ -92,16 +92,27 @@ function EquipmentCard({ item, onSaved }: { item: Equipment; onSaved: () => Prom
   return (
     <Card style={styles.card}>
       <View style={styles.cardTitle}>
-        <Txt variant="heading" weight="mono">
-          {item.assetTag ?? 'Sin etiqueta'}
-        </Txt>
-        <Txt color="textMuted">{item.category}</Txt>
+        <EquipmentTile category={item.category} />
+        <View style={styles.cardName}>
+          <Txt variant="heading" weight="mono" selectable>
+            {item.assetTag ?? 'Sin etiqueta'}
+          </Txt>
+          <Txt color="textMuted">{[item.category, item.model].filter(Boolean).join(' · ')}</Txt>
+        </View>
       </View>
-      {item.model ? <Txt>{item.model}</Txt> : null}
       {item.serial ? (
-        <Txt variant="meta" color="textMuted">
-          Serie {item.serial}
-        </Txt>
+        <View
+          style={[styles.detail, { borderTopColor: colors.borderSubtle }]}
+          accessible
+          accessibilityLabel={`Número de serie: ${item.serial}`}
+        >
+          <Txt variant="meta" color="textMuted">
+            N° de serie
+          </Txt>
+          <Txt variant="meta" weight="mono" selectable>
+            {item.serial}
+          </Txt>
+        </View>
       ) : (
         <View style={styles.form}>
           <Notice
@@ -201,12 +212,15 @@ function RegisterForm({ onSaved }: { onSaved: () => Promise<void> }) {
 
 const styles = StyleSheet.create({
   card: { gap: space[3], padding: space[4] },
-  cardTitle: {
+  cardTitle: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
+  cardName: { flex: 1, gap: 2 },
+  detail: {
     flexDirection: 'row',
-    alignItems: 'baseline',
     justifyContent: 'space-between',
-    gap: space[2],
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space[3],
+    paddingTop: space[3],
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   form: { gap: space[3] },
   group: { gap: space[2] },

@@ -38,6 +38,8 @@ appId: cl.daybook.ticket
     timeout: 10000
 - takeScreenshot: nuevo-${SUFIJO}
 - tapOn: 'Volver'
+- tapOn: 'Tickets'
+- takeScreenshot: tickets-${SUFIJO}
 - tapOn: 'Equipos'
 - takeScreenshot: equipos-${SUFIJO}
 - tapOn: 'Cuenta'
