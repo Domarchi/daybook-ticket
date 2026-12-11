@@ -1,4 +1,5 @@
-import { KeyRound, MailOpen } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { ChevronRight, KeyRound, MailOpen } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 
@@ -147,26 +148,45 @@ function Credentials() {
 /** The two questions people have at the door, each with its answer in one line. */
 function Help() {
   const { colors } = useTheme();
+  const router = useRouter();
   return (
     <View style={[styles.help, { backgroundColor: colors.surfaceMuted }]}>
       <HelpRow
         icon={<MailOpen size={20} color={colors.brand} />}
-        title="¿Primera vez?"
-        text="Abre el enlace de tu invitación, crea tu contraseña y vuelve aquí."
+        title="¿Primera vez? Activa tu cuenta"
+        text="Con el enlace de tu invitación creas tu contraseña aquí mismo."
+        onPress={() => router.push('/activar')}
       />
       <View style={[styles.helpRule, { backgroundColor: colors.border }]} />
       <HelpRow
         icon={<KeyRound size={20} color={colors.brand} />}
         title="¿Olvidaste tu contraseña?"
-        text="Pídele a tu administrador un enlace para crear una nueva."
+        text="Pídele a tu administrador un enlace y créala aquí."
+        onPress={() => router.push('/nueva-contrasena')}
       />
     </View>
   );
 }
 
-function HelpRow({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
+function HelpRow({
+  icon,
+  title,
+  text,
+  onPress,
+}: {
+  icon: ReactNode;
+  title: string;
+  text: string;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
   return (
-    <View style={styles.helpRow} accessible accessibilityLabel={`${title} ${text}`}>
+    <Pressable
+      style={styles.helpRow}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${text}`}
+      onPress={onPress}
+    >
       {icon}
       <View style={styles.helpText}>
         <Txt variant="meta" weight="semibold">
@@ -176,7 +196,8 @@ function HelpRow({ icon, title, text }: { icon: ReactNode; title: string; text: 
           {text}
         </Txt>
       </View>
-    </View>
+      <ChevronRight size={20} color={colors.textMuted} />
+    </Pressable>
   );
 }
 
@@ -272,7 +293,7 @@ const styles = StyleSheet.create({
   link: { minHeight: touchTarget, justifyContent: 'center' },
   underline: { textDecorationLine: 'underline' },
   help: { padding: space[4], gap: space[3], borderRadius: radius.card },
-  helpRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space[3] },
+  helpRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: space[3] },
   helpText: { flex: 1, gap: 2 },
   helpRule: { height: StyleSheet.hairlineWidth },
 });

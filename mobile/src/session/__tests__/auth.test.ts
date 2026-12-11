@@ -20,7 +20,10 @@ function memory(): JarStorage & { value: string | null } {
 type Call = { path: string; method: string; headers: Record<string, string>; body: unknown };
 
 /** A fake Daybook: the same routes, cookies and refusals the real server gives for sign-in. */
-function fakeServer(options: { mfa?: boolean } = {}) {
+const INVITE = 'a'.repeat(64);
+const RESET = 'b'.repeat(64);
+
+function fakeServer(options: { mfa?: boolean; existing?: boolean } = {}) {
   const calls: Call[] = [];
   const fetchMock = async (url: string | URL | Request, init?: RequestInit) => {
     const path = String(url).replace('https://ticket.example', '');
@@ -46,6 +49,18 @@ function fakeServer(options: { mfa?: boolean } = {}) {
           )
         : json(401, { message: 'Invalid code' });
     }
+    if (path === '/api/auth/sign-up/email') {
+      if (headers['x-daybook-invite'] !== INVITE || body.email !== 'rosa@example.test')
+        return json(403, { message: 'Necesitas una invitación válida para crear tu cuenta.' });
+      if (options.existing) return json(422, { message: 'User already exists' });
+      return json(200, { user: { id: 'u1' } }, 'daybook.session_token=ok; Max-Age=604800; Path=/; HttpOnly');
+    }
+    if (path === '/api/workspaces/invitations/accept')
+      return signedIn && body.token === INVITE
+        ? json(200, { workspaceId: 'daybook', accepted: true })
+        : json(403, { error: 'Inicia sesión con el correo de esta invitación.' });
+    if (path === '/api/auth/reset-password')
+      return body.token === RESET ? json(200, { status: true }) : json(400, { message: 'Invalid token' });
     if (path === '/api/auth/get-session')
       return json(200, signedIn ? { user: { id: 'u1', name: 'Rosa Fuentes', email: 'rosa@example.test' } } : null);
     if (path === '/api/workspaces')
@@ -63,7 +78,7 @@ function fakeServer(options: { mfa?: boolean } = {}) {
   return { calls, fetchMock: fetchMock as typeof fetch };
 }
 
-function setup(options: { mfa?: boolean } = {}) {
+function setup(options: { mfa?: boolean; existing?: boolean } = {}) {
   const server = fakeServer(options);
   const storage = memory();
   const store = createSessionStore(storage);
@@ -126,4 +141,39 @@ describe('workspacePath', () => {
 it('isStaff: solo el cliente no atiende tickets', () => {
   expect(isStaff('client')).toBe(false);
   expect(['owner', 'admin', 'agent'].every(role => isStaff(role as 'owner'))).toBe(true);
+});
+
+describe('activar la cuenta y crear contraseña desde la app', () => {
+  it('crea la cuenta con la invitación, acepta el espacio y deja la sesión abierta', async () => {
+    const { auth, calls, storage } = setup();
+    await auth.activate(INVITE, ' Rosa@Example.test ', 'correct horse battery');
+    const signUp = calls.find(call => call.path === '/api/auth/sign-up/email');
+    expect(signUp?.headers['x-daybook-invite']).toBe(INVITE);
+    expect(signUp?.body).toMatchObject({ email: 'rosa@example.test', password: 'correct horse battery' });
+    expect(calls.some(call => call.path === '/api/workspaces/invitations/accept')).toBe(true);
+    expect(storage.value).toContain('daybook.session_token');
+  });
+
+  it('con otro correo explica que el enlace no sirve para ese correo', async () => {
+    const { auth } = setup();
+    await expect(auth.activate(INVITE, 'otra@example.test', 'correct horse battery')).rejects.toThrow(
+      'no es válido para ese correo',
+    );
+  });
+
+  it('si la persona ya tiene cuenta, entra con su contraseña y acepta la invitación', async () => {
+    const { auth, calls } = setup({ existing: true });
+    await auth.activate(INVITE, 'rosa@example.test', 'correct horse battery');
+    expect(calls.map(call => call.path)).toEqual([
+      '/api/auth/sign-up/email',
+      '/api/auth/sign-in/email',
+      '/api/workspaces/invitations/accept',
+    ]);
+  });
+
+  it('guarda la contraseña nueva con el enlace y avisa si el enlace ya no sirve', async () => {
+    const { auth } = setup();
+    await expect(auth.resetPassword(RESET, 'nueva clave segura')).resolves.toBeUndefined();
+    await expect(auth.resetPassword(INVITE, 'nueva clave segura')).rejects.toThrow('El enlace venció');
+  });
 });

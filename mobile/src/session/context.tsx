@@ -21,6 +21,10 @@ type SessionValue = {
   api: Api;
   signIn(email: string, password: string): Promise<void>;
   verifySecondFactor(code: string, kind: 'totp' | 'recovery'): Promise<void>;
+  /** Creates the account of an invitation and opens it. */
+  activate(token: string, email: string, password: string): Promise<void>;
+  /** Sets a new password with an administrator's link; the person then signs in. */
+  resetPassword(token: string, password: string): Promise<void>;
   cancelSecondFactor(): Promise<void>;
   chooseWorkspace(id: string): void;
   retry(): Promise<void>;
@@ -83,6 +87,13 @@ export function SessionProvider({ services, children }: { services: SessionServi
         const result = await auth.signIn(email, password);
         if (result.step === 'second-factor') setState({ status: 'second-factor' });
         else await resolve();
+      },
+      async activate(token, email, password) {
+        await auth.activate(token, email, password);
+        await resolve();
+      },
+      async resetPassword(token, password) {
+        await auth.resetPassword(token, password);
       },
       async verifySecondFactor(code, kind) {
         await auth.verifySecondFactor(code, kind);

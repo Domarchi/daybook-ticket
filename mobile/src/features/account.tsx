@@ -16,6 +16,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { WorkspaceGate, type WorkspaceData } from '@/data';
 import { useSession } from '@/session';
+
+import { DeleteAccount } from './delete-account';
 import { brand, space, useTheme } from '@/theme';
 import { Avatar, Button, Card, Hero, Screen, SectionLabel, Txt } from '@/ui';
 
@@ -116,6 +118,7 @@ function AccountScreen({ data }: { data: WorkspaceData }) {
           ))}
         </View>
       ) : null}
+      <DeleteAccount data={data} />
       <Button
         label="Cerrar sesión"
         variant="secondary"
