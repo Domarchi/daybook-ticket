@@ -94,6 +94,12 @@ export const workspaceSchema = feedSchema.extend({
     .object({ features: z.record(z.string(), z.boolean()) })
     .partial()
     .nullish(),
+  /** Help-centre articles (published ones for clients, when the knowledge function is on). */
+  articles: z
+    .array(
+      z.object({ id: z.number(), title: z.string(), category: z.string(), body: z.string(), updatedAt: z.string() }),
+    )
+    .optional(),
 });
 export type WorkspaceData = z.infer<typeof workspaceSchema>;
 
@@ -318,3 +324,39 @@ export const companyReportSchema = z.object({
   coverageNotes: z.array(z.string()).default([]),
 });
 export type CompanyReport = z.infer<typeof companyReportSchema>;
+
+export const securityStatusSchema = z.object({
+  enabled: z.boolean(),
+  recoveryAcknowledged: z.boolean().optional(),
+  challengeRequired: z.boolean().optional(),
+  fresh: z.boolean(),
+  role: z.string().optional(),
+  policy: z.object({ requireStaffMfa: z.boolean() }).partial().optional(),
+});
+export type SecurityStatus = z.infer<typeof securityStatusSchema>;
+export const sessionsSchema = z.object({
+  sessions: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      createdAt: z.string(),
+      expiresAt: z.string().optional(),
+      current: z.boolean(),
+    }),
+  ),
+});
+export type DeviceSession = z.infer<typeof sessionsSchema>['sessions'][number];
+export const enrollmentSchema = z.object({ totpURI: z.string(), backupCodes: z.array(z.string()) });
+export const backupCodesSchema = z.object({ backupCodes: z.array(z.string()) });
+export const satisfactionSchema = z.object({
+  satisfaction: z
+    .object({
+      id: z.string(),
+      score: z.number().nullish(),
+      comment: z.string().nullish(),
+      submittedAt: z.string().nullish(),
+    })
+    .passthrough()
+    .nullable(),
+});
+export type Satisfaction = NonNullable<z.infer<typeof satisfactionSchema>['satisfaction']>;

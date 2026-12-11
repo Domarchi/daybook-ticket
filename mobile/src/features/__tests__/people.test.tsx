@@ -122,3 +122,40 @@ describe('verificar identidad para una acción sensible', () => {
     expect(screen.getByText('cancelada')).toBeTruthy();
   });
 });
+
+describe('verificar identidad con doble factor', () => {
+  beforeEach(() => mockRequest.mockReset());
+
+  it('después de la contraseña pide el código y solo entonces repite la acción', async () => {
+    const task = jest
+      .fn()
+      .mockRejectedValueOnce(new ApiError(428, 'Verifica tu identidad.'))
+      .mockResolvedValueOnce('hecho');
+    mockRequest.mockImplementation(async (path: string, init?: { method?: string }) => ({
+      data: path === '/api/security' ? { fresh: init?.method === 'POST' ? false : true } : null,
+      etag: null,
+      status: 200,
+    }));
+    await render(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <ThemeProvider scheme="light">
+          <Probe task={task} />
+        </ThemeProvider>
+      </SafeAreaProvider>,
+    );
+    await fireEvent.press(screen.getByText('Probar'));
+    await fireEvent.changeText(screen.getByLabelText('Tu contraseña'), 'mi-clave');
+    await fireEvent.press(screen.getByRole('button', { name: 'Continuar' }));
+    await act(async () => {});
+    expect(task).toHaveBeenCalledTimes(1);
+    await fireEvent.changeText(screen.getByLabelText('Código de 6 dígitos'), '123456');
+    await fireEvent.press(screen.getByRole('button', { name: 'Continuar' }));
+    await act(async () => {});
+    expect(mockRequest).toHaveBeenCalledWith(
+      '/api/auth/two-factor/verify-totp',
+      expect.objectContaining({ method: 'POST', body: { code: '123456' } }),
+    );
+    expect(task).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('hecho')).toBeTruthy();
+  });
+});

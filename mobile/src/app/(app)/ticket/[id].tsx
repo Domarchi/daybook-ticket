@@ -21,6 +21,7 @@ import {
 import { useAttachments } from '@/attachments/use-attachments';
 import { Composer } from '@/features/composer';
 import { Conversation } from '@/features/conversation';
+import { SatisfactionCard } from '@/features/satisfaction';
 import { longDate } from '@/format/time';
 import { space, useTheme } from '@/theme';
 import { Badge, Button, Card, Header, Notice, Steps, Txt } from '@/ui';
@@ -151,6 +152,9 @@ export default function ClientTicket() {
                 </Card>
               ) : null}
               <Conversation messages={conversation.data?.messages ?? []} viewerId={viewerId} />
+              {ticket.status === 'resolved' || ticket.status === 'closed' ? (
+                <SatisfactionCard key={`${ticket.id}:${ticket.version}`} ticketId={ticket.id} />
+              ) : null}
             </>
           ) : conversation.error ? (
             <>

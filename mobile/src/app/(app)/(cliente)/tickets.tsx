@@ -28,7 +28,9 @@ type Queue = (typeof FILTERS)[number]['queue'];
 export default function ClientTickets() {
   const router = useRouter();
   const { colors } = useTheme();
-  const { request, revision } = useWorkspace();
+  const { data, request, revision } = useWorkspace();
+  // A company manager sees every ticket of their company, as on the web («Tickets de mi empresa»).
+  const manager = data?.viewer.companyAccess === 'manager' && Boolean(data.viewer.customerCompanyId);
   const [queue, setQueue] = useState<Queue>('open');
   const [more, setMore] = useState<{ queue: Queue; items: Ticket[]; cursor: string | null } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -61,7 +63,14 @@ export default function ClientTickets() {
 
   return (
     <Screen onRefresh={first.reload}>
-      <PageTitle title="Mis tickets" subtitle="Todo lo que has pedido a soporte, con lo último arriba." />
+      <PageTitle
+        title={manager ? 'Tickets de mi empresa' : 'Mis tickets'}
+        subtitle={
+          manager
+            ? 'Lo que ha pedido tu empresa a soporte, con lo último arriba.'
+            : 'Todo lo que has pedido a soporte, con lo último arriba.'
+        }
+      />
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -86,6 +95,7 @@ export default function ClientTickets() {
               key={ticket.id}
               number={ticketNumber(ticket.id)}
               title={ticket.subject}
+              subtitle={manager ? `Solicitado por ${ticket.requesterName}` : undefined}
               badge={<Badge label={status.label} tone={status.tone} />}
               tone={status.tone}
               trailing={`Actualizado ${ago(ticket.updatedAt)}`}

@@ -51,28 +51,40 @@ export function useSensitive() {
 
 function ReauthSheet({ onVerified, onCancel }: { onVerified: () => void; onCancel: () => void }) {
   const { request } = useWorkspace();
+  const [step, setStep] = useState<'password' | 'code'>('password');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [recovery, setRecovery] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function verify() {
-    if (!password) return;
+    if (step === 'password' ? !password : !code.trim()) return;
     setBusy(true);
     setError(null);
     try {
-      const result = await request('/api/security', {
+      if (step === 'password') {
+        const result = await request('/api/security', {
+          method: 'POST',
+          body: { action: 'reauthenticate', password },
+          schema: statusSchema,
+        });
+        setPassword('');
+        // With two-step verification on, the password alone is not enough: the code comes next.
+        if (result.data?.fresh === false) setStep('code');
+        else onVerified();
+        return;
+      }
+      await request(recovery ? '/api/auth/two-factor/verify-backup-code' : '/api/auth/two-factor/verify-totp', {
         method: 'POST',
-        body: { action: 'reauthenticate', password },
-        schema: statusSchema,
+        body: { code: code.trim() },
       });
-      setPassword('');
-      if (result.data?.fresh === false)
-        setError(
-          'Tu cuenta usa doble factor: confirma tu identidad en la web, en Seguridad, y vuelve a intentarlo aquí dentro de 5 minutos.',
-        );
+      const status = await request('/api/security', { schema: statusSchema });
+      setCode('');
+      if (status.data?.fresh === false) setError('No pudimos confirmar tu identidad. Inténtalo de nuevo.');
       else onVerified();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'No pudimos verificar tu contraseña.');
+      setError(cause instanceof Error ? cause.message : 'No pudimos verificar tu identidad.');
     } finally {
       setBusy(false);
     }
@@ -87,30 +99,65 @@ function ReauthSheet({ onVerified, onCancel }: { onVerified: () => void; onCance
         <Button
           label={busy ? 'Verificando' : 'Continuar'}
           busy={busy}
-          disabled={!password}
+          disabled={step === 'password' ? !password : !code.trim()}
           onPress={() => void verify()}
         />
       }
     >
-      <Txt color="textMuted">
-        Esta acción cambia el acceso de otras personas. Escribe tu contraseña para continuar; vale por 5 minutos en este
-        teléfono.
-      </Txt>
-      <Field
-        label="Tu contraseña"
-        testID="campo-verificar"
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="current-password"
-        textContentType="password"
-        returnKeyType="go"
-        onSubmitEditing={() => void verify()}
-        editable={!busy}
-        autoFocus
-      />
+      {step === 'password' ? (
+        <>
+          <Txt color="textMuted">
+            Esta acción es sensible. Escribe tu contraseña para continuar; vale por 5 minutos en este teléfono.
+          </Txt>
+          <Field
+            label="Tu contraseña"
+            testID="campo-verificar"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="current-password"
+            textContentType="password"
+            returnKeyType="go"
+            onSubmitEditing={() => void verify()}
+            editable={!busy}
+            autoFocus
+          />
+        </>
+      ) : (
+        <>
+          <Txt color="textMuted">
+            {recovery
+              ? 'Escribe uno de tus códigos de recuperación. Cada código sirve una sola vez.'
+              : 'Escribe el código de 6 dígitos de tu aplicación autenticadora.'}
+          </Txt>
+          <Field
+            label={recovery ? 'Código de recuperación' : 'Código de 6 dígitos'}
+            testID="campo-verificar-codigo"
+            value={code}
+            onChangeText={setCode}
+            keyboardType={recovery ? 'default' : 'number-pad'}
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete={recovery ? 'off' : 'one-time-code'}
+            textContentType={recovery ? 'none' : 'oneTimeCode'}
+            returnKeyType="go"
+            onSubmitEditing={() => void verify()}
+            editable={!busy}
+            autoFocus
+          />
+          <Button
+            label={recovery ? 'Usar la aplicación autenticadora' : 'Usar un código de recuperación'}
+            variant="secondary"
+            onPress={() => {
+              setRecovery(!recovery);
+              setCode('');
+              setError(null);
+            }}
+          />
+        </>
+      )}
       {error ? <Notice text={error} /> : null}
     </Sheet>
   );

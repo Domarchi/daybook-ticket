@@ -1,6 +1,6 @@
 import { X } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { radius, space, useTheme } from '@/theme';
@@ -27,7 +27,7 @@ export function Sheet({
   const { bottom } = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <KeyboardAvoidingView style={styles.fill} behavior="padding">
         <Pressable accessibilityLabel={`Cerrar ${title.toLowerCase()}`} style={styles.scrim} onPress={onClose} />
         <View style={[styles.sheet, { backgroundColor: colors.surface, paddingBottom: bottom + space[4] }]}>
           <View style={[styles.handle, { backgroundColor: colors.border }]} />
