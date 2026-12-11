@@ -1,6 +1,17 @@
 import Constants from 'expo-constants';
-import { Building, Layers, LogOut, Phone, ShieldCheck, type LucideIcon } from 'lucide-react-native';
-import { StyleSheet, View } from 'react-native';
+import {
+  BookOpen,
+  Building,
+  ChevronRight,
+  Layers,
+  LogOut,
+  Phone,
+  ShieldCheck,
+  type LucideIcon,
+} from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import type { ReactNode } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { WorkspaceGate, type WorkspaceData } from '@/data';
 import { useSession } from '@/session';
@@ -16,6 +27,8 @@ const ROLE_LABELS = { owner: 'Propietario', admin: 'Administrador', agent: 'Agen
 
 function AccountScreen({ data }: { data: WorkspaceData }) {
   const { colors } = useTheme();
+  const router = useRouter();
+  const help = viewerHelp(data);
   const { state, chooseWorkspace, signOut } = useSession();
   if (state.status !== 'signed-in') return null;
   const { viewer } = data;
@@ -64,6 +77,23 @@ function AccountScreen({ data }: { data: WorkspaceData }) {
           ))}
         </Card>
       </View>
+      <View style={styles.group}>
+        <SectionLabel label="Tu cuenta" />
+        <LinkRow
+          icon={<ShieldCheck size={20} color={colors.brand} />}
+          title="Seguridad"
+          detail="Verificación en dos pasos y sesiones abiertas"
+          onPress={() => router.push('/seguridad')}
+        />
+        {help ? (
+          <LinkRow
+            icon={<BookOpen size={20} color={colors.brand} />}
+            title="Centro de ayuda"
+            detail="Respuestas a las dudas más comunes"
+            onPress={() => router.push('/ayuda')}
+          />
+        ) : null}
+      </View>
       {others.length ? (
         <View style={styles.group}>
           <SectionLabel label="Cambiar de espacio" />
@@ -90,7 +120,55 @@ function AccountScreen({ data }: { data: WorkspaceData }) {
   );
 }
 
+/** The help centre is offered when the workspace has the knowledge function on and something to read. */
+function viewerHelp(data: WorkspaceData): boolean {
+  return Boolean(data.evolution?.features?.knowledge) && Boolean(data.articles?.length);
+}
+
+function LinkRow({
+  icon,
+  title,
+  detail,
+  onPress,
+}: {
+  icon: ReactNode;
+  title: string;
+  detail: string;
+  onPress: () => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${detail}`}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.link,
+        { backgroundColor: pressed ? colors.surfaceHover : colors.surfaceRaised, borderColor: colors.borderSubtle },
+      ]}
+    >
+      {icon}
+      <View style={styles.rowText}>
+        <Txt weight="semibold">{title}</Txt>
+        <Txt variant="meta" color="textMuted">
+          {detail}
+        </Txt>
+      </View>
+      <ChevronRight size={20} color={colors.textMuted} />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  link: {
+    minHeight: 64,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+    padding: space[4],
+    borderWidth: 1,
+    borderRadius: 12,
+  },
   who: { flexDirection: 'row', alignItems: 'center', gap: space[4] },
   whoText: { flex: 1, gap: 2 },
   group: { gap: space[3] },
