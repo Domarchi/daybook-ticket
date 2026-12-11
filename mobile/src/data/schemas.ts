@@ -15,6 +15,10 @@ export const memberSchema = z.object({
   customerCompanyId: nullableText,
   phone: nullableText,
   phoneConfirmedAt: nullableText,
+  hasAccount: z.boolean().optional(),
+  companyAccess: z.string().nullish(),
+  invitationExpiresAt: nullableText,
+  isTest: z.boolean().optional(),
 });
 export type Member = z.infer<typeof memberSchema>;
 
@@ -188,3 +192,48 @@ export const savedReplySchema = z.object({
 });
 export type SavedReply = z.infer<typeof savedReplySchema>;
 export const savedRepliesSchema = z.object({ savedReplies: z.array(savedReplySchema) });
+
+/** A piece of equipment in the team's inventory (lib/client-equipment-model.ts `EquipmentItem`). */
+export const inventoryItemSchema = z.object({
+  id: z.string(),
+  assetTag: nullableText,
+  name: z.string(),
+  category: z.string(),
+  serial: z.string().nullish(),
+  model: z.string().nullish(),
+  companyId: z.string(),
+  companyName: z.string().nullish(),
+  assignedMemberId: nullableText,
+  assignedName: nullableText,
+  archived: z.boolean().optional(),
+  version: z.number().int(),
+  updatedAt: z.string().optional(),
+});
+export type InventoryItem = z.infer<typeof inventoryItemSchema>;
+const inventoryClientSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  companyId: nullableText,
+  companyName: nullableText,
+});
+export type InventoryClient = z.infer<typeof inventoryClientSchema>;
+export const inventorySchema = z.object({
+  equipment: z.array(inventoryItemSchema),
+  clients: z.array(inventoryClientSchema).default([]),
+  clientsWithoutEquipment: z.array(inventoryClientSchema).default([]),
+});
+export type Inventory = z.infer<typeof inventorySchema>;
+
+export const invitedSchema = z.object({
+  member: memberSchema.partial().optional(),
+  invitationUrl: z.string().optional(),
+});
+export const linkSchema = z.object({ url: z.string(), expiresAt: z.string().optional() });
+export const companySchema = z.object({ id: z.string(), name: z.string() });
+export const equipmentHistorySchema = z.object({
+  entries: z.array(z.object({ at: z.string(), actorName: nullableText, text: z.string() })).default([]),
+  tickets: z
+    .array(z.object({ id: z.number().int(), subject: z.string(), status: z.string(), linkedAt: z.string().optional() }))
+    .default([]),
+});
