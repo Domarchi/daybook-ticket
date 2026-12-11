@@ -4,14 +4,30 @@ import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { PRIORITY_LABELS, type Member, type Ticket } from '@/data';
+import { FAULT_GROUPS, PRIORITY_LABELS, REQUIREMENTS, type Member, type Ticket, type WorkspaceData } from '@/data';
 import { radius, space, useTheme } from '@/theme';
 import { Button, Chip, IconButton, Notice, Txt } from '@/ui';
 
 const PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const;
 
+export type Category = { faultGroup: string | null; faultElement: string | null; requirement: string | null };
+
 export type TicketChange =
-  { assigneeMemberId: string | null } | { priority: Ticket['priority'] } | { status: 'open' | 'resolved' | 'closed' };
+  | { assigneeMemberId: string | null }
+  | { priority: Ticket['priority'] }
+  | { status: 'open' | 'resolved' | 'closed' }
+  | { customerCompanyId: string | null }
+  | { category: Category };
+
+/** How the classification was decided, the web's words. */
+export function categoryNote(ticket: Pick<Ticket, 'categorySource' | 'categoryConfidence'>): string {
+  if (ticket.categorySource === 'manual') return 'Revisada por el equipo.';
+  if (ticket.categorySource === 'bot')
+    return ticket.categoryConfidence === 'low'
+      ? 'Sugerida automáticamente con poca certeza: revísala.'
+      : 'Sugerida automáticamente a partir de la descripción.';
+  return 'Ticket anterior a la clasificación automática.';
+}
 
 /**
  * Who is responsible, how urgent it is and where it stands, in one sheet. Each tap is one change, sent at once;
@@ -21,6 +37,7 @@ export function TicketActions({
   visible,
   ticket,
   staff,
+  companies,
   viewerId,
   onChange,
   onClose,
@@ -28,6 +45,7 @@ export function TicketActions({
   visible: boolean;
   ticket: Ticket;
   staff: Member[];
+  companies: WorkspaceData['companies'];
   viewerId: string;
   onChange: (change: TicketChange) => Promise<void>;
   onClose: () => void;
@@ -36,6 +54,20 @@ export function TicketActions({
   const { bottom } = useSafeAreaInsets();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const saved: Category = {
+    faultGroup: ticket.faultGroup ?? null,
+    faultElement: ticket.faultElement ?? null,
+    requirement: ticket.requirement ?? null,
+  };
+  const [draft, setDraft] = useState<{ version: number; category: Category } | null>(null);
+  // A new version of the ticket (someone else's change) drops what was being chosen here.
+  const category = draft?.version === ticket.version ? draft.category : saved;
+  const setCategory = (next: Category) => setDraft({ version: ticket.version, category: next });
+  const group = FAULT_GROUPS.find(item => item.id === category.faultGroup);
+  const categoryChanged =
+    category.faultGroup !== saved.faultGroup ||
+    category.faultElement !== saved.faultElement ||
+    category.requirement !== saved.requirement;
 
   async function apply(change: TicketChange) {
     setBusy(true);
@@ -106,6 +138,94 @@ export function TicketActions({
                   selected={ticket.priority === priority}
                   onPress={() => {
                     if (!busy && ticket.priority !== priority) void apply({ priority });
+                  }}
+                />
+              ))}
+            </View>
+          </View>
+          <View style={styles.group}>
+            <Txt variant="caption" weight="semibold" color="textMuted" accessibilityRole="header">
+              CLASIFICACIÓN
+            </Txt>
+            <Txt variant="meta" color="textMuted">
+              {categoryNote(ticket)}
+            </Txt>
+            <Txt variant="meta" weight="semibold" color="textSoft">
+              Qué falla
+            </Txt>
+            <View style={styles.chips}>
+              <Chip
+                label="Nada falla"
+                selected={category.faultGroup === null}
+                onPress={() => setCategory({ ...category, faultGroup: null, faultElement: null })}
+              />
+              {FAULT_GROUPS.map(item => (
+                <Chip
+                  key={item.id}
+                  label={item.label}
+                  selected={category.faultGroup === item.id}
+                  onPress={() => setCategory({ ...category, faultGroup: item.id, faultElement: null })}
+                />
+              ))}
+            </View>
+            {group && group.elements.length ? (
+              <View style={styles.chips}>
+                {group.elements.map(item => (
+                  <Chip
+                    key={item.id}
+                    label={item.label}
+                    selected={category.faultElement === item.id}
+                    onPress={() => setCategory({ ...category, faultElement: item.id })}
+                  />
+                ))}
+              </View>
+            ) : null}
+            <Txt variant="meta" weight="semibold" color="textSoft">
+              Qué pide
+            </Txt>
+            <View style={styles.chips}>
+              <Chip
+                label="Nada"
+                selected={category.requirement === null}
+                onPress={() => setCategory({ ...category, requirement: null })}
+              />
+              {REQUIREMENTS.map(item => (
+                <Chip
+                  key={item.id}
+                  label={item.label}
+                  selected={category.requirement === item.id}
+                  onPress={() => setCategory({ ...category, requirement: item.id })}
+                />
+              ))}
+            </View>
+            {categoryChanged || ticket.categorySource !== 'manual' ? (
+              <Button
+                label={categoryChanged ? 'Guardar clasificación' : 'Confirmar clasificación'}
+                variant="secondary"
+                disabled={busy}
+                onPress={() => void apply({ category })}
+              />
+            ) : null}
+          </View>
+          <View style={styles.group}>
+            <Txt variant="caption" weight="semibold" color="textMuted" accessibilityRole="header">
+              EMPRESA
+            </Txt>
+            <View style={styles.chips}>
+              <Chip
+                label="Sin empresa"
+                selected={!ticket.customerCompanyId}
+                onPress={() => {
+                  if (!busy && ticket.customerCompanyId) void apply({ customerCompanyId: null });
+                }}
+              />
+              {companies.map(company => (
+                <Chip
+                  key={company.id}
+                  label={company.name}
+                  selected={ticket.customerCompanyId === company.id}
+                  onPress={() => {
+                    if (!busy && ticket.customerCompanyId !== company.id) void apply({ customerCompanyId: company.id });
                   }}
                 />
               ))}

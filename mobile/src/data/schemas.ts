@@ -34,6 +34,10 @@ export const ticketSchema = z.object({
   updatedAt: z.string(),
   dueAt: nullableText,
   requirement: nullableText,
+  faultGroup: nullableText,
+  faultElement: nullableText,
+  categorySource: nullableText,
+  categoryConfidence: nullableText,
 });
 export type Ticket = z.infer<typeof ticketSchema>;
 
@@ -147,7 +151,40 @@ export const ownFulfillmentsSchema = z.object({ items: z.array(ownFulfillmentSch
 
 export const fulfillmentViewSchema = z.object({
   fulfillment: z
-    .object({ stage: stageSchema, expectedOn: nullableText, delayNote: nullableText, overdue: z.boolean().optional() })
+    .object({
+      stage: stageSchema,
+      expectedOn: nullableText,
+      delayReason: nullableText,
+      delayNote: nullableText,
+      overdue: z.boolean().optional(),
+      version: z.number().int().optional(),
+    })
     .nullable(),
   canConfirmReceipt: z.boolean().optional(),
+  /** The team may start following a ticket that asks for something. */
+  canStart: z.boolean().optional(),
+  requirement: nullableText,
+  deliveredAssetTag: nullableText,
+  today: z.string().optional(),
 });
+export type FulfillmentView = z.infer<typeof fulfillmentViewSchema>;
+
+export const ticketEventSchema = z.object({
+  id: z.union([z.string(), z.number()]),
+  action: z.string(),
+  actorName: z.string().nullish(),
+  beforeValue: z.string().nullish(),
+  afterValue: z.string().nullish(),
+  createdAt: z.string(),
+});
+export type TicketEvent = z.infer<typeof ticketEventSchema>;
+export const ticketEventsSchema = z.object({ events: z.array(ticketEventSchema) });
+
+export const savedReplySchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  category: z.string().nullish(),
+  body: z.string(),
+});
+export type SavedReply = z.infer<typeof savedReplySchema>;
+export const savedRepliesSchema = z.object({ savedReplies: z.array(savedReplySchema) });

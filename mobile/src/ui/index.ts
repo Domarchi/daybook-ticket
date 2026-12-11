@@ -12,6 +12,7 @@ export { IconButton } from './icon-button';
 export { Notice } from './notice';
 export { PageTitle, SectionLabel } from './page-title';
 export { Screen } from './screen';
+export { Sheet } from './sheet';
 export { Steps } from './steps';
 export { TicketStub, type TicketStubProps } from './ticket-stub';
 export { Txt, type TxtProps } from './txt';
