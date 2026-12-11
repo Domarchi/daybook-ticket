@@ -145,3 +145,14 @@ export const ACTIVITY_LABELS: Record<string, string> = {
   resolved: 'Ticket solucionado',
   updated: 'Ticket actualizado',
 };
+
+/** Where a form registration stands, the web's words (lib/access-request-model.ts). */
+export const ACCESS_REQUEST_LABELS: Record<string, string> = {
+  pending: 'Por decidir',
+  approved: 'Aprobada: se enviará el correo',
+  invited: 'Invitada',
+  not_ticket: 'No usa Ticket',
+  already_member: 'Ya tenía cuenta',
+};
+/** What an administrator can still send to Ticket (a «No usa Ticket» can be changed). */
+export const DECIDABLE_STATUSES = ['pending', 'not_ticket'] as const;

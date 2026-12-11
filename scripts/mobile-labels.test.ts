@@ -11,6 +11,7 @@ import {
   stageOptions,
 } from '../lib/fulfillment-model';
 import { FAULT_GROUPS, REQUIREMENTS } from '../lib/ticket-category-model';
+import { ACCESS_REQUEST_LABELS, DECIDABLE_STATUSES } from '../lib/access-request-model';
 import * as mobile from '../mobile/src/data/labels';
 
 /**
@@ -67,4 +68,9 @@ test('mobile activity titles are the web desk titles', () => {
   const web = Object.fromEntries([...block.matchAll(/^\s*(\w+): '([^']*)',$/gm)].map(match => [match[1], match[2]]));
   assert.ok(Object.keys(web).length > 20);
   assert.deepEqual(mobile.ACTIVITY_LABELS, web);
+});
+
+test('mobile form-registration words match the web', () => {
+  assert.deepEqual(mobile.ACCESS_REQUEST_LABELS, ACCESS_REQUEST_LABELS);
+  assert.deepEqual([...mobile.DECIDABLE_STATUSES], [...DECIDABLE_STATUSES]);
 });

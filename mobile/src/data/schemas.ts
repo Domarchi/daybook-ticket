@@ -88,7 +88,12 @@ export const workspaceSchema = feedSchema.extend({
   workspaceName: z.string(),
   companies: z.array(z.object({ id: z.string(), name: z.string() })),
   members: z.array(memberSchema),
-  settings: z.object({ brandName: nullableText, departments: z.array(z.string()) }),
+  settings: z.object({
+    brandName: nullableText,
+    departments: z.array(z.string()),
+    tagline: z.string().nullish(),
+    notificationMemberIds: z.array(z.string()).optional(),
+  }),
   /** Functions the workspace turned on (the web's `evolution.features`); missing means off. */
   evolution: z
     .object({ features: z.record(z.string(), z.boolean()) })
@@ -360,3 +365,51 @@ export const satisfactionSchema = z.object({
     .nullable(),
 });
 export type Satisfaction = NonNullable<z.infer<typeof satisfactionSchema>['satisfaction']>;
+
+export const availabilitySchema = z.object({
+  agents: z.array(
+    z.object({
+      memberId: z.string(),
+      name: z.string(),
+      available: z.boolean(),
+      capacity: z.number(),
+      version: z.number(),
+      openTickets: z.number(),
+    }),
+  ),
+});
+export type Availability = z.infer<typeof availabilitySchema>['agents'][number];
+
+export const renewedLinksSchema = z.object({
+  invitations: z.array(
+    z.object({ name: z.string(), email: z.string(), company: z.string().optional(), url: z.string() }),
+  ),
+  expiresAt: z.string(),
+});
+
+export const accessRequestsSchema = z.object({
+  intake: z.object({ mode: z.string() }).passthrough(),
+  requests: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      email: nullableText,
+      phone: nullableText,
+      jobTitle: nullableText,
+      companyName: nullableText,
+      companyId: nullableText,
+      status: z.string(),
+      submittedAt: nullableText,
+      decidedAt: nullableText,
+      decidedByName: nullableText,
+      createdAt: z.string(),
+    }),
+  ),
+});
+export type AccessRequest = z.infer<typeof accessRequestsSchema>['requests'][number];
+export const decisionResultSchema = z.object({
+  approved: z.number(),
+  notTicket: z.number(),
+  alreadyMember: z.number(),
+  invitation: z.object({ name: z.string(), message: z.string(), url: z.string() }).passthrough().nullable(),
+});
