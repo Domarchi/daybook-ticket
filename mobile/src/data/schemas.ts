@@ -79,6 +79,7 @@ export const feedSchema = z.object({
   tickets: z.array(ticketSchema),
   ticketCounts: countsSchema,
   alertsPage: alertsPageSchema,
+  ticketDepartments: z.array(z.object({ department: z.string(), total: z.number() })).optional(),
 });
 export type Feed = z.infer<typeof feedSchema>;
 
@@ -88,6 +89,11 @@ export const workspaceSchema = feedSchema.extend({
   companies: z.array(z.object({ id: z.string(), name: z.string() })),
   members: z.array(memberSchema),
   settings: z.object({ brandName: nullableText, departments: z.array(z.string()) }),
+  /** Functions the workspace turned on (the web's `evolution.features`); missing means off. */
+  evolution: z
+    .object({ features: z.record(z.string(), z.boolean()) })
+    .partial()
+    .nullish(),
 });
 export type WorkspaceData = z.infer<typeof workspaceSchema>;
 
@@ -237,3 +243,78 @@ export const equipmentHistorySchema = z.object({
     .array(z.object({ id: z.number().int(), subject: z.string(), status: z.string(), linkedAt: z.string().optional() }))
     .default([]),
 });
+
+const fulfillmentItemSchema = z.object({
+  ticketId: z.number().int(),
+  subject: z.string(),
+  requesterName: z.string(),
+  requirement: nullableText,
+  stage: stageSchema,
+  expectedOn: nullableText,
+  delayReason: nullableText,
+  createdAt: z.string(),
+  deliveredAt: nullableText,
+  updatedAt: z.string(),
+  overdue: z.boolean(),
+});
+export type FulfillmentItem = z.infer<typeof fulfillmentItemSchema>;
+export const fulfillmentListSchema = z.object({
+  items: z.array(fulfillmentItemSchema),
+  counts: z.record(z.string(), z.number()),
+  summary: z.object({
+    delivered: z.number(),
+    averageDeliveryDays: z.number().nullable(),
+    overduePercent: z.number().nullable(),
+    topDelayReasons: z.array(z.object({ reason: z.string(), label: z.string(), count: z.number() })),
+  }),
+});
+export type FulfillmentList = z.infer<typeof fulfillmentListSchema>;
+
+const agentMetricSchema = z.object({
+  memberId: z.string(),
+  name: z.string(),
+  role: z.string(),
+  status: z.string(),
+  currentOpen: z.number(),
+  publicReplies: z.number(),
+  firstResponseCount: z.number(),
+  averageFirstResponseHours: z.number().nullable(),
+  resolutions: z.number(),
+  measurableResolutions: z.number(),
+  averageResolutionHours: z.number().nullable(),
+  slaMet: z.number(),
+  slaBreached: z.number(),
+  slaCompliancePercent: z.number().nullable(),
+});
+export type AgentMetric = z.infer<typeof agentMetricSchema>;
+export const agentMetricsSchema = z.object({
+  period: z.object({ from: z.string(), to: z.string() }).passthrough(),
+  agents: z.array(agentMetricSchema),
+});
+
+const trendSchema = z.object({ label: z.string(), count: z.number() });
+export const companyReportSchema = z.object({
+  companyId: z.string(),
+  companyName: z.string(),
+  period: z.object({ from: z.string(), to: z.string() }).passthrough(),
+  summary: z
+    .object({
+      created: z.number(),
+      currentOverdue: z.number(),
+      resolutions: z.number(),
+      slaCompliancePercent: z.number().nullable(),
+      publicReplies: z.number(),
+      untyped: z.number(),
+      withoutAsset: z.number(),
+      currentUnassigned: z.number().optional(),
+      currentInProgress: z.number().optional(),
+      currentOpen: z.number().optional(),
+      currentPending: z.number().optional(),
+    })
+    .passthrough(),
+  byType: z.array(trendSchema),
+  byAsset: z.array(trendSchema),
+  byDay: z.array(trendSchema),
+  coverageNotes: z.array(z.string()).default([]),
+});
+export type CompanyReport = z.infer<typeof companyReportSchema>;
