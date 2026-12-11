@@ -1,7 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Check, Laptop, PackagePlus, Wrench } from 'lucide-react-native';
-import { useCallback, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { PackagePlus, Wrench } from 'lucide-react-native';
+import { useCallback, useState } from 'react';
+import { KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { z } from 'zod';
 
 import {
@@ -12,19 +12,25 @@ import {
   useLoad,
   useOperationId,
   useWorkspace,
-  type Equipment,
   type RequirementId,
   type WorkspaceData,
 } from '@/data';
 import { useAttachments } from '@/attachments/use-attachments';
+import { EquipmentOption, KindOption, StepLabel } from '@/features/form-parts';
 import { PhotoButtons, PhotoStrip } from '@/features/photo-tray';
-import { radius, space, useTheme } from '@/theme';
+import { StaffNewTicket } from '@/features/staff-new-ticket';
+import { space, useTheme } from '@/theme';
 import { Button, Chip, Field, Header, Notice, Screen, Txt } from '@/ui';
 
 const createdSchema = z.object({ ticket: ticketSchema });
 
+/** Clients ask for themselves; the support team opens a ticket on behalf of a client, like on the web. */
 export default function NewTicket() {
-  return <WorkspaceGate>{data => <Form data={data} />}</WorkspaceGate>;
+  return (
+    <WorkspaceGate>
+      {data => (data.viewer.role === 'client' ? <Form data={data} /> : <StaffNewTicket data={data} />)}
+    </WorkspaceGate>
+  );
 }
 
 /** A new request: a fault or question, or a requirement (something the person needs to be given). */
@@ -223,123 +229,12 @@ function Form({ data }: { data: WorkspaceData }) {
   );
 }
 
-/** The number and name of a part of the form, so the person sees how much is left. */
-function StepLabel({ step, label }: { step: number; label: string }) {
-  const { colors } = useTheme();
-  return (
-    <View style={styles.step} accessible accessibilityRole="header" accessibilityLabel={`Paso ${step}: ${label}`}>
-      <View style={[styles.stepNumber, { backgroundColor: colors.action }]}>
-        <Txt variant="caption" weight="bold" color="actionText">
-          {step}
-        </Txt>
-      </View>
-      <Txt weight="semibold">{label}</Txt>
-    </View>
-  );
-}
-
-/** One of the two kinds of request, as a tile with an icon: a radio button the size of a thumb. */
-function KindOption({
-  icon,
-  title,
-  hint,
-  selected,
-  onPress,
-}: {
-  icon: ReactNode;
-  title: string;
-  hint: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ selected }}
-      accessibilityLabel={`${title}. ${hint}`}
-      onPress={onPress}
-      style={[
-        styles.kind,
-        {
-          backgroundColor: selected ? colors.brandSoft : colors.surface,
-          borderColor: selected ? colors.action : colors.border,
-        },
-        selected && styles.optionSelected,
-      ]}
-    >
-      <View style={styles.kindTop}>
-        {icon}
-        {selected ? <Check size={18} color={colors.text} /> : null}
-      </View>
-      <Txt variant="meta" weight="semibold">
-        {title}
-      </Txt>
-      <Txt variant="caption" color="textMuted">
-        {hint}
-      </Txt>
-    </Pressable>
-  );
-}
-
-function EquipmentOption({
-  item,
-  selected,
-  onPress,
-}: {
-  item: Equipment | null;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  const { colors } = useTheme();
-  const title = item ? [item.assetTag, item.category].filter(Boolean).join(' · ') : 'No es sobre un equipo';
-  const detail = item ? item.model || item.name : 'Una cuenta, una carpeta o una aplicación';
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ selected }}
-      accessibilityLabel={`${title}. ${detail}`}
-      onPress={onPress}
-      style={[
-        styles.option,
-        { backgroundColor: colors.surface, borderColor: selected ? colors.action : colors.border },
-        selected && styles.optionSelected,
-      ]}
-    >
-      <Laptop size={20} color={item ? colors.textMuted : 'transparent'} />
-      <View style={styles.optionText}>
-        <Txt weight="semibold">{title}</Txt>
-        <Txt variant="meta" color="textMuted">
-          {detail}
-        </Txt>
-      </View>
-      {selected ? <Check size={20} color={colors.success} /> : null}
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   group: { gap: space[3] },
   photos: { gap: space[2] },
-  step: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  stepNumber: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   kinds: { flexDirection: 'row', gap: space[3] },
-  kind: { flex: 1, minHeight: 104, gap: 4, padding: space[3], borderWidth: 1, borderRadius: radius.card },
-  kindTop: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 2 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
-  option: {
-    minHeight: 60,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[3],
-    paddingVertical: space[2],
-    paddingHorizontal: space[3],
-    borderWidth: 1,
-    borderRadius: radius.control,
-  },
-  optionSelected: { borderWidth: 2 },
-  optionText: { flex: 1 },
   bottom: { gap: space[2], paddingHorizontal: 20, paddingTop: space[3], paddingBottom: space[3] },
   center: { textAlign: 'center' },
 });

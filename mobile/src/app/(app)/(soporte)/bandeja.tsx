@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Inbox, Search } from 'lucide-react-native';
+import { Inbox, Plus, Search } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
@@ -18,7 +18,7 @@ import {
 } from '@/data';
 import { ago, due } from '@/format/time';
 import { brand, fonts, radius, space, useTheme } from '@/theme';
-import { Badge, BrandLockup, Button, Chip, Empty, Hero, Notice, Screen, Stat, TicketStub, Txt } from '@/ui';
+import { Badge, BrandLockup, Button, Chip, Empty, Hero, HeroButton, Notice, Screen, Stat, TicketStub, Txt } from '@/ui';
 
 const QUEUES = [
   { queue: 'unassigned', label: 'Sin asignar', count: 'unassigned' },
@@ -99,6 +99,11 @@ function InboxScreen({ data }: { data: WorkspaceData }) {
           <Stat value={counts.mine} label={counts.mine === 1 ? 'mío' : 'míos'} />
           <Stat value={counts.overdue} label={counts.overdue === 1 ? 'vencido' : 'vencidos'} />
         </View>
+        <HeroButton
+          label="Nuevo ticket"
+          icon={<Plus size={20} color={brand.graphite} />}
+          onPress={() => router.push('/nuevo')}
+        />
       </Hero>
       {offline ? <Notice tone="info" text="Sin conexión con Daybook. Lo que ves puede no estar al día." /> : null}
       <View style={[styles.search, { backgroundColor: colors.surface, borderColor: colors.border }]}>
