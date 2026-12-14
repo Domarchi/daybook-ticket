@@ -108,6 +108,77 @@ async function writeTransaction<T>(access: AccessContext, work: (tx: PoolClient,
   });
 }
 
+/**
+ * Writes one piece of equipment that already passed every check (ID and serial free, assignee of its company), with
+ * its history entry. Shared by the form and the spreadsheet import; the caller holds the workspace lock.
+ */
+export async function insertEquipment(
+  tx: PoolClient,
+  fresh: AccessContext,
+  input: {
+    companyId: string;
+    assetTag: string;
+    kind: string;
+    serial: string;
+    model: string;
+    assignedMemberId?: string | null;
+  },
+  companyName: string,
+  assignedName: string | null,
+): Promise<EquipmentItem> {
+  const tag = input.assetTag,
+    id = randomUUID(),
+    now = new Date().toISOString(),
+    label = equipmentKindLabel(input.kind);
+  let row: Record<string, unknown>;
+  try {
+    row = (
+      await tx.query(
+        `INSERT INTO "customerAssets" (id,"ownerId","companyId",name,category,serial,model,"assetTag","assignedContactMemberId","reminderBaselineAt","createdAt","updatedAt")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$10) RETURNING *`,
+        [
+          id,
+          fresh.ownerId,
+          input.companyId,
+          `${label} ${tag}`,
+          label,
+          input.serial,
+          input.model,
+          tag,
+          input.assignedMemberId ?? null,
+          now,
+        ],
+      )
+    ).rows[0];
+  } catch (error) {
+    if ((error as { code?: string }).code === '23505' && !isSerialConflict(error))
+      throw new ApiError(409, `El equipo ${tag} ya está registrado. Intenta de nuevo.`);
+    throw error;
+  }
+  await recordEquipmentEvent(
+    tx,
+    { ownerId: fresh.ownerId, companyId: input.companyId, actorMemberId: fresh.member.id, now },
+    id,
+    null,
+    row,
+  );
+  return {
+    id,
+    assetTag: tag,
+    name: String(row.name),
+    category: String(row.category),
+    serial: String(row.serial),
+    model: String(row.model),
+    companyId: input.companyId,
+    companyName,
+    assignedMemberId: input.assignedMemberId ?? null,
+    assignedName,
+    archived: false,
+    version: Number(row.version),
+    updatedAt: now,
+  };
+}
+
 /** Records a piece of equipment by its inventory ID, optionally assigned to a client of its company. */
 export async function createEquipment(
   access: AccessContext,
@@ -144,56 +215,7 @@ export async function createEquipment(
       const problem = assigneeProblem(assignee, input.companyId);
       if (problem) throw new ApiError(400, problem);
     }
-    const id = randomUUID(),
-      now = new Date().toISOString(),
-      label = equipmentKindLabel(input.kind);
-    let row: Record<string, unknown>;
-    try {
-      row = (
-        await tx.query(
-          `INSERT INTO "customerAssets" (id,"ownerId","companyId",name,category,serial,model,"assetTag","assignedContactMemberId","reminderBaselineAt","createdAt","updatedAt")
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$10,$10) RETURNING *`,
-          [
-            id,
-            fresh.ownerId,
-            input.companyId,
-            `${label} ${tag}`,
-            label,
-            serial,
-            model,
-            tag,
-            input.assignedMemberId ?? null,
-            now,
-          ],
-        )
-      ).rows[0];
-    } catch (error) {
-      if ((error as { code?: string }).code === '23505' && !isSerialConflict(error))
-        throw new ApiError(409, `El equipo ${tag} ya está registrado. Intenta de nuevo.`);
-      throw error;
-    }
-    await recordEquipmentEvent(
-      tx,
-      { ownerId: fresh.ownerId, companyId: input.companyId, actorMemberId: fresh.member.id, now },
-      id,
-      null,
-      row,
-    );
-    return {
-      id,
-      assetTag: tag,
-      name: String(row.name),
-      category: String(row.category),
-      serial: String(row.serial),
-      model: String(row.model),
-      companyId: input.companyId,
-      companyName: company.name,
-      assignedMemberId: input.assignedMemberId ?? null,
-      assignedName: assignee?.name ?? null,
-      archived: false,
-      version: Number(row.version),
-      updatedAt: now,
-    };
+    return insertEquipment(tx, fresh, { ...input, assetTag: tag, serial, model }, company.name, assignee?.name ?? null);
   });
 }
 

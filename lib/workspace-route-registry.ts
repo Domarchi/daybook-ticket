@@ -96,6 +96,7 @@ import * as knowledge7 from '@/app/api/reports/monthly/[id]/route';
 import * as knowledge8 from '@/app/api/reports/monthly/route';
 import * as equipment0 from '@/app/api/equipment/[id]/route';
 import * as equipment1 from '@/app/api/equipment/route';
+import * as equipmentImport from '@/app/api/equipment/import/route';
 import * as equipment2 from '@/app/api/equipment/mine/route';
 import * as equipmentMineId from '@/app/api/equipment/mine/[id]/route';
 import * as contactPhone from '@/app/api/contact-phone/route';
@@ -156,6 +157,7 @@ export const WORKSPACE_ROUTE_REGISTRY = [
   { pattern: new RegExp('^companies$'), names: [], handlers: r15 },
   { pattern: new RegExp('^email-inbound/([^/]+)/retry$'), names: ['id'], handlers: r16 },
   { pattern: new RegExp('^email-inbound$'), names: [], handlers: r17 },
+  { pattern: new RegExp('^equipment/import$'), names: [], handlers: equipmentImport },
   { pattern: new RegExp('^equipment/mine$'), names: [], handlers: equipment2 },
   { pattern: new RegExp('^equipment/mine/([^/]+)$'), names: ['id'], handlers: equipmentMineId },
   { pattern: new RegExp('^contact-phone$'), names: [], handlers: contactPhone },
