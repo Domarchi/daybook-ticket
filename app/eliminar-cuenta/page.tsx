@@ -51,13 +51,21 @@ export default function DeleteAccount() {
         <div className="legal-box">
           <ul>
             <li>
-              <strong>Se borra:</strong> tu acceso (no podrás volver a entrar), tu nombre, correo, celular, tu
-              verificación en dos pasos y tus sesiones.
+              <strong>Se borra:</strong> tu acceso (no podrás volver a entrar), tu contraseña, tu verificación en dos
+              pasos y tus sesiones abiertas.
             </li>
             <li>
-              <strong>Se conserva sin datos que te identifiquen:</strong> el historial de atención que tu empresa
-              necesita como registro (por ejemplo, que se entregó un equipo), salvo que la ley obligue a guardarlo
-              completo.
+              <strong>Se reemplaza por «Persona eliminada»:</strong> tu nombre, correo y celular, en tu cuenta y en los
+              tickets, mensajes e historial donde aparecían.
+            </li>
+            <li>
+              <strong>Se conserva sin tu nombre:</strong> los tickets y lo que escribiste o adjuntaste en ellos, como
+              registro de la atención de tu empresa (por ejemplo, que se entregó un equipo). El registro de seguridad de
+              los cambios de acceso se conserva para proteger el servicio.
+            </li>
+            <li>
+              Si tu cuenta también da acceso al espacio de otra empresa, solo se elimina de este espacio y sigue
+              funcionando allá.
             </li>
           </ul>
         </div>

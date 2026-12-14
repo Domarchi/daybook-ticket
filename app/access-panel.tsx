@@ -193,6 +193,18 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
         : undefined,
     );
 
+  /** «Eliminar y anonimizar» (lib/member-erasure.ts): irreversible, so the administrator types ELIMINAR first. */
+  const erase = (member: Member) => {
+    const typed = window.prompt(
+      `Esto elimina la cuenta de ${member.name} y reemplaza su nombre, correo y celular por «Persona eliminada» en todo el espacio. Sus tickets quedan como registro, sin su nombre. No se puede deshacer.\n\nEscribe ELIMINAR para confirmar.`,
+    );
+    if (typed?.trim().toUpperCase() !== 'ELIMINAR') return;
+    return run(async () => {
+      await request(`/api/members/${member.id}/erase`, 'POST', { confirmation: 'ELIMINAR' });
+      if (invitation?.memberId === member.id) setInvitation(null);
+    }, 'Cuenta eliminada y datos anonimizados');
+  };
+
   const copy = async () => {
     if (!invitation) return;
     try {
@@ -629,7 +641,18 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                             >
                               Restaurar acceso
                             </button>
-                          ) : (
+                          ) : null}
+                          {member.status === 'revoked' && member.name !== 'Persona eliminada' ? (
+                            <button
+                              className="text-button access-revoke"
+                              disabled={busy}
+                              aria-label={`Eliminar la cuenta de ${member.name} y anonimizar sus datos`}
+                              onClick={() => void erase(member)}
+                            >
+                              Eliminar y anonimizar
+                            </button>
+                          ) : null}
+                          {member.status === 'revoked' ? null : (
                             <button
                               className="text-button access-revoke"
                               disabled={busy}

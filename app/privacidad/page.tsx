@@ -90,9 +90,10 @@ export default function Privacy() {
 
         <h2>Cuánto tiempo</h2>
         <p>
-          Mientras tu cuenta exista. Si pides eliminarla, borramos tu cuenta y tus datos personales; lo que tu empresa
-          necesite conservar como registro de la atención (por ejemplo, que se entregó un equipo) queda sin datos que te
-          identifiquen, salvo que la ley nos obligue a guardarlo.
+          Mientras tu cuenta exista. Si pides eliminarla, borramos tu acceso, tu contraseña y tus sesiones, y
+          reemplazamos tu nombre, correo y celular por «Persona eliminada». Los tickets y lo que escribiste en ellos se
+          conservan sin tu nombre como registro de la atención de tu empresa; el registro de seguridad de los cambios de
+          acceso se conserva para proteger el servicio.
         </p>
 
         <h2>Tus derechos</h2>

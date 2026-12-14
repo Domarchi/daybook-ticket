@@ -92,8 +92,8 @@ export function DeleteAccount({ data }: { data: WorkspaceData }) {
             personales, y te avisan en ese mismo ticket.
           </Txt>
           <Txt variant="meta" color="textMuted">
-            Después ya no podrás entrar. Lo que tu empresa necesita conservar de tus tickets (por ejemplo, equipos
-            entregados) queda en sus registros.
+            Después ya no podrás entrar: se borran tu contraseña y tus sesiones, y tu nombre, correo y celular se
+            reemplazan por «Persona eliminada». Tus tickets quedan como registro de tu empresa, sin tu nombre.
           </Txt>
           <Field label="Motivo (opcional)" value={reason} onChangeText={setReason} multiline maxLength={1000} />
           {error ? <Notice text={error} /> : null}
