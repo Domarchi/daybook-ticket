@@ -36,6 +36,7 @@ export const DATABASE_CHECKS = [
   'check-workspace-invitation-race-database.mjs',
   'check-push-registration-transition-database.mjs',
   'check-member-erasure-database.mjs',
+  'check-equipment-import-database.mjs',
 ];
 
 /** True when the script runs against the disposable CI database (and that database is verified). */

@@ -107,6 +107,7 @@ export function SectionView({
             companies={data.companies || []}
             busy={busy}
             run={run}
+            administrator={isAdmin}
           />
         </>
       ) : view === 'requirements' ? (

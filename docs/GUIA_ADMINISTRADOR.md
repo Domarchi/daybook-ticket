@@ -18,6 +18,17 @@ Una página para registrar a los empleados y sus equipos en el lanzamiento. Todo
 
 Importa por grupos, por ejemplo un área o una sede por día, de hasta 500 personas, para que los enlaces no venzan antes de repartirlos.
 
+## Cargar el inventario de equipos
+
+Sirve para subir de una vez los equipos que ya tienes en Excel, Google Sheets o en un informe de Power BI exportado a Excel. Solo los administradores ven este botón.
+
+1. **Equipos → Importar planilla → Descargar plantilla.** Columnas: Empresa, ID del equipo, Tipo de equipo, N° de serie, Marca y modelo (opcional) y Asignado a (correo, opcional). Los nombres de columna pueden variar («Cliente», «Código», «Serie», «Modelo»…) y las columnas que sobran se ignoran.
+2. **Guarda la planilla como CSV.** En Excel usa «Guardar como → CSV (delimitado por comas o punto y coma)»; en Google Sheets, «Archivo → Descargar → CSV»; en Power BI, exporta la tabla a Excel y luego guárdala como CSV.
+3. **Archivo CSV → Revisar archivo.** Nada se guarda todavía. Cada fila aparece como «Lista» o con su problema: tipo desconocido, ID o serie repetidos, empresa que no existe, serie distinta a la registrada, o un correo que no es de un cliente de esa empresa.
+4. **Importar N equipos.** Se guardan todos juntos o ninguno. Los equipos que ya estaban con los mismos datos quedan como estaban, así que puedes volver a subir la misma planilla sin duplicar nada.
+
+Para asignar un equipo a una persona, esa persona debe tener ya su cuenta de cliente (invítala antes o usa «Importar clientes», que crea la cuenta y su equipo a la vez). Hasta 500 equipos por archivo.
+
 ## Repartir los enlaces
 
 - **Entrega cada enlace solo a su persona,** por un canal interno: correo corporativo, chat o en mano. Quien tenga el enlace puede crear esa cuenta.

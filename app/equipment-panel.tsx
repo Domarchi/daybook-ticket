@@ -1,7 +1,8 @@
 'use client';
 import { daybookFetch } from '@/lib/browser-request';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Laptop, Plus, Search, UserRoundX, X } from 'lucide-react';
+import { FileSpreadsheet, Laptop, Plus, Search, UserRoundX, X } from 'lucide-react';
+import { EquipmentImportPanel } from './equipment-import';
 import { EmptyState, SkeletonList } from './estados';
 import {
   EQUIPMENT_KINDS,
@@ -49,13 +50,17 @@ export function EquipmentPanel({
   companies,
   busy,
   run,
+  administrator = false,
 }: {
   memberId: string;
   companies: CustomerCompany[];
   busy: boolean;
   run: DeskRun;
+  /** Only administrators import a spreadsheet (the server checks it too). */
+  administrator?: boolean;
 }) {
   const [query, setQuery] = useState('');
+  const [importing, setImporting] = useState(false);
   const [filter, setFilter] = useState<EquipmentFilter>('all');
   const [reload, setReload] = useState(0);
   const [state, setState] = useState<{ data: EquipmentInventory | null; error: string; loading: boolean }>({
@@ -124,11 +129,36 @@ export function EquipmentPanel({
             </button>
           ))}
         </div>
-        <button type="button" className="primary" disabled={busy} onClick={() => setForm(form ? null : 'empty')}>
+        <button
+          type="button"
+          className="primary"
+          disabled={busy}
+          onClick={() => {
+            setForm(form ? null : 'empty');
+            setImporting(false);
+          }}
+        >
           {form ? <X size={16} /> : <Plus size={16} />}
           {form ? 'Cerrar formulario' : 'Registrar equipo'}
         </button>
+        {administrator && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            aria-expanded={importing}
+            onClick={() => {
+              setImporting(!importing);
+              setForm(null);
+            }}
+          >
+            <FileSpreadsheet size={16} aria-hidden="true" />
+            {importing ? 'Cerrar importación' : 'Importar planilla'}
+          </button>
+        )}
       </div>
+
+      {importing && <EquipmentImportPanel busy={busy} run={refreshAfter} onClose={() => setImporting(false)} />}
 
       {form && (
         <EquipmentForm
