@@ -1,6 +1,6 @@
 'use client';
 import { useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, FileUp } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, FileSpreadsheet, FileUp, Upload } from 'lucide-react';
 import { daybookFetch } from '@/lib/browser-request';
 import { EQUIPMENT_KINDS, equipmentKindLabel } from '@/lib/client-equipment-model';
 import {
@@ -13,6 +13,7 @@ import {
 } from '@/lib/equipment-import-model';
 import { downloadCsv } from './member-import';
 import './member-import.css';
+import './equipment-import.css';
 
 type Run = (action: () => Promise<unknown>, message: string) => Promise<boolean>;
 type Imported = { created: number; existing: number; assigned: number; companiesCreated: string[] };
@@ -113,12 +114,18 @@ export function EquipmentImportPanel({ busy, run, onClose }: { busy: boolean; ru
         </div>
       ) : (
         <>
-          <p className="member-import-intro">
-            Una fila por equipo con empresa, ID del equipo, tipo, N° de serie y, si los sabes, marca y modelo y el
-            correo de la persona que lo usa (debe tener cuenta de cliente en esa empresa). En Excel o Google Sheets usa
-            «Guardar como» o «Descargar» → CSV. Primero se revisa el archivo y no se guarda nada hasta que confirmes.
-            Hasta {EQUIPMENT_IMPORT_MAX_ROWS} equipos por archivo.
-          </p>
+          <ol className="equipment-import-steps">
+            <li>
+              Descarga la plantilla, o usa tu propia planilla de Excel, Google Sheets o Power BI exportado a Excel: una
+              fila por equipo con empresa, ID del equipo, tipo, N° de serie y, si los sabes, marca y modelo y el correo
+              de la persona que lo usa (debe tener cuenta de cliente en esa empresa).
+            </li>
+            <li>Guárdala como CSV: en Excel «Guardar como → CSV»; en Google Sheets «Archivo → Descargar → CSV».</li>
+            <li>
+              Súbela con «Subir planilla (CSV)» y pulsa «Revisar archivo». No se guarda nada hasta que confirmes. Hasta{' '}
+              {EQUIPMENT_IMPORT_MAX_ROWS} equipos por archivo.
+            </li>
+          </ol>
           <p className="member-import-kinds">Tipos de equipo: {EQUIPMENT_KINDS.map(kind => kind.label).join(', ')}.</p>
           <div className="member-import-controls">
             <button
@@ -129,10 +136,12 @@ export function EquipmentImportPanel({ busy, run, onClose }: { busy: boolean; ru
               <Download size={15} aria-hidden="true" />
               Descargar plantilla
             </button>
-            <label className="member-import-file">
-              Archivo CSV
+            <label className={`equipment-upload${csv ? ' chosen' : ''}`}>
+              <Upload size={15} aria-hidden="true" />
+              {csv ? `Planilla: ${csv.name}` : 'Subir planilla (CSV)'}
               <input
                 ref={fileInput}
+                className="sr-only"
                 type="file"
                 accept=".csv,text/csv"
                 disabled={disabled}
