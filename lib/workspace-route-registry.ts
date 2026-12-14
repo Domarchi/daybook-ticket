@@ -25,6 +25,7 @@ import * as rMemberImport from '@/app/api/members/import/route';
 import * as rMemberInvitations from '@/app/api/members/invitations/route';
 import * as r20 from '@/app/api/members/[id]/invite/route';
 import * as rMemberPasswordReset from '@/app/api/members/[id]/password-reset/route';
+import * as rMemberErase from '@/app/api/members/[id]/erase/route';
 import * as r21 from '@/app/api/members/[id]/route';
 import * as r22 from '@/app/api/members/route';
 import * as r23 from '@/app/api/metrics/agents/route';
@@ -174,6 +175,7 @@ export const WORKSPACE_ROUTE_REGISTRY = [
   { pattern: new RegExp('^members/invitations$'), names: [], handlers: rMemberInvitations },
   { pattern: new RegExp('^members/([^/]+)/invite$'), names: ['id'], handlers: r20 },
   { pattern: new RegExp('^members/([^/]+)/password-reset$'), names: ['id'], handlers: rMemberPasswordReset },
+  { pattern: new RegExp('^members/([^/]+)/erase$'), names: ['id'], handlers: rMemberErase },
   { pattern: new RegExp('^members/([^/]+)$'), names: ['id'], handlers: r21 },
   { pattern: new RegExp('^members$'), names: [], handlers: r22 },
   { pattern: new RegExp('^metrics/agents$'), names: [], handlers: r23 },

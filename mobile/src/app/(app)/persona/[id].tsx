@@ -28,6 +28,7 @@ import {
   Button,
   Card,
   Chip,
+  Field,
   Header,
   Hero,
   Notice,
@@ -54,7 +55,7 @@ function PersonScreen({ data }: { data: WorkspaceData }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [picking, setPicking] = useState<'company' | 'role' | null>(null);
+  const [picking, setPicking] = useState<'company' | 'role' | 'erase' | null>(null);
   const member = data.members.find(item => item.id === id);
   const manage = canManage(data.viewer.role);
 
@@ -263,6 +264,15 @@ function PersonScreen({ data }: { data: WorkspaceData }) {
           {member.role !== 'client' && state !== 'revoked' ? (
             <Button label="Cambiar rol" variant="secondary" disabled={busy} onPress={() => setPicking('role')} />
           ) : null}
+          {state === 'revoked' && member.name !== ERASED_NAME ? (
+            <Button
+              label="Eliminar y anonimizar"
+              variant="danger"
+              disabled={busy}
+              icon={<UserX size={20} color={colors.dangerActionText} />}
+              onPress={() => setPicking('erase')}
+            />
+          ) : null}
           {state === 'revoked' ? (
             <Button
               label="Devolver acceso"
@@ -302,6 +312,18 @@ function PersonScreen({ data }: { data: WorkspaceData }) {
             ))}
           </View>
         </Sheet>
+      ) : picking === 'erase' ? (
+        <EraseSheet
+          name={member.name}
+          busy={busy}
+          onClose={() => setPicking(null)}
+          onConfirm={() => {
+            setPicking(null);
+            void act(async () => {
+              await request(`/api/members/${member.id}/erase`, { method: 'POST', body: { confirmation: 'ELIMINAR' } });
+            }, 'Cuenta eliminada y datos anonimizados.');
+          }}
+        />
       ) : picking === 'role' ? (
         <RoleSheet
           member={member}
@@ -356,6 +378,55 @@ function RecentTickets({ email }: { email: string }) {
         </Txt>
       ) : null}
     </View>
+  );
+}
+
+/** What `lib/member-erasure.ts` leaves instead of the name: such a person cannot be erased again. */
+const ERASED_NAME = 'Persona eliminada';
+
+/** «Eliminar y anonimizar»: it cannot be undone, so the administrator types ELIMINAR, as on the web. */
+function EraseSheet({
+  name,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  name: string;
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const [typed, setTyped] = useState('');
+  return (
+    <Sheet
+      visible
+      title="Eliminar y anonimizar"
+      onClose={onClose}
+      footer={
+        <Button
+          label="Eliminar definitivamente"
+          variant="danger"
+          busy={busy}
+          disabled={typed.trim().toUpperCase() !== 'ELIMINAR'}
+          onPress={onConfirm}
+        />
+      }
+    >
+      <Txt>
+        Se elimina la cuenta de {name}: su nombre, correo y celular se reemplazan por «{ERASED_NAME}» en todo el
+        espacio, y si no tiene otro espacio se borran su contraseña, su verificación en dos pasos y sus sesiones.
+      </Txt>
+      <Txt variant="meta" color="textMuted">
+        Sus tickets y lo que escribió quedan como registro de la empresa, sin su nombre. No se puede deshacer.
+      </Txt>
+      <Field
+        label="Escribe ELIMINAR para confirmar"
+        value={typed}
+        onChangeText={setTyped}
+        autoCapitalize="characters"
+        autoCorrect={false}
+      />
+    </Sheet>
   );
 }
 
