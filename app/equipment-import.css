@@ -1,0 +1,7 @@
+.equipment-import-steps { margin: 0 0 8px; padding-left: 22px; list-style: decimal; display: grid; gap: 4px; color: var(--ink); line-height: 1.55; max-width: 880px; }
+.equipment-import-steps li { list-style: decimal; padding-left: 2px; }
+.equipment-upload { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 9px 14px; border: 2px solid var(--ink); border-radius: var(--db-radius-control); background: var(--surface); color: var(--ink); font-weight: 600; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; }
+.equipment-upload.chosen { border-style: dashed; }
+.equipment-upload:hover { background: var(--soft, var(--surface)); }
+.equipment-upload:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.equipment-upload:has(input:disabled) { opacity: 0.6; cursor: not-allowed; }
