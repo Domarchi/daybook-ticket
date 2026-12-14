@@ -16,7 +16,7 @@ persona responsable en Play Console.
 | Paquete | `.aab` firmado con la llave de subida (`./gradlew :app:bundleRelease`). |
 | Política de privacidad | `https://daybook-ticket.vercel.app/privacidad` (cuando se cambie al dominio propio, actualizar la ficha). |
 | Eliminación de cuenta | En la app (Cuenta → Eliminar mi cuenta) y en `https://daybook-ticket.vercel.app/eliminar-cuenta`. |
-| Correo de contacto público | **Pendiente**: el responsable eligió «otro correo» y falta escribirlo (`lib/legal.ts`). |
+| Correo de contacto público | `joaquindomarchi@gmail.com` (elegido por el responsable el 14 dic; también en `lib/legal.ts`). |
 
 ## 2. Prueba cerrada obligatoria (cuenta personal)
 
@@ -69,7 +69,7 @@ Seguridad
 
 **Categoría:** Empresa (Business). **Etiquetas:** soporte, productividad.
 
-**Contacto:** correo de contacto (pendiente, ver sección 1); sitio web `https://daybook-ticket.vercel.app`.
+**Contacto:** `joaquindomarchi@gmail.com`; sitio web `https://daybook-ticket.vercel.app`.
 
 **Gráficos** (en `outputs/app-movil/tienda/`, generados con datos ficticios):
 
