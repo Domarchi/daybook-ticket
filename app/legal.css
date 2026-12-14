@@ -1,0 +1,11 @@
+.legal-shell{min-height:100dvh;background:var(--color-bg);color:var(--color-text);padding:0 clamp(18px,5vw,72px) 48px}
+.legal-top{min-height:88px;display:flex;align-items:center;border-bottom:1px solid var(--color-border)}
+.legal-top>a{display:inline-flex;border-radius:var(--db-radius-control)}
+.legal-main{max-width:720px;margin:0 auto;padding:40px 0}
+.legal-main h1{font-size:var(--db-text-display);line-height:1.15;margin:0 0 8px}
+.legal-main h2{font-size:var(--db-text-heading);margin:32px 0 8px}
+.legal-main p,.legal-main li{font-size:var(--db-text-body);line-height:1.6;color:var(--color-text-soft)}
+.legal-main ul,.legal-main ol{padding-left:22px}
+.legal-main .legal-updated{color:var(--color-text-muted);font-size:var(--db-text-meta)}
+.legal-main .legal-box{border:1px solid var(--color-border);border-radius:var(--db-radius-card);padding:16px 20px;background:var(--color-surface)}
+.legal-main a{color:var(--color-text);text-decoration:underline}
