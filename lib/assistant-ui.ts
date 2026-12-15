@@ -332,3 +332,11 @@ export function recapLines(text: string): { label: string; text: string }[] {
       return label ? { label, text: line.slice(label.length).trim() } : { label: '', text: line };
     });
 }
+
+// The counter stays hidden while there is plenty left: it only warns when few messages remain.
+export const MESSAGES_TO_WARN = 3;
+export const remainingNotice = (remaining: number | null): string => {
+  if (remaining === null || remaining > MESSAGES_TO_WARN) return '';
+  if (remaining <= 0) return 'Hoy ya no te quedan mensajes. ';
+  return remaining === 1 ? 'Te queda 1 mensaje hoy. ' : `Te quedan ${remaining} mensajes hoy. `;
+};
