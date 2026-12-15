@@ -495,3 +495,18 @@
   .client-account a,
   .client-account > button { min-width: var(--touch-target); min-height: var(--touch-target); }
 }
+
+/* «En vivo» and the alerts in the portal's dark header: quiet icons in the header's own colors. */
+.client-account .conversation-sync { color: #a0d8b8; max-width: none; }
+.client-account .ticket-alert-control { background: transparent; border-color: #ffffff2e; color: #cbd0d8; }
+.client-account .ticket-alert-control:hover,
+.client-account .ticket-alert-control.is-open { background: #ffffff14; border-color: #ffffff52; color: #fff; }
+.client-account .ticket-alert-control.is-enabled { color: #efc56e; border-color: #efc56e80; background: #efc56e1a; }
+.client-account .ticket-alerts { text-align: left; color: var(--ink); }
+
+/* The one-line summary under the greeting, and «Apariencia» in Seguridad. */
+.client-summary { margin: 6px 0 0; color: var(--muted); font-size: var(--db-text-body); }
+.client-theme-setting { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; color: var(--ink); font-weight: 600; font-size: var(--db-text-meta); }
+
+/* A followed requirement shows its stage in the list, the same words as «Mis requerimientos». */
+.client-requirement-stage { padding: 4px 10px; border-radius: var(--db-radius-pill); background: var(--db-surface-muted, #f1f1ec); color: var(--ink); font-size: var(--db-text-caption); white-space: nowrap; }

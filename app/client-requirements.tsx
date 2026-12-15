@@ -28,18 +28,25 @@ function useJson<T>(memberId: string, path: string, refreshKey: string | number 
   return state.key === key ? state.value : null;
 }
 
+/** The client's followed requirements, loaded once for the portal: its list and the stage shown on each ticket. */
+export function useOwnFulfillments(memberId: string, refreshKey?: string | number): OwnFulfillment[] | null {
+  return useJson<{ items: OwnFulfillment[] }>(memberId, '/api/fulfillments/mine', refreshKey)?.items ?? null;
+}
+
+/** The stage of a requirement, as «Mis requerimientos» says it: the ticket list shows the same words. */
+export function requirementStageLabel(item: OwnFulfillment): string {
+  return `${requirementName(item.requirement)} · ${STAGE_LABELS[item.stage]}`;
+}
+
 /** "Mis requerimientos" in the client portal: what was asked for, where it is and when it is expected. */
 export function ClientRequirementsList({
-  memberId,
-  refreshKey,
+  items,
   onOpen,
 }: {
-  memberId: string;
-  refreshKey?: string | number;
+  items: OwnFulfillment[] | null;
   onOpen: (ticketId: number) => void;
 }) {
-  const data = useJson<{ items: OwnFulfillment[] }>(memberId, '/api/fulfillments/mine', refreshKey);
-  if (!data?.items.length) return null;
+  if (!items?.length) return null;
   return (
     <section className="own-equipment client-requirements" aria-labelledby="client-requirements-title">
       <h2 id="client-requirements-title">
@@ -47,14 +54,14 @@ export function ClientRequirementsList({
         Mis requerimientos
       </h2>
       <ul>
-        {data.items.map(item => (
+        {items.map(item => (
           <li key={item.ticketId} className={item.overdue ? 'is-late' : ''}>
             <button type="button" onClick={() => onOpen(item.ticketId)}>
               <strong>
                 {number(item.ticketId)} · {item.subject}
               </strong>
               <span>
-                {requirementName(item.requirement)} · {STAGE_LABELS[item.stage]}
+                {requirementStageLabel(item)}
                 {!isFinalStage(item.stage) && item.expectedOn ? ` · para el ${formatDay(item.expectedOn)}` : ''}
               </span>
               {item.overdue && (
