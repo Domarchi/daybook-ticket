@@ -28,14 +28,21 @@ import { TicketChat } from './ticket-chat';
 import { TicketSatisfactionPanel } from './satisfaction';
 import { EmailInboundPanel } from './email-inbound';
 import { PublicTicketProgress } from './public-ticket-progress';
+import { leaveTicket, navigateDesk, parseTicketId } from '@/lib/desk-url';
+import { portalSummary } from '@/lib/portal-summary';
 import { ConfirmEquipmentCard, OwnEquipmentStrip, useOwnEquipmentState } from './own-equipment';
 import { ConfirmContactPhoneCard } from './own-contact-phone';
 import { contactPhoneNeedsConfirmation } from '@/lib/contact-phone';
-import { ClientRequirementsList, ClientRequirementTracking } from './client-requirements';
+import {
+  ClientRequirementsList,
+  ClientRequirementTracking,
+  requirementStageLabel,
+  useOwnFulfillments,
+} from './client-requirements';
 import { REQUIREMENTS } from '@/lib/ticket-category-model';
 import { equipmentLabel } from '@/lib/client-equipment-model';
 
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
@@ -144,10 +151,14 @@ export default function ClientPortal({
   const router = useRouter();
   const searchParams = useSearchParams();
   const [section, setSection] = useState<'tickets' | 'help' | 'security'>('tickets');
-  const [selectedId, setSelectedId] = useState<number | null>(() => {
-    const id = Number(searchParams.get('ticket'));
-    return Number.isSafeInteger(id) && id > 0 ? id : null;
-  });
+  // The open ticket lives in the address, as on the staff desk: Back returns to the list, a reload keeps the
+  // ticket open and its link can be shared (lib/desk-url.ts).
+  const selectedId = parseTicketId(searchParams.get('ticket'));
+  const setSelectedId = (id: number | null) => {
+    if (id === selectedId) return;
+    if (id) navigateDesk({ ticketId: id });
+    else if (selectedId) leaveTicket();
+  };
   const [creating, setCreating] = useState(false);
   const ownEquipmentState = useOwnEquipmentState(data.viewer!.id),
     ownEquipment = ownEquipmentState.items;
@@ -221,6 +232,11 @@ export default function ClientPortal({
   );
   const counts = data.ticketCounts ?? { all: data.tickets.length, active: 0, resolved: 0, closed: 0 };
   const openCount = counts.active;
+  const requirements = useOwnFulfillments(data.viewer!.id, `${accessKey}:${counts.all}:${feedKey ?? ''}`);
+  const requirementByTicket = useMemo(
+    () => new Map((requirements ?? []).map(item => [item.ticketId, item])),
+    [requirements],
+  );
 
   useEffect(() => {
     if (!notice) return;
@@ -400,6 +416,15 @@ export default function ClientPortal({
           </button>
         </nav>
         <div className="client-account">
+          {/* «En vivo» and the alerts sit in the header, as on the team's desk, instead of a row above the page. */}
+          <LiveStatus connection={connection} />
+          <TicketAlerts
+            alerts={alerts}
+            currentTicketId={shown === 'tickets' && !creating ? selectedId : null}
+            onOpen={id => {
+              window.open(workspaceHome(currentWorkspaceId(), id), '_blank', 'noopener,noreferrer');
+            }}
+          />
           <button
             type="button"
             className="profile-security"
@@ -431,22 +456,7 @@ export default function ClientPortal({
       )}
 
       <main className="client-main" id={CONTENT_ID} tabIndex={-1}>
-        <div className="workspace-sync">
-          <WorkspaceSwitcher />
-          <ThemeControl
-            key={data.viewer!.id}
-            memberId={data.viewer!.id}
-            preferred={data.preferences?.theme || 'system'}
-          />
-          <LiveStatus connection={connection} />
-          <TicketAlerts
-            alerts={alerts}
-            currentTicketId={shown === 'tickets' && !creating ? selectedId : null}
-            onOpen={id => {
-              window.open(workspaceHome(currentWorkspaceId(), id), '_blank', 'noopener,noreferrer');
-            }}
-          />
-        </div>
+        <WorkspaceSwitcher />
 
         {shown === 'security' ? (
           <>
@@ -454,6 +464,15 @@ export default function ClientPortal({
               <h1 ref={headingRef} tabIndex={-1}>
                 Seguridad de mi cuenta
               </h1>
+            </div>
+            {/* The theme is a preference of the account: it lives here, not above every page. */}
+            <div className="client-theme-setting">
+              <span>Apariencia</span>
+              <ThemeControl
+                key={data.viewer!.id}
+                memberId={data.viewer!.id}
+                preferred={data.preferences?.theme || 'system'}
+              />
             </div>
             <SecurityCenter
               key={`security:${data.viewer!.id}`}
@@ -762,35 +781,14 @@ export default function ClientPortal({
                 <h1 ref={headingRef} tabIndex={-1}>
                   Hola, {displayName.split(' ')[0]}.
                 </h1>
+                {/* One line instead of three cards, counted as the app does: requirements apart from tickets. */}
+                <p className="client-summary">{portalSummary(openCount, solvedCount(counts), requirements)}</p>
+                {isCompanyManager && <p>Ves tus tickets y los de {companyName || 'tu empresa'}.</p>}
               </div>
               <button className="primary" onClick={newTicket} disabled={busy}>
                 <Plus size={17} />
                 Nuevo ticket
               </button>
-            </div>
-            <div className="client-overview">
-              <div>
-                <span className="client-overview-icon">
-                  <MessageSquare size={21} />
-                </span>
-                <span>
-                  <strong>{openCount}</strong>
-                  <small>Tickets en curso</small>
-                </span>
-              </div>
-              <div>
-                <span className="client-overview-icon resolved">
-                  <CheckCircle2 size={21} />
-                </span>
-                <span>
-                  <strong>{solvedCount(counts)}</strong>
-                  <small>Tickets solucionados</small>
-                </span>
-              </div>
-              <div className="client-overview-help">
-                <ShieldCheck size={22} />
-                <p>{isCompanyManager ? `Tus tickets y los de ${companyName || 'tu empresa'}.` : 'Solo tus tickets.'}</p>
-              </div>
             </div>
             <ConfirmContactPhoneCard
               memberId={data.viewer!.id}
@@ -805,18 +803,6 @@ export default function ClientPortal({
               hasCompany={Boolean(data.viewer!.customerCompanyId)}
               onSaved={ownEquipmentState.reload}
               onNewTicket={newTicket}
-            />
-            <OwnEquipmentStrip items={ownEquipment} />
-            <ClientRequirementsList
-              key={`requirements:${accessKey}`}
-              memberId={data.viewer!.id}
-              refreshKey={counts.all}
-              onOpen={ticketId => {
-                if (busy) return;
-                setSelectedId(ticketId);
-                setCreating(false);
-                setError('');
-              }}
             />
             {data.evolution?.features.organization && (
               <SavedViewPicker
@@ -914,7 +900,14 @@ export default function ClientPortal({
                           {date(ticket.updatedAt)}
                         </small>
                       </span>
-                      <Badge ticket={ticket} />
+                      {requirementByTicket.get(ticket.id) ? (
+                        // A followed requirement says its stage, the same words as «Mis requerimientos».
+                        <span className="client-requirement-stage">
+                          {requirementStageLabel(requirementByTicket.get(ticket.id)!)}
+                        </span>
+                      ) : (
+                        <Badge ticket={ticket} />
+                      )}
                       <ChevronRight size={18} />
                     </button>
                   ))}
@@ -930,6 +923,17 @@ export default function ClientPortal({
                 loading={searchResults.loading}
               />
             </section>
+            {/* Below the list: what was asked for and the person's equipment, each said once. */}
+            <ClientRequirementsList
+              items={requirements}
+              onOpen={ticketId => {
+                if (busy) return;
+                setSelectedId(ticketId);
+                setCreating(false);
+                setError('');
+              }}
+            />
+            <OwnEquipmentStrip items={ownEquipment} />
             <EmailInboundPanel key={`inbound:${data.viewer!.id}`} memberId={data.viewer!.id} />
             {helpAvailable && (
               <button className="client-resource-link" onClick={() => navigate('help')}>
