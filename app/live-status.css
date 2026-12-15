@@ -1,7 +1,13 @@
 .workspace-sync { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
 .conversation-sync { display: inline-flex; align-items: center; gap: 7px; color: #54624e; font-size: var(--db-text-caption); line-height: 1.5; }
-.conversation-sync > span { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #59834d; }
+.conversation-sync > span:not(.conversation-sync-label) { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: #59834d; }
 .conversation-sync.connecting, .conversation-sync.reconnecting { color: #896515; }
-.conversation-sync.connecting > span, .conversation-sync.reconnecting > span { background: #b68a2d; }
+.conversation-sync.connecting > span:not(.conversation-sync-label), .conversation-sync.reconnecting > span:not(.conversation-sync-label) { background: #b68a2d; }
 .conversation-sync.offline { color: #865044; }
-.conversation-sync.offline > span { background: #a4695b; }
+.conversation-sync.offline > span:not(.conversation-sync-label) { background: #a4695b; }
+
+/* In the staff top bar «En vivo» is the dot alone below 1280 px; the words stay for screen readers. */
+.topbar .conversation-sync { flex-shrink: 0; margin-right: 4px; white-space: nowrap; }
+@media (max-width: 1279px) {
+  .topbar .conversation-sync-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+}

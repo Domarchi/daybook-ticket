@@ -37,12 +37,13 @@ export function PushMenu({ push }: { push: WebPushControls }) {
         ref={button}
         type="button"
         className="ticket-alert-control is-enabled ticket-push-menu-button"
+        title="Avisos en este equipo"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen(!open)}
       >
         <Check size={14} aria-hidden="true" />
-        Avisos en este equipo
+        <span className="ticket-alert-label">Avisos en este equipo</span>
         <ChevronDown size={14} aria-hidden="true" />
       </button>
       {open && (

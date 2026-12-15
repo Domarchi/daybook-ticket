@@ -12,7 +12,7 @@ export function LiveStatus({ connection }: { connection: ConnectionStatus }) {
   return (
     <span className={`conversation-sync ${connection}`} role="status">
       <span aria-hidden="true" />
-      {labels[connection]}
+      <span className="conversation-sync-label">{labels[connection]}</span>
     </span>
   );
 }

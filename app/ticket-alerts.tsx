@@ -118,6 +118,7 @@ export function TicketAlerts({
         <button
           type="button"
           data-sound-toggle
+          title={alerts.soundEnabled ? 'Silenciar los avisos' : 'Activar el sonido de los avisos'}
           className={`ticket-alert-control ${alerts.soundEnabled ? 'is-enabled' : ''}`}
           onClick={alerts.toggleSound}
           disabled={alerts.soundPending}
@@ -131,7 +132,9 @@ export function TicketAlerts({
           ) : (
             <VolumeX size={16} aria-hidden="true" />
           )}
-          {alerts.soundPending ? 'Activando…' : alerts.soundEnabled ? 'Silenciar' : 'Activar sonido'}
+          <span className="ticket-alert-label">
+            {alerts.soundPending ? 'Activando…' : alerts.soundEnabled ? 'Silenciar' : 'Activar sonido'}
+          </span>
         </button>
         {alerts.push.status === 'active' ? (
           <PushMenu push={alerts.push} />
@@ -139,6 +142,7 @@ export function TicketAlerts({
           <button
             type="button"
             className="ticket-alert-control ticket-push-enable"
+            title="Activar avisos con la página cerrada"
             onClick={alerts.push.enable}
             disabled={alerts.push.busy}
             aria-busy={alerts.push.busy}
@@ -148,7 +152,9 @@ export function TicketAlerts({
             ) : (
               <Monitor size={16} aria-hidden="true" />
             )}
-            {alerts.push.busy ? 'Activando avisos…' : 'Activar avisos con la página cerrada'}
+            <span className="ticket-alert-label">
+              {alerts.push.busy ? 'Activando avisos…' : 'Activar avisos con la página cerrada'}
+            </span>
           </button>
         ) : alerts.push.status === 'loading' ? (
           <span className="ticket-alert-desktop">
@@ -184,7 +190,7 @@ export function TicketAlerts({
         >
           {/* The name is the visible text plus hidden words, so it always contains what is shown (WCAG 2.5.3). */}
           <Bell size={17} aria-hidden="true" />
-          <span>Avisos</span>
+          <span className="ticket-alert-label">Avisos</span>
           {count > 0 && (
             <span className="ticket-alert-badge">
               <span className="sr-only"> </span>

@@ -20,6 +20,7 @@ export function AttachmentComposer({
       <div className="attachment-toolbar">
         <label
           htmlFor={id}
+          title="Hasta 5 archivos de 10 MB. Imágenes, PDF, texto u Office."
           className={`secondary attachment-picker ${disabled || controls.busy || !controls.configured ? 'is-disabled' : ''}`}
         >
           <Paperclip size={15} />

@@ -42,12 +42,12 @@ test('el plazo se dice corto: minutos, horas, y días con horas', () => {
 test('el chip del plazo tiene el tramo de la barra: normal, cerca desde el 75 %, vencido', () => {
   // Creado hace 1 día, vence en 2 d 21 h: menos de la mitad consumida.
   assert.deepEqual(plazoChip(ticket({ dueAt: minutes(2 * 1440 + 21 * 60) }), now), {
-    texto: '2 d 21 h',
+    texto: 'Vence en 2 d 21 h',
     tramo: 'normal',
   });
   // Creado hace 4 h, vence en 45 min: más del 75 % consumido.
   assert.deepEqual(plazoChip(ticket({ createdAt: minutes(-240), dueAt: minutes(45) }), now), {
-    texto: '45 min',
+    texto: 'Vence en 45 min',
     tramo: 'cerca',
   });
   assert.deepEqual(plazoChip(ticket({ dueAt: minutes(-180) }), now), { texto: 'Vencido hace 3 h', tramo: 'vencido' });

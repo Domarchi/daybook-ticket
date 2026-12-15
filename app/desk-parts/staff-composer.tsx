@@ -142,18 +142,19 @@ export function StaffComposer({
           <ShieldCheck size={15} />
           Nota interna
         </button>
+        {/* In the same row as the tabs, so the field starts one row higher (the picker opens below). */}
+        <details className="ticket-chat-saved-replies">
+          <summary>
+            <Sparkles size={15} />
+            Respuestas guardadas
+          </summary>
+          <SavedReplyPicker
+            replies={savedReplies}
+            busy={false}
+            onInsert={body => edit(message.body ? `${message.body}\n\n${body}` : body)}
+          />
+        </details>
       </div>
-      <details className="ticket-chat-saved-replies">
-        <summary>
-          <Sparkles size={15} />
-          Respuestas guardadas
-        </summary>
-        <SavedReplyPicker
-          replies={savedReplies}
-          busy={false}
-          onInsert={body => edit(message.body ? `${message.body}\n\n${body}` : body)}
-        />
-      </details>
       {bitaDraft && message.kind === 'reply' && (
         <BitaDraft
           ticketId={ticket.id}
