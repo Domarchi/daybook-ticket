@@ -26,7 +26,7 @@ import { TicketPagination } from '../ticket-pagination';
 import { SavedViewPicker } from '../work-organization';
 import {
   PRIORITY,
-  since,
+  updatedLabel,
   SlaChip,
   AssigneeBadge,
   Cifra,
@@ -237,42 +237,45 @@ export function InboxView({
           </button>
         </div>
       </div>
-      <div className="stats">
-        <Stat
-          label="Sin asignar"
-          value={counts.unassigned}
-          icon={<Clock3 size={19} />}
-          detail={counts.unassigned ? 'Esperan un responsable' : 'Todo tiene responsable'}
-          color="amber"
-        />
-        <Stat
-          label="En proceso"
-          value={counts.inProgress}
-          icon={<Inbox size={19} />}
-          detail="Con alguien trabajando en ellos"
-          color="blue"
-        />
-        <Stat
-          label="Solucionados"
-          value={counts.resolved}
-          icon={<CheckCircle2 size={19} />}
-          detail="Tickets solucionados"
-          color="green"
-        />
-        <Stat
-          label="SLA vencido"
-          value={counts.overdue}
-          icon={<Zap size={19} />}
-          detail={counts.overdue ? 'Necesitan tu atención' : 'Todo dentro del plazo'}
-          color="danger"
-          onClick={() => {
-            // The card is the shortcut to the overdue queue, as «SLA vencido» in the rail.
-            if (view !== 'inbox') go('inbox');
-            setQueue('overdue');
-            setSelected([]);
-          }}
-        />
-      </div>
+      {/* The inbox's tabs already count each queue: the cards stay in «Resumen», so the list starts near the top. */}
+      {view === 'overview' && (
+        <div className="stats">
+          <Stat
+            label="Sin asignar"
+            value={counts.unassigned}
+            icon={<Clock3 size={19} />}
+            detail={counts.unassigned ? 'Esperan un responsable' : 'Todo tiene responsable'}
+            color="amber"
+          />
+          <Stat
+            label="En proceso"
+            value={counts.inProgress}
+            icon={<Inbox size={19} />}
+            detail="Con alguien trabajando en ellos"
+            color="blue"
+          />
+          <Stat
+            label="Solucionados"
+            value={counts.resolved}
+            icon={<CheckCircle2 size={19} />}
+            detail="Tickets solucionados"
+            color="green"
+          />
+          <Stat
+            label="SLA vencido"
+            value={counts.overdue}
+            icon={<Zap size={19} />}
+            detail={counts.overdue ? 'Necesitan tu atención' : 'Todo dentro del plazo'}
+            color="danger"
+            onClick={() => {
+              // The card is the shortcut to the overdue queue, as «SLA vencido» in the rail.
+              go('inbox');
+              setQueue('overdue');
+              setSelected([]);
+            }}
+          />
+        </div>
+      )}
       {view === 'overview' ? (
         <>
           <MyAvailabilityPanel key={data.viewer!.id} memberId={data.viewer!.id} />
@@ -332,6 +335,23 @@ export function InboxView({
                   {queue === 'mine' ? 'Mis tickets' : 'SLA vencido'}
                   <span>
                     <Cifra value={counts[queue as 'mine' | 'overdue']} />
+                  </span>
+                </button>
+              )}
+              {/* Only overdue work asks for attention: the shortcut that the «SLA vencido» card used to be. */}
+              {queue !== 'overdue' && counts.overdue > 0 && (
+                <button
+                  className="queue-overdue"
+                  aria-pressed="false"
+                  onClick={() => {
+                    setQueue('overdue');
+                    setSelected([]);
+                  }}
+                >
+                  <Zap size={14} aria-hidden="true" />
+                  SLA vencido
+                  <span>
+                    <Cifra value={counts.overdue} />
                   </span>
                 </button>
               )}
@@ -578,7 +598,7 @@ export function InboxView({
                       <th>Estado</th>
                       <th>Prioridad</th>
                       <th>Responsable</th>
-                      <th>Actualizado</th>
+                      <th>Plazo</th>
                       <th>
                         <span className="sr-only">Abrir ticket</span>
                       </th>
@@ -650,8 +670,8 @@ export function InboxView({
                             </div>
                           </td>
                           <td className="time-cell">
-                            <span>{since(t.updatedAt, now)}</span>
-                            {isActive(t.status) && <SlaChip ticket={t} now={now} />}
+                            {isActive(t.status) ? <SlaChip ticket={t} now={now} /> : <span>—</span>}
+                            <small>{updatedLabel(t.updatedAt, now)}</small>
                           </td>
                           <td>
                             <button

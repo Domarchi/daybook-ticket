@@ -343,3 +343,18 @@ button:not(:disabled):not(.stat-card-link):active {
   font-size: var(--db-text-caption);
   line-height: 1.5;
 }
+
+/* «SLA vencido» in the inbox tabs: only when something is overdue, pushed to the right and in the danger color. */
+.queue-tabs .queue-overdue { margin-left: auto; color: var(--color-danger-text); font-weight: 600; }
+.queue-tabs .queue-overdue > span { background: var(--color-danger-bg); color: var(--color-danger-text); }
+.queue-tabs .queue-overdue > svg { flex-shrink: 0; }
+
+/* From 1024 px the top bar's «Bandeja ›» goes back to the list: the extra link above the ticket is not needed. */
+@media (min-width: 1024px) {
+  .content > .db-view-enter > .back-button { display: none; }
+}
+
+/* With «En vivo» and the alerts in the top bar, the page name gives way: one line, cut with «…» if it must. */
+.topbar .breadcrumbs { min-width: 0; flex: 1 1 auto; }
+.topbar .breadcrumbs > strong, .topbar .breadcrumbs > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .top-actions { flex-shrink: 0; }

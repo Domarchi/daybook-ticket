@@ -51,6 +51,11 @@ export function initials(name: string) {
 export function fmtDate(s: string) {
   return formatDateTime(s, 'compact');
 }
+/** «Actualizado ahora», «Actualizado hace 4 h»: the second line of the inbox's «Plazo» column. */
+export function updatedLabel(s: string, now: number) {
+  const ago = since(s, now);
+  return ago === 'Ahora' ? 'Actualizado ahora' : `Actualizado hace ${ago}`;
+}
 export function since(s: string, now: number) {
   const n = Math.max(0, (now - Date.parse(s)) / 60000);
   return n < 1

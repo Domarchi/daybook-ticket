@@ -92,5 +92,5 @@ export function plazoChip(
   if (minutos === 0) return { texto: 'Vence ahora', tramo: now >= hasta ? 'vencido' : 'cerca' };
   if (minutos < 0) return { texto: `Vencido hace ${duracionCorta(-minutos)}`, tramo: 'vencido' };
   const { barra } = plazoDelTicket(ticket, now);
-  return { texto: duracionCorta(minutos), tramo: barra?.tramo === 'cerca' ? 'cerca' : 'normal' };
+  return { texto: `Vence en ${duracionCorta(minutos)}`, tramo: barra?.tramo === 'cerca' ? 'cerca' : 'normal' };
 }

@@ -452,16 +452,21 @@ test.describe('the support desk', () => {
     await expect(page.getByRole('button', { name: 'Exportar' })).toBeEnabled();
   });
 
-  test('the inbox gives the table the whole width, and the overdue card, in the danger colour, filters the queue', async ({
+  test('the inbox starts with the list, and the overdue card in «Resumen», in the danger colour, filters the queue', async ({
     page,
   }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Bandeja de entrada', level: 1 })).toBeVisible();
-    // No «En foco» panel repeating the overdue count beside the table: the table takes that width.
+    // No «En foco» panel and no summary cards above the list: the queue tabs already count each queue.
     await expect(page.getByRole('heading', { name: 'En foco' })).toHaveCount(0);
-    const table = (await page.locator('.ticket-panel').boundingBox())!;
-    const stats = (await page.locator('.stats').boundingBox())!;
-    expect(Math.abs(table.width - stats.width)).toBeLessThanOrEqual(1);
+    await expect(page.locator('.stats')).toHaveCount(0);
+    // «En vivo» and the alerts are in the top bar, not in a row of their own above the page.
+    await expect(page.locator('.topbar').getByRole('status').filter({ hasText: 'En vivo' })).toBeVisible();
+    await expect(page.locator('.topbar').getByRole('button', { name: /Avisos/ })).toBeVisible();
+    await expectNoSeriousViolations(page, 'Bandeja sin tarjetas de resumen');
+
+    await page.goto('/?view=overview');
+    await expect(page.getByRole('heading', { name: 'Resumen', level: 1 })).toBeVisible();
     // Counts read as plain numbers, not «03».
     const values = await page.locator('.stat-card > strong').allTextContents();
     expect(values).toHaveLength(4);
@@ -477,9 +482,8 @@ test.describe('the support desk', () => {
       return color;
     });
     await expect(overdue.locator('.stat-icon')).toHaveCSS('color', danger);
-    await expectNoSeriousViolations(page, 'Bandeja sin el panel En foco');
 
-    // A real click anywhere on the card (here, on its number) opens the overdue queue.
+    // A real click anywhere on the card (here, on its number) opens the inbox on the overdue queue.
     const number = (await overdue.locator('strong').boundingBox())!;
     await page.mouse.click(number.x + number.width / 2, number.y + number.height / 2);
     await expect(page.locator('.queue-tabs').getByRole('button', { name: /SLA vencido/ })).toHaveAttribute(
@@ -487,8 +491,8 @@ test.describe('the support desk', () => {
       'true',
     );
     // And it is a button for the keyboard too.
-    await page.locator('.queue-tabs').getByRole('button', { name: /Todos/ }).click();
-    await overdue.getByRole('button', { name: 'SLA vencido' }).focus();
+    await page.goto('/?view=overview');
+    await page.locator('.stat-card', { hasText: 'SLA vencido' }).getByRole('button', { name: 'SLA vencido' }).focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('.queue-tabs').getByRole('button', { name: /SLA vencido/ })).toHaveAttribute(
       'aria-pressed',

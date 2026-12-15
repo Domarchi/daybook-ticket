@@ -590,9 +590,10 @@ export default function Desk({
             )}
           </div>
           <div className="top-actions">
-            {/* Late despacio solo mientras hay conexión en vivo (app/adentro.css). */}
-            <span className={connection === 'live' ? 'live-dot is-live' : 'live-dot'} aria-hidden="true" />
             {busy ? 'Guardando cambios…' : error ? 'Revisa el aviso' : ''}
+            {/* «En vivo» and the alerts live in the bar, not in a row of their own above every page. */}
+            <LiveStatus connection={connection} />
+            {data.viewer && <TicketAlerts alerts={alerts} onOpen={openAlert} currentTicketId={ticketId} />}
             <span className="top-separator" />
             <button
               className="icon-button"
@@ -625,10 +626,6 @@ export default function Desk({
           </div>
         </header>
         <div className="content" id={CONTENT_ID} tabIndex={-1}>
-          <div className="workspace-sync">
-            <LiveStatus connection={connection} />
-            {data.viewer && <TicketAlerts alerts={alerts} onOpen={openAlert} currentTicketId={ticketId} />}
-          </div>
           {/* La vista nueva entra con el fundido común (db-view-enter); la key es la vista, no los datos. */}
           <div className="db-view-enter" key={ticketId ? `ticket:${ticketId}` : view}>
             {loading ? (

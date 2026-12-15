@@ -82,7 +82,11 @@
 .ticket-chat .message-editor textarea::placeholder { color: var(--chat-muted); }
 .ticket-chat .message-editor-render { min-height: 48px; padding: 10px 14px; background: transparent; color: var(--chat-ink); }
 .ticket-chat .message-editor-help { padding: 0 14px 7px; font-size: var(--db-text-overline); color: var(--chat-muted); }
-.ticket-chat .ticket-chat-saved-replies { border-bottom: 1px solid var(--chat-line); }
+.ticket-chat .ticket-chat-saved-replies { margin-left: auto; }
+/* «Respuestas guardadas» sits at the end of the tab row; opened, its picker takes the full width below the tabs. */
+.ticket-chat .composer-tabs { flex-wrap: wrap; align-items: center; }
+.ticket-chat .ticket-chat-saved-replies[open] { flex: 1 0 100%; margin: 0 -8px -6px; border-top: 1px solid var(--chat-line); }
+.ticket-chat .ticket-chat-saved-replies[open] > summary { justify-content: flex-end; }
 .ticket-chat-saved-replies summary { display: flex; align-items: center; gap: 7px; cursor: pointer; padding: 8px 14px; color: var(--chat-muted); font-size: var(--db-text-overline); list-style: none; }
 .ticket-chat-saved-replies summary::-webkit-details-marker { display: none; }
 .ticket-chat-saved-replies[open] summary { color: var(--chat-gold); }
@@ -151,3 +155,27 @@
 /* Con movimiento reducido, la conversación no se desliza ni cambia de tamaño con transición. La entrada de un
    mensaje nuevo queda como un fundido corto, sin desplazamiento (app/adentro.css). */
 @media (prefers-reduced-motion: reduce) { .ticket-chat *, .ticket-chat *::before, .ticket-chat *::after { scroll-behavior: auto !important; transition: none !important; } }
+
+/* Phones: the tabs fill the row, so «Respuestas guardadas» keeps a row of its own as before. */
+@media (max-width: 750px) {
+  .ticket-chat .ticket-chat-saved-replies { flex: 1 0 100%; margin: 0 -8px -6px; border-top: 1px solid var(--chat-line); }
+}
+
+/* An open ticket on a computer: the conversation fills the screen below the ticket's title, so the reply box is
+   always in view without scrolling the page (the header above is about 250 px). */
+@media (min-width: 1024px) {
+  .ticket-chat-panel .ticket-chat { height: clamp(480px, calc(100dvh - 250px), 900px); min-height: 0; }
+}
+
+/* A shorter reply box on a computer, so the conversation keeps most of the height:
+   the keyboard hint shows only while writing (it stays the field's description for screen readers), the file
+   limits are said in the picker's tooltip, and «Adjuntar archivos» shares the bottom row with «Enviar». */
+@media (min-width: 1024px) {
+  .ticket-chat .ticket-chat-composer .message-editor:not(:focus-within) .message-editor-help { display: none; }
+  .ticket-chat .ticket-chat-composer .attachment-toolbar > small { display: none; }
+  .ticket-chat .ticket-chat-composer { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .ticket-chat .ticket-chat-composer > * { grid-column: 1 / -1; }
+  .ticket-chat .ticket-chat-composer > .attachment-composer { grid-column: 1; align-self: center; padding-right: 0 !important; }
+  .ticket-chat .ticket-chat-composer > .composer-footer { grid-column: 2; }
+  .ticket-chat .ticket-chat-composer > .attachment-composer ~ .draft-notice { grid-column: 1 / -1; }
+}
