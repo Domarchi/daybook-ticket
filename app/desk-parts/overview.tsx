@@ -1,4 +1,5 @@
 'use client';
+import { departmentBars } from '@/lib/department-bars';
 import { CheckCircle2, ChevronRight } from 'lucide-react';
 import { solvedCount } from '../../lib/ticket-status';
 import { countOf } from '../../lib/plural';
@@ -20,24 +21,20 @@ export function Overview({ data, now, onOpen }: { data: Workspace; now: number; 
           <span>Todos los tickets</span>
         </div>
         <div className="bar-chart">
-          {[
-            ...new Set([...data.settings.departments, ...(data.ticketDepartments ?? []).map(item => item.department)]),
-          ].map(d => {
-            const n = data.ticketDepartments?.find(item => item.department === d)?.total ?? 0;
-            return (
-              <div className="bar-row" key={d}>
-                <div>
-                  <span>{d}</span>
-                  <strong>{n}</strong>
-                </div>
-                <div className="bar-track">
-                  {/* Todo el ancho, escalado a su parte: se llena al abrir con transform (app/adentro.css). */}
-                  {/* Una sola medida, un solo color: el dorado de la marca (claro y oscuro, app/adentro.css). */}
-                  <span style={{ transform: `scaleX(${total ? n / total : 0})` }} />
-                </div>
+          {departmentBars(data.ticketDepartments).map(({ department: d, total: n }) => (
+            <div className="bar-row" key={d}>
+              <div>
+                <span>{d}</span>
+                <strong>{n}</strong>
               </div>
-            );
-          })}
+              <div className="bar-track">
+                {/* Todo el ancho, escalado a su parte: se llena al abrir con transform (app/adentro.css). */}
+                {/* Una sola medida, un solo color: el dorado de la marca (claro y oscuro, app/adentro.css). */}
+                <span style={{ transform: `scaleX(${total ? n / total : 0})` }} />
+              </div>
+            </div>
+          ))}
+          {!departmentBars(data.ticketDepartments).length && <p className="panel-help">Aún no hay tickets.</p>}
         </div>
       </section>
       <section className="panel">

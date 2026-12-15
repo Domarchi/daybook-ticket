@@ -120,7 +120,14 @@ export function SectionView({
         </>
       ) : view === 'knowledge' ? (
         <>
-          <PageTitle title="Conocimiento" subtitle="Guías revisadas y versiones compartidas con cada empresa." />
+          <PageTitle
+            title="Conocimiento"
+            subtitle={
+              data.evolution?.features.knowledge
+                ? 'Guías revisadas y versiones compartidas con cada empresa.'
+                : 'Respuestas guardadas y guías del equipo.'
+            }
+          />
           {isAdmin && <SavedRepliesManager replies={data.savedReplies || []} busy={busy} run={run} />}
           <div>
             {data.evolution?.features.knowledge ? (
@@ -132,7 +139,11 @@ export function SectionView({
                 administrator={isAdmin}
               />
             ) : (
-              <LegacyKnowledgePanel key={`${accessKey}:knowledge-paused`} memberId={data.viewer!.id} />
+              <LegacyKnowledgePanel
+                key={`${accessKey}:knowledge-paused`}
+                memberId={data.viewer!.id}
+                hideWhenEmpty={isAdmin}
+              />
             )}
           </div>
         </>

@@ -8,7 +8,9 @@ export async function GET(request: Request) {
     const access = requireStaff(await requireAccess(request));
     try {
       const params = new URL(request.url).searchParams;
-      return json(await getContactPage(access, parseSearchLimit(params.get('limit')), params.get('cursor')));
+      return json(
+        await getContactPage(access, parseSearchLimit(params.get('limit')), params.get('cursor'), params.get('q')),
+      );
     } catch (error) {
       if (error instanceof SearchQueryError) throw new ApiError(400, error.message);
       throw error;
