@@ -1,6 +1,10 @@
 /* Equipos (F6-A2). Colours come from tokens, so light and dark need no separate rules. */
 .equipment-panel { display: grid; gap: 20px; min-width: 0; }
-.equipment-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.equipment-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+/* Search and the two buttons share the first line; the filters go below, so nothing is left alone on a line. */
+.equipment-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.equipment-toolbar > .equipment-filters { grid-column: 1 / -1; justify-self: start; max-width: 100%; }
+.equipment-toolbar > .equipment-search { max-width: 520px; }
 .equipment-search { position: relative; flex: 1 1 280px; display: flex; align-items: center; }
 .equipment-search > svg { position: absolute; left: 12px; color: var(--color-text-muted); pointer-events: none; }
 .equipment-search input { width: 100%; min-height: var(--touch-target); padding: 10px 12px 10px 36px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--db-text-body); }
@@ -14,11 +18,10 @@
 .equipment-list .section-head, .equipment-missing .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .equipment-list .section-head h2, .equipment-missing .section-head h2 { display: inline-flex; align-items: center; gap: 8px; font-size: var(--db-text-emphasis); }
 .equipment-list .section-head > span, .equipment-missing .section-head > span { color: var(--color-text-muted); font-size: var(--db-text-meta); }
-.equipment-rows, .equipment-client-list { list-style: none; margin: 0; padding: 0; }
-.equipment-row, .equipment-client-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 20px; border-top: 1px solid var(--color-border); }
-.equipment-identity, .equipment-client-list li > div { display: grid; gap: 4px; min-width: 0; }
-.equipment-identity strong { font-size: var(--db-text-body); letter-spacing: .3px; color: var(--color-text); }
-.equipment-identity span, .equipment-client-list span, .equipment-client-list small { font-size: var(--db-text-meta); color: var(--color-text-muted); overflow-wrap: anywhere; }
+.equipment-client-list { list-style: none; margin: 0; padding: 0; }
+.equipment-client-list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 20px; border-top: 1px solid var(--color-border); }
+.equipment-client-list li > div { display: grid; gap: 4px; min-width: 0; }
+.equipment-client-list span, .equipment-client-list small { font-size: var(--db-text-meta); color: var(--color-text-muted); overflow-wrap: anywhere; }
 .equipment-client-list strong { font-size: var(--db-text-body); color: var(--color-text); }
 .equipment-assign { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .equipment-assign select { min-height: var(--touch-target); min-width: 190px; padding: 8px 10px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--db-text-meta); }
@@ -30,14 +33,17 @@
 .equipment-form .form-footer { grid-column: 1 / -1; }
 .equipment-panel .panel-help { padding: 0 20px 18px; }
 @media (max-width: 750px) {
-  .equipment-row, .equipment-client-list li { flex-direction: column; align-items: stretch; padding: 14px 16px; }
+  .equipment-client-list li { flex-direction: column; align-items: stretch; padding: 14px 16px; }
   .equipment-assign { width: 100%; }
   .equipment-assign label, .equipment-assign select { flex: 1; min-width: 0; width: 100%; }
   .equipment-form { grid-template-columns: 1fr; padding: 16px; }
   .equipment-search input, .equipment-form input, .equipment-form select, .equipment-assign select { font-size: var(--db-text-emphasis); }
   .equipment-filters { width: 100%; }
   .equipment-filters button { flex: 1; }
-  .equipment-toolbar > .primary { width: 100%; justify-content: center; }
+  .equipment-toolbar { grid-template-columns: 1fr; }
+  .equipment-toolbar > .equipment-search { max-width: none; }
+  .equipment-actions { width: 100%; }
+  .equipment-actions > button { flex: 1; justify-content: center; }
 }
 /* F6-A2b: the client's equipment in the portal and the equipment of a ticket */
 .own-equipment { display: grid; gap: 10px; margin: 0 0 20px; padding: 16px 18px; border: 1px solid var(--color-border); border-radius: var(--db-radius-card); background: var(--color-surface); }
@@ -53,9 +59,6 @@
 .ticket-equipment strong { font-size: var(--db-text-meta); color: var(--color-text); }
 .ticket-equipment small { font-size: var(--db-text-caption); color: var(--color-text-muted); }
 /* F6-A3: give equipment up, reactivate it, and its history */
-.equipment-row { flex-direction: column; align-items: stretch; gap: 8px; }
-.equipment-row-main { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
-.equipment-row.is-archived .equipment-identity strong { color: var(--color-text-muted); }
 .equipment-row-tools { display: flex; flex-wrap: wrap; gap: 16px; }
 .equipment-row-tools .text-button { min-height: var(--touch-target); }
 .equipment-confirm { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--color-danger-border); border-radius: var(--radius-md); background: var(--color-danger-bg); }
@@ -71,7 +74,6 @@
 .equipment-history a:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
 .equipment-history .panel-help { padding: 0; margin: 0; }
 @media (max-width: 750px) {
-  .equipment-row-main { flex-direction: column; align-items: stretch; }
   .equipment-confirm > div > button { flex: 1 1 auto; }
 }
 /* «Confirma tu equipo» in the client portal (Fase 7, L4). Theme tokens only. */

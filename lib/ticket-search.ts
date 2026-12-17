@@ -36,6 +36,11 @@ export interface TicketContact {
   name: string;
   total: number;
   active: number;
+  /** From the person's membership in this workspace, when the requester has one. */
+  companyName: string | null;
+  phone: string | null;
+  /** IDs of the active equipment assigned to them. */
+  equipment: string[];
 }
 export interface ContactPage {
   items: TicketContact[];
@@ -189,12 +194,22 @@ export async function getContactPage(
   access: AccessContext,
   limit = 50,
   cursor: string | null = null,
+  query: string | null = null,
 ): Promise<ContactPage> {
   if (access.role === 'client') throw new ApiError(403, 'El directorio está disponible solo para el equipo.');
   if (cursor && (cursor.length > 254 || /[\u0000-\u001f]/.test(cursor)))
     throw new ApiError(400, 'La página solicitada no es válida.');
-  const scope = scopeFor(access),
-    countValues = [...scope.values];
+  const text = query?.trim() ?? '';
+  if (text.length > 120 || /[\u0000-\u001f]/.test(text)) throw new ApiError(400, 'La búsqueda no es válida.');
+  const scope = scopeFor(access);
+  // Name, email or the company of the person's membership; the pattern is literal (no wildcards from the user).
+  if (text) {
+    const pattern = scope.bind(literalSearchPattern(text));
+    scope.sql += ` AND (concat_ws(' ',t."requesterName",t."requesterEmail") ILIKE ${pattern} ESCAPE E'\\\\' OR EXISTS (
+      SELECT 1 FROM members sm JOIN "customerCompanies" sc ON sc.id=sm."customerCompanyId" AND sc."ownerId"=sm."ownerId"
+      WHERE sm."ownerId"=t."ownerId" AND lower(sm.email)=lower(t."requesterEmail") AND sc.name ILIKE ${pattern} ESCAPE E'\\\\'))`;
+  }
+  const countValues = [...scope.values];
   const boundary = cursor ? ` HAVING t."requesterEmail">${scope.bind(cursor)}` : '';
   const size = scope.bind(limit + 1);
   const [result, count] = await Promise.all([
@@ -204,13 +219,38 @@ export async function getContactPage(
       FROM tickets t WHERE ${scope.sql} GROUP BY t."requesterEmail"${boundary} ORDER BY t."requesterEmail" LIMIT ${size}`,
       )
       .bind(...scope.values)
-      .all<TicketContact>(),
+      .all<Pick<TicketContact, 'email' | 'name' | 'total' | 'active'>>(),
     db()
       .prepare(`SELECT count(DISTINCT t."requesterEmail")::int AS total FROM tickets t WHERE ${scope.sql}`)
       .bind(...countValues)
       .first<{ total: number }>(),
   ]);
-  const items = result.results.slice(0, limit);
+  const page = result.results.slice(0, limit);
+  const people = new Map<string, { companyName: string | null; phone: string | null; equipment: string[] | null }>();
+  if (page.length) {
+    // Company, phone and equipment of the requesters who are members of this workspace (one query per page).
+    const found = await db()
+      .prepare(
+        `SELECT lower(m.email) AS email,c.name AS "companyName",m.phone,
+          (SELECT array_agg(a."assetTag" ORDER BY a."assetTag") FROM "customerAssets" a
+            WHERE a."ownerId"=m."ownerId" AND a."assignedContactMemberId"=m.id AND NOT a.archived AND a."assetTag" IS NOT NULL) AS equipment
+        FROM members m LEFT JOIN "customerCompanies" c ON c.id=m."customerCompanyId" AND c."ownerId"=m."ownerId"
+        WHERE m."ownerId"=$1 AND m.role='client' AND m.status<>'revoked'
+          AND lower(m.email) IN (SELECT lower(value) FROM json_array_elements_text($2::json))`,
+      )
+      .bind(access.ownerId, JSON.stringify(page.map(item => item.email)))
+      .all<{ email: string; companyName: string | null; phone: string | null; equipment: string[] | null }>();
+    for (const row of found.results) people.set(row.email, row);
+  }
+  const items = page.map(item => {
+    const person = people.get(item.email.toLowerCase());
+    return {
+      ...item,
+      companyName: person?.companyName ?? null,
+      phone: person?.phone ?? null,
+      equipment: person?.equipment ?? [],
+    };
+  });
   return {
     items,
     total: count?.total ?? 0,

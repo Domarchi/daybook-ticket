@@ -1,0 +1,83 @@
+/* Administración (grupo 3 del pulido): compact read-only tables with a search box, and one row opened at a time
+   for changes. Colours come from tokens, so light and dark need no separate rules. */
+.admin-list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--color-border); }
+.admin-search { position: relative; flex: 1 1 260px; display: flex; align-items: center; max-width: 420px; }
+.admin-search > svg { position: absolute; left: 12px; color: var(--color-text-muted); pointer-events: none; }
+.admin-search input { width: 100%; min-height: var(--touch-target); padding: 9px 12px 9px 36px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-surface); color: var(--color-text); font: inherit; font-size: var(--db-text-body); }
+.admin-search input::placeholder { color: var(--color-text-muted); }
+.admin-search input:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+
+.admin-table-scroll { overflow-x: auto; }
+.admin-table { width: 100%; border-collapse: collapse; text-align: left; font-size: var(--db-text-meta); color: var(--color-text); }
+.admin-table thead th { padding: 11px 16px; background: var(--color-bg); font-size: var(--db-text-caption); font-weight: var(--db-weight-semibold); color: var(--color-text-muted); border-bottom: 1px solid var(--color-border); white-space: nowrap; }
+.admin-table tbody th, .admin-table td { padding: 9px 16px; border-bottom: 1px solid var(--color-border); vertical-align: middle; text-align: left; font-weight: inherit; }
+.admin-table tbody th strong, .admin-table td strong { display: block; font-size: var(--db-text-body); font-weight: var(--db-weight-semibold); color: var(--color-text); letter-spacing: .2px; }
+.admin-table small, .admin-table td > a { display: block; margin-top: 2px; font-size: var(--db-text-caption); color: var(--color-text-muted); overflow-wrap: anywhere; }
+.admin-table td > a:hover { color: var(--color-accent); }
+.admin-table td:last-child { width: 1%; white-space: nowrap; text-align: right; }
+.admin-table .text-button { min-height: var(--touch-target); font-size: var(--db-text-meta); }
+.admin-muted { color: var(--color-text-muted); }
+.admin-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.admin-tags > span { padding: 2px 7px; border: 1px solid var(--color-border); border-radius: var(--radius-sm, 6px); background: var(--color-bg); font-size: var(--db-text-caption); letter-spacing: .3px; white-space: nowrap; }
+.admin-detail-row > td { padding: 0 16px 16px; background: var(--color-bg); text-align: left !important; white-space: normal !important; width: auto !important; }
+tbody.is-open > tr:first-child > * { background: var(--color-bg); border-bottom-color: transparent; }
+
+/* Contactos */
+.contact-table td:first-child { min-width: 200px; }
+.contact-table td:nth-child(3) { white-space: nowrap; }
+
+/* Equipos */
+.equipment-table tbody th { white-space: nowrap; }
+.equipment-table tbody.is-archived > tr:first-child > * { color: var(--color-text-muted); }
+.equipment-table tbody.is-archived strong { color: var(--color-text-muted); }
+.equipment-missing-serial { color: var(--color-danger-text); }
+.equipment-detail { display: grid; gap: 12px; padding-top: 12px; }
+.equipment-detail .equipment-assign label { display: flex; align-items: center; gap: 8px; font-size: var(--db-text-meta); color: var(--color-text); }
+
+/* Registro por formulario, switched off and without answers: one line. */
+.access-requests-folded { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 18px 23px; margin-bottom: 25px; }
+.access-requests-folded h2 { font-size: var(--db-text-emphasis); color: var(--color-text); }
+.access-requests-folded p { margin-top: 4px; font-size: var(--db-text-meta); color: var(--color-text-muted); }
+.access-requests-folded .secondary { min-height: var(--touch-target); }
+.kr-empty-paused { display: flex; align-items: center; gap: 10px; }
+
+/* Equipo y clientes: the directory */
+.access-list-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; flex: 1; }
+.access-list-tools .admin-search { max-width: 340px; }
+.access-table { min-width: 680px; table-layout: auto; }
+.access-table td { padding-top: 13px; padding-bottom: 13px; }
+.access-table td:last-child { width: 1%; white-space: nowrap; text-align: right; }
+.access-table td:nth-child(3) small { display: block; margin-top: 4px; font-size: var(--db-text-caption); color: var(--muted, #69717c); }
+.access-table td:nth-child(4) small { display: block; margin-top: 6px; }
+.access-table .access-edit { min-height: 42px; font-size: var(--db-text-meta); color: var(--accent, #805a0e); }
+.access-member.is-open > tr:first-child > td { background: var(--color-bg); border-bottom-color: transparent; }
+.access-table .admin-detail-row > td { padding: 4px 23px 20px; }
+.access-edit-panel { display: grid; gap: 14px; }
+.access-edit-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 20px; }
+.access-edit-fields > label, .access-edit-company { display: grid; gap: 6px; font-size: var(--db-text-caption); color: var(--color-text-muted); }
+.access-edit-company .member-company-editor { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; }
+.access-edit-panel .access-row-actions { flex-wrap: wrap; gap: 4px 18px; }
+
+/* On a phone each row becomes a small card: name and action on top, the rest below with its label. */
+@media (max-width: 750px) {
+  .equipment-panel > * { min-width: 0; }
+  .admin-table, .access-table, .admin-table tbody, .access-table tbody { display: block; width: 100%; min-width: 0 !important; }
+  .admin-table thead, .access-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .admin-table tbody tr:not(.admin-detail-row), .access-table tbody tr:not(.admin-detail-row) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 16px; border-bottom: 1px solid var(--color-border); }
+  .admin-table tbody tr:not(.admin-detail-row) > *, .access-table tbody tr:not(.admin-detail-row) > td { display: block; grid-column: 1 / -1; padding: 0 !important; border: 0; text-align: left; width: auto; white-space: normal; }
+  .admin-table tbody tr:not(.admin-detail-row) > :first-child, .access-table tbody tr:not(.admin-detail-row) > td:first-child { grid-column: 1; grid-row: 1; }
+  .admin-table tbody tr:not(.admin-detail-row) > :last-child, .access-table tbody tr:not(.admin-detail-row) > td:last-child { grid-column: 2; grid-row: 1; align-self: start; text-align: right; }
+  .admin-table td[data-label]::before, .access-table td[data-label]::before { content: attr(data-label) ': '; color: var(--color-text-muted); font-size: var(--db-text-caption); }
+  .admin-table td[data-label] > small, .access-table td[data-label] > small { display: inline; margin-left: 6px; }
+  .admin-table td[data-label] > a, .access-table td[data-label] > a { display: inline; }
+  .admin-table td[data-label] > .admin-tags { display: inline-flex; vertical-align: middle; }
+  tbody.is-open > tr:first-child, .access-member.is-open > tr:first-child { background: var(--color-bg); }
+  tbody.is-open > tr:first-child > *, .access-member.is-open > tr:first-child > td { background: transparent; }
+  .admin-detail-row, .admin-detail-row > td { display: block; }
+  .access-table .admin-detail-row > td, .admin-detail-row > td { padding: 4px 16px 16px; }
+  .admin-list-tools { padding: 12px 16px; }
+  .admin-search, .access-list-tools .admin-search { max-width: none; }
+  .access-list-tools { justify-content: stretch; }
+  .access-list-tools > * { flex: 1 1 100%; }
+  .admin-search input { font-size: var(--db-text-emphasis); }
+}

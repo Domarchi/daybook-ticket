@@ -12,6 +12,7 @@ import {
   Mail,
   Plus,
   RefreshCw,
+  Search,
   ShieldCheck,
   UserPlus,
   Users,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { MailStatus, Member, MemberRole, Workspace } from '../lib/types';
 import './access-panel.css';
+import './admin-lists.css';
 import { CompaniesPanel, MemberCompanyEditor } from './team-tools';
 import { EQUIPMENT_KINDS } from '../lib/client-equipment-model';
 import { contactPhoneHref } from '../lib/contact-phone';
@@ -28,6 +30,7 @@ import { PendingInvitationsPanel } from './invitation-links';
 import { AccessRequestsPanel } from './access-requests-panel';
 import { invitationState, invitationStateLabel } from '../lib/invitation-links-model';
 import { workspaceStorageKey } from '../lib/workspace-client';
+import { filterDirectory } from '../lib/access-directory';
 import {
   INVITE_DRAFT_KEY,
   clearInviteDraft,
@@ -83,6 +86,9 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
       : 'client',
   );
   const [filter, setFilter] = useState('all');
+  const [search, setSearch] = useState('');
+  // One person at a time is open for changes; the list itself is read-only so a role is never changed by accident.
+  const [editing, setEditing] = useState<string | null>(null);
   // The one link on screen: an invitation, or a password reset link (Fase 7). Both are shown only once.
   const [invitation, setInvitation] = useState<{
     memberId: string;
@@ -97,13 +103,9 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
   const canManage = (member: Member) =>
     member.role !== 'owner' && member.id !== data.viewer?.id && (isOwner || member.role !== 'admin');
   const roles: MemberRole[] = isOwner ? ['client', 'agent', 'admin'] : ['client', 'agent'];
-  const rows = data.members.filter(
-    member =>
-      filter === 'all' ||
-      (filter === 'staff' && member.role !== 'client') ||
-      (filter === 'client' && member.role === 'client') ||
-      (filter === 'invited' && member.status === 'invited'),
-  );
+  const companyNames = new Map((data.companies || []).map(company => [company.id, company.name]));
+  const needle = search.trim();
+  const rows = filterDirectory(data.members, { filter, search, companyNames });
 
   const forgetDraft = () => {
     clearInviteDraft(sessionDraftStorage(), workspaceStorageKey(INVITE_DRAFT_KEY));
@@ -515,16 +517,29 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
       <section className="panel">
         <div className="access-list-head">
           <h2>Directorio de accesos</h2>
-          <select
-            aria-label="Filtrar personas por rol"
-            value={filter}
-            onChange={event => setFilter(event.target.value)}
-          >
-            <option value="all">Todas las personas</option>
-            <option value="staff">Equipo</option>
-            <option value="client">Clientes</option>
-            <option value="invited">Invitaciones pendientes</option>
-          </select>
+          <div className="access-list-tools">
+            <label className="admin-search">
+              <Search size={16} aria-hidden="true" />
+              <span className="sr-only">Buscar persona</span>
+              <input
+                type="search"
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+                placeholder="Buscar por nombre, correo o empresa"
+                maxLength={120}
+              />
+            </label>
+            <select
+              aria-label="Filtrar personas por rol"
+              value={filter}
+              onChange={event => setFilter(event.target.value)}
+            >
+              <option value="all">Todas las personas</option>
+              <option value="staff">Equipo</option>
+              <option value="client">Clientes</option>
+              <option value="invited">Invitaciones pendientes</option>
+            </select>
+          </div>
         </div>
         <div className="access-table-scroll">
           <table className="access-table">
@@ -532,147 +547,192 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
               <tr>
                 <th>Persona</th>
                 <th>Rol</th>
-                <th>Empresa y visibilidad</th>
+                <th>Empresa</th>
                 <th>Estado</th>
-                <th>Acciones</th>
+                <th>
+                  <span className="sr-only">Acciones</span>
+                </th>
               </tr>
             </thead>
-            <tbody>
-              {rows.map(member => (
-                <tr key={member.id}>
-                  <td>
-                    <strong>
-                      {member.name}
-                      {member.id === data.viewer?.id && <span className="access-you">Tú</span>}
-                    </strong>
-                    <small>{member.email}</small>
-                    {member.role === 'client' && (
-                      <small className="access-phone">
-                        {member.phone ? (
-                          <>
-                            <a href={contactPhoneHref(member.phone)}>{member.phone}</a>
-                            {!member.phoneConfirmedAt && ' · sin confirmar'}
-                          </>
-                        ) : (
-                          'Sin celular de contacto'
-                        )}
-                      </small>
-                    )}
-                    {member.isTest && <span className="status pending">Cuenta de prueba</span>}
-                  </td>
-                  <td>
-                    {canManage(member) ? (
-                      <select
-                        aria-label={`Rol de ${member.name}`}
-                        value={member.role}
-                        disabled={busy || member.status === 'revoked'}
-                        onChange={event => update(member, { role: event.target.value as MemberRole })}
-                      >
-                        {roles.map(role => (
-                          <option key={role} value={role}>
-                            {ROLE_LABELS[role]}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
+            {rows.map(member => {
+              const open = editing === member.id && canManage(member);
+              const state = invitationState(member, now);
+              return (
+                <tbody key={member.id} className={`access-member${open ? ' is-open' : ''}`}>
+                  <tr>
+                    <td>
+                      <strong>
+                        {member.name}
+                        {member.id === data.viewer?.id && <span className="access-you">Tú</span>}
+                      </strong>
+                      <small>{member.email}</small>
+                      {member.role === 'client' && (
+                        <small className="access-phone">
+                          {member.phone ? (
+                            <>
+                              <a href={contactPhoneHref(member.phone)}>{member.phone}</a>
+                              {!member.phoneConfirmedAt && ' · sin confirmar'}
+                            </>
+                          ) : (
+                            'Sin celular de contacto'
+                          )}
+                        </small>
+                      )}
+                      {member.isTest && <span className="status pending">Cuenta de prueba</span>}
+                    </td>
+                    <td data-label="Rol">
                       <span className="access-role">
-                        <ShieldCheck size={14} />
+                        <ShieldCheck size={14} aria-hidden="true" />
                         {ROLE_LABELS[member.role]}
                       </span>
-                    )}
-                  </td>
-                  <td>
-                    {member.role === 'client' ? (
-                      <MemberCompanyEditor
-                        key={`${member.id}:${member.customerCompanyId}:${member.companyAccess}`}
-                        member={member}
-                        companies={data.companies || []}
-                        busy={busy}
-                        run={run}
-                      />
-                    ) : (
-                      <span className="access-protected">Equipo Daybook</span>
-                    )}
-                  </td>
-                  <td>
-                    <span className={`access-status ${member.status}`}>{MEMBER_STATUS[member.status]}</span>
-                    {invitationState(member, now) && (
-                      <small
-                        className={`access-invitation-state${invitationState(member, now) === 'expired' ? ' is-expired' : ''}`}
-                      >
-                        {invitationStateLabel(invitationState(member, now)!, member.invitationExpiresAt)}
-                      </small>
-                    )}
-                  </td>
-                  <td>
-                    <div className="access-row-actions">
-                      {canManage(member) && (
+                    </td>
+                    <td data-label="Empresa">
+                      {member.role === 'client' ? (
                         <>
-                          {member.role === 'client' && (
-                            <button
-                              type="button"
-                              className="text-button"
-                              disabled={busy}
-                              onClick={() => update(member, { isTest: !member.isTest })}
-                            >
-                              {member.isTest ? 'Quitar marca de prueba' : 'Marcar como prueba'}
-                            </button>
+                          {companyNames.get(member.customerCompanyId ?? '') ?? (
+                            <span className="admin-muted">Sin empresa</span>
                           )}
-                          {member.status === 'invited' && (
-                            <button className="text-button" disabled={busy} onClick={() => renew(member)}>
-                              Renovar enlace
-                            </button>
-                          )}
-                          {member.status === 'active' && member.hasAccount && (
-                            <button
-                              className="text-button"
-                              disabled={busy}
-                              aria-label={`Crear enlace para nueva contraseña de ${member.name}`}
-                              onClick={() => resetLink(member)}
-                            >
-                              Enlace para nueva contraseña
-                            </button>
-                          )}
-                          {member.status === 'revoked' ? (
-                            <button
-                              className="text-button"
-                              disabled={busy}
-                              onClick={() => update(member, { status: member.hasAccount ? 'active' : 'invited' })}
-                            >
-                              Restaurar acceso
-                            </button>
-                          ) : null}
-                          {member.status === 'revoked' && member.name !== 'Persona eliminada' ? (
-                            <button
-                              className="text-button access-revoke"
-                              disabled={busy}
-                              aria-label={`Eliminar la cuenta de ${member.name} y anonimizar sus datos`}
-                              onClick={() => void erase(member)}
-                            >
-                              Eliminar y anonimizar
-                            </button>
-                          ) : null}
-                          {member.status === 'revoked' ? null : (
-                            <button
-                              className="text-button access-revoke"
-                              disabled={busy}
-                              onClick={() => update(member, { status: 'revoked' })}
-                            >
-                              Revocar acceso
-                            </button>
-                          )}
+                          {member.companyAccess === 'manager' && <small>Ve los tickets de toda la empresa</small>}
                         </>
+                      ) : (
+                        <span className="access-protected">Equipo interno</span>
                       )}
-                      {member.role === 'owner' && <span className="access-protected">Acceso del propietario</span>}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
+                    </td>
+                    <td data-label="Estado">
+                      <span className={`access-status ${member.status}`}>{MEMBER_STATUS[member.status]}</span>
+                      {state && (
+                        <small className={`access-invitation-state${state === 'expired' ? ' is-expired' : ''}`}>
+                          {invitationStateLabel(state, member.invitationExpiresAt)}
+                        </small>
+                      )}
+                    </td>
+                    <td>
+                      {canManage(member) ? (
+                        <button
+                          type="button"
+                          className="text-button access-edit"
+                          aria-expanded={open}
+                          aria-controls={open ? `access-edit-${member.id}` : undefined}
+                          onClick={() => setEditing(open ? null : member.id)}
+                        >
+                          {open ? 'Cerrar' : 'Editar'}
+                          <span className="sr-only">
+                            {open ? ` la edición de ${member.name}` : ` a ${member.name}`}
+                          </span>
+                        </button>
+                      ) : member.role === 'owner' ? (
+                        <span className="access-protected">Propietario</span>
+                      ) : null}
+                    </td>
+                  </tr>
+                  {open && (
+                    <tr className="admin-detail-row">
+                      <td colSpan={5}>
+                        <div
+                          id={`access-edit-${member.id}`}
+                          className="access-edit-panel"
+                          role="group"
+                          aria-label={`Editar a ${member.name}`}
+                        >
+                          <div className="access-edit-fields">
+                            <label>
+                              <span>Rol</span>
+                              <select
+                                aria-label={`Rol de ${member.name}`}
+                                value={member.role}
+                                disabled={busy || member.status === 'revoked'}
+                                onChange={event => update(member, { role: event.target.value as MemberRole })}
+                              >
+                                {roles.map(role => (
+                                  <option key={role} value={role}>
+                                    {ROLE_LABELS[role]}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            {member.role === 'client' && (
+                              <div className="access-edit-company">
+                                <span>Empresa y tickets visibles</span>
+                                <MemberCompanyEditor
+                                  key={`${member.id}:${member.customerCompanyId}:${member.companyAccess}`}
+                                  member={member}
+                                  companies={data.companies || []}
+                                  busy={busy}
+                                  run={run}
+                                />
+                              </div>
+                            )}
+                          </div>
+                          <div className="access-row-actions">
+                            {member.role === 'client' && (
+                              <button
+                                type="button"
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() => update(member, { isTest: !member.isTest })}
+                              >
+                                {member.isTest ? 'Quitar marca de prueba' : 'Marcar como prueba'}
+                              </button>
+                            )}
+                            {member.status === 'invited' && (
+                              <button className="text-button" disabled={busy} onClick={() => renew(member)}>
+                                Renovar enlace
+                              </button>
+                            )}
+                            {member.status === 'active' && member.hasAccount && (
+                              <button
+                                className="text-button"
+                                disabled={busy}
+                                aria-label={`Crear enlace para nueva contraseña de ${member.name}`}
+                                onClick={() => resetLink(member)}
+                              >
+                                Enlace para nueva contraseña
+                              </button>
+                            )}
+                            {member.status === 'revoked' ? (
+                              <button
+                                className="text-button"
+                                disabled={busy}
+                                onClick={() => update(member, { status: member.hasAccount ? 'active' : 'invited' })}
+                              >
+                                Restaurar acceso
+                              </button>
+                            ) : null}
+                            {member.status === 'revoked' && member.name !== 'Persona eliminada' ? (
+                              <button
+                                className="text-button access-revoke"
+                                disabled={busy}
+                                aria-label={`Eliminar la cuenta de ${member.name} y anonimizar sus datos`}
+                                onClick={() => void erase(member)}
+                              >
+                                Eliminar y anonimizar
+                              </button>
+                            ) : null}
+                            {member.status === 'revoked' ? null : (
+                              <button
+                                className="text-button access-revoke"
+                                disabled={busy}
+                                onClick={() => update(member, { status: 'revoked' })}
+                              >
+                                Revocar acceso
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              );
+            })}
           </table>
         </div>
         {rows.length === 0 && (
-          <EmptyState icon={<Users size={22} />} title="Nadie en esta vista" text="No hay personas con este rol." />
+          <EmptyState
+            icon={<Users size={22} />}
+            title="Nadie en esta vista"
+            text={needle ? 'Nadie coincide con la búsqueda.' : 'No hay personas con este rol.'}
+          />
         )}
       </section>
       <div className="info-note access-privacy">

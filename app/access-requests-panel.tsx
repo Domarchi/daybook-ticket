@@ -104,6 +104,8 @@ export function AccessRequestsPanel({
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [copied, setCopied] = useState('');
+  // Off, never connected and with no answers, the whole tool is folded into one line until someone opens it.
+  const [unfolded, setUnfolded] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -183,6 +185,19 @@ export function AccessRequestsPanel({
     ) : null;
 
   const { intake, requests } = data;
+  if (intake.mode === 'off' && !intake.connected && !requests.length && !unfolded && !newKey)
+    return (
+      <section className="panel access-requests-folded" aria-labelledby="access-requests-title">
+        <div>
+          <h2 id="access-requests-title">Registro por formulario</h2>
+          <p>Apagado. Las personas todavía no pueden pedir acceso con un formulario.</p>
+        </div>
+        <button type="button" className="secondary" aria-expanded={false} onClick={() => setUnfolded(true)}>
+          <ClipboardList size={16} aria-hidden="true" />
+          Configurar
+        </button>
+      </section>
+    );
   const counts = Object.fromEntries(
     FILTERS.map(item => [
       item.id,

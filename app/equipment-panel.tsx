@@ -18,6 +18,7 @@ import { workspaceHome } from '../lib/workspace-model';
 import { fmtDate, Status, type DeskRun } from './desk-parts/shared';
 import { ticketNumber } from '@/lib/ticket-number';
 import './equipment-panel.css';
+import './admin-lists.css';
 
 const FILTER_LABELS: Record<EquipmentFilter, string> = {
   all: 'Todos',
@@ -116,6 +117,35 @@ export function EquipmentPanel({
             maxLength={120}
           />
         </label>
+        <div className="equipment-actions">
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => {
+              setForm(form ? null : 'empty');
+              setImporting(false);
+            }}
+          >
+            {form ? <X size={16} /> : <Plus size={16} />}
+            {form ? 'Cerrar formulario' : 'Registrar equipo'}
+          </button>
+          {administrator && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              aria-expanded={importing}
+              onClick={() => {
+                setImporting(!importing);
+                setForm(null);
+              }}
+            >
+              <FileSpreadsheet size={16} aria-hidden="true" />
+              {importing ? 'Cerrar importación' : 'Importar planilla'}
+            </button>
+          )}
+        </div>
         <div className="equipment-filters" role="group" aria-label="Mostrar">
           {(Object.keys(FILTER_LABELS) as EquipmentFilter[]).map(value => (
             <button
@@ -129,33 +159,6 @@ export function EquipmentPanel({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          className="primary"
-          disabled={busy}
-          onClick={() => {
-            setForm(form ? null : 'empty');
-            setImporting(false);
-          }}
-        >
-          {form ? <X size={16} /> : <Plus size={16} />}
-          {form ? 'Cerrar formulario' : 'Registrar equipo'}
-        </button>
-        {administrator && (
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            aria-expanded={importing}
-            onClick={() => {
-              setImporting(!importing);
-              setForm(null);
-            }}
-          >
-            <FileSpreadsheet size={16} aria-hidden="true" />
-            {importing ? 'Cerrar importación' : 'Importar planilla'}
-          </button>
-        )}
       </div>
 
       {importing && <EquipmentImportPanel busy={busy} run={refreshAfter} onClose={() => setImporting(false)} />}
@@ -215,37 +218,51 @@ export function EquipmentPanel({
           />
         )}
         {data && data.equipment.length > 0 && (
-          <ul className="equipment-rows">
-            {data.equipment.map(item => (
-              <EquipmentRow
-                key={`${item.id}:${item.version}`}
-                memberId={memberId}
-                item={item}
-                clients={clientsByCompany.get(item.companyId) ?? []}
-                busy={busy}
-                onArchive={archived =>
-                  refreshAfter(
-                    () =>
-                      request(memberId, `/api/equipment/${item.id}`, 'PATCH', {
-                        expectedVersion: item.version,
-                        archived,
-                      }),
-                    `Equipo ${item.assetTag ?? item.name} ${archived ? 'dado de baja' : 'reactivado'}`,
-                  )
-                }
-                onAssign={assignedMemberId =>
-                  refreshAfter(
-                    () =>
-                      request(memberId, `/api/equipment/${item.id}`, 'PATCH', {
-                        expectedVersion: item.version,
-                        assignedMemberId,
-                      }),
-                    assignedMemberId ? 'Equipo asignado' : 'Equipo liberado',
-                  )
-                }
-              />
-            ))}
-          </ul>
+          <div className="admin-table-scroll">
+            <table className="admin-table equipment-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Tipo y modelo</th>
+                  <th>Serie</th>
+                  <th>Empresa</th>
+                  <th>Asignado a</th>
+                  <th>
+                    <span className="sr-only">Acciones</span>
+                  </th>
+                </tr>
+              </thead>
+              {data.equipment.map(item => (
+                <EquipmentRow
+                  key={`${item.id}:${item.version}`}
+                  memberId={memberId}
+                  item={item}
+                  clients={clientsByCompany.get(item.companyId) ?? []}
+                  busy={busy}
+                  onArchive={archived =>
+                    refreshAfter(
+                      () =>
+                        request(memberId, `/api/equipment/${item.id}`, 'PATCH', {
+                          expectedVersion: item.version,
+                          archived,
+                        }),
+                      `Equipo ${item.assetTag ?? item.name} ${archived ? 'dado de baja' : 'reactivado'}`,
+                    )
+                  }
+                  onAssign={assignedMemberId =>
+                    refreshAfter(
+                      () =>
+                        request(memberId, `/api/equipment/${item.id}`, 'PATCH', {
+                          expectedVersion: item.version,
+                          assignedMemberId,
+                        }),
+                      assignedMemberId ? 'Equipo asignado' : 'Equipo liberado',
+                    )
+                  }
+                />
+              ))}
+            </table>
+          </div>
         )}
       </section>
 
@@ -307,91 +324,119 @@ function EquipmentRow({
   onAssign: (assignedMemberId: string | null) => Promise<boolean>;
   onArchive: (archived: boolean) => Promise<boolean>;
 }) {
+  const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState(item.assignedMemberId ?? '');
   const [confirming, setConfirming] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const changed = choice !== (item.assignedMemberId ?? '');
   const label = item.assetTag ?? item.name;
-  const historyId = `equipment-history-${item.id}`;
+  const historyId = `equipment-history-${item.id}`,
+    detailId = `equipment-detail-${item.id}`;
   return (
-    <li className={`equipment-row${item.archived ? ' is-archived' : ''}`}>
-      <div className="equipment-row-main">
-        <div className="equipment-identity">
+    <tbody className={`equipment-row${item.archived ? ' is-archived' : ''}${open ? ' is-open' : ''}`}>
+      <tr>
+        <th scope="row">
           <strong>{item.assetTag ?? 'Sin ID'}</strong>
-          <span>
-            {item.category}
-            {item.model ? ` · ${item.model}` : ''}
-            {item.serial ? ` · Serie ${item.serial}` : ' · Falta la serie'} · {item.companyName}
-            {item.archived ? ' · Dado de baja' : ''}
-          </span>
-        </div>
-        {item.archived ? (
-          <div className="equipment-assign">
-            <button type="button" className="secondary" disabled={busy} onClick={() => void onArchive(false)}>
-              Reactivar<span className="sr-only"> {label}</span>
-            </button>
-          </div>
-        ) : (
-          <form
-            className="equipment-assign"
-            onSubmit={(event: FormEvent) => {
-              event.preventDefault();
-              if (changed) void onAssign(choice || null);
-            }}
+          {item.archived && <small>Dado de baja</small>}
+        </th>
+        <td data-label="Tipo">
+          {item.category}
+          {item.model && <small>{item.model}</small>}
+        </td>
+        <td data-label="Serie">{item.serial || <span className="equipment-missing-serial">Falta la serie</span>}</td>
+        <td data-label="Empresa">{item.companyName}</td>
+        <td data-label="Asignado a">{item.assignedName ?? <span className="admin-muted">Sin asignar</span>}</td>
+        <td>
+          <button
+            type="button"
+            className="text-button"
+            aria-expanded={open}
+            aria-controls={open ? detailId : undefined}
+            onClick={() => setOpen(value => !value)}
           >
-            <label>
-              <span className="sr-only">Asignado a {label}</span>
-              <select value={choice} onChange={event => setChoice(event.target.value)} disabled={busy}>
-                <option value="">Sin asignar</option>
-                {clients.map(client => (
-                  <option key={client.id} value={client.id}>
-                    {client.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button className="secondary" disabled={busy || !changed}>
-              Guardar<span className="sr-only"> asignación de {label}</span>
-            </button>
-          </form>
-        )}
-      </div>
-      <div className="equipment-row-tools">
-        <button
-          type="button"
-          className="text-button"
-          aria-expanded={historyOpen}
-          aria-controls={historyOpen ? historyId : undefined}
-          onClick={() => setHistoryOpen(value => !value)}
-        >
-          {historyOpen ? 'Ocultar historial' : 'Ver historial'}
-          <span className="sr-only"> de {label}</span>
-        </button>
-        {!item.archived && !confirming && (
-          <button type="button" className="text-button" disabled={busy} onClick={() => setConfirming(true)}>
-            Dar de baja<span className="sr-only"> {label}</span>
+            {open ? 'Cerrar' : 'Gestionar'}
+            <span className="sr-only"> {label}</span>
           </button>
-        )}
-      </div>
-      {confirming && (
-        <div className="equipment-confirm" role="group" aria-label={`Confirmar baja de ${label}`}>
-          <p>
-            {label} saldrá del inventario activo
-            {item.assignedName ? ` y dejará de estar asignado a ${item.assignedName}` : ''}. Los tickets que ya lo
-            mencionan lo conservan y puedes reactivarlo desde «Dados de baja».
-          </p>
-          <div>
-            <button type="button" className="secondary" disabled={busy} onClick={() => setConfirming(false)}>
-              Cancelar
-            </button>
-            <button type="button" className="primary" disabled={busy} onClick={() => void onArchive(true)}>
-              Confirmar baja<span className="sr-only"> de {label}</span>
-            </button>
-          </div>
-        </div>
+        </td>
+      </tr>
+      {open && (
+        <tr className="admin-detail-row">
+          <td colSpan={6}>
+            <div id={detailId} className="equipment-detail">
+              {item.archived ? (
+                <div className="equipment-assign">
+                  <button type="button" className="secondary" disabled={busy} onClick={() => void onArchive(false)}>
+                    Reactivar<span className="sr-only"> {label}</span>
+                  </button>
+                </div>
+              ) : (
+                <form
+                  className="equipment-assign"
+                  onSubmit={(event: FormEvent) => {
+                    event.preventDefault();
+                    if (changed) void onAssign(choice || null);
+                  }}
+                >
+                  <label>
+                    <span>
+                      Asignado a<span className="sr-only"> {label}</span>
+                    </span>
+                    <select value={choice} onChange={event => setChoice(event.target.value)} disabled={busy}>
+                      <option value="">Sin asignar</option>
+                      {clients.map(client => (
+                        <option key={client.id} value={client.id}>
+                          {client.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button className="secondary" disabled={busy || !changed}>
+                    Guardar<span className="sr-only"> asignación de {label}</span>
+                  </button>
+                </form>
+              )}
+              <div className="equipment-row-tools">
+                <button
+                  type="button"
+                  className="text-button"
+                  aria-expanded={historyOpen}
+                  aria-controls={historyOpen ? historyId : undefined}
+                  onClick={() => setHistoryOpen(value => !value)}
+                >
+                  {historyOpen ? 'Ocultar historial' : 'Ver historial'}
+                  <span className="sr-only"> de {label}</span>
+                </button>
+                {!item.archived && !confirming && (
+                  <button type="button" className="text-button" disabled={busy} onClick={() => setConfirming(true)}>
+                    Dar de baja<span className="sr-only"> {label}</span>
+                  </button>
+                )}
+              </div>
+              {confirming && (
+                <div className="equipment-confirm" role="group" aria-label={`Confirmar baja de ${label}`}>
+                  <p>
+                    {label} saldrá del inventario activo
+                    {item.assignedName ? ` y dejará de estar asignado a ${item.assignedName}` : ''}. Los tickets que ya
+                    lo mencionan lo conservan y puedes reactivarlo desde «Dados de baja».
+                  </p>
+                  <div>
+                    <button type="button" className="secondary" disabled={busy} onClick={() => setConfirming(false)}>
+                      Cancelar
+                    </button>
+                    <button type="button" className="primary" disabled={busy} onClick={() => void onArchive(true)}>
+                      Confirmar baja<span className="sr-only"> de {label}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+              {historyOpen && (
+                <EquipmentHistoryView id={historyId} memberId={memberId} assetId={item.id} label={label} />
+              )}
+            </div>
+          </td>
+        </tr>
       )}
-      {historyOpen && <EquipmentHistoryView id={historyId} memberId={memberId} assetId={item.id} label={label} />}
-    </li>
+    </tbody>
   );
 }
 

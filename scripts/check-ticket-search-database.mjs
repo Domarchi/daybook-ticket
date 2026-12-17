@@ -176,6 +176,31 @@ try {
   assert.equal(contacts.items[0].total + (await getContactPage(staff, 1, contacts.nextCursor)).items[0].total, 63);
   await assert.rejects(getContactPage(a), error => error.status === 403);
   checks++;
+  // Contacts carry the company, mobile and equipment of the person's membership, and are searched literally.
+  await pool.query('UPDATE "customerCompanies" SET name=\'Transportes QA\' WHERE id=$1 AND "ownerId"=$2', [
+    companyB,
+    ownerId,
+  ]);
+  await pool.query('UPDATE members SET phone=\'+56 9 1234 5678\' WHERE id=$1 AND "ownerId"=$2', [clientA, ownerId]);
+  await pool.query(
+    'INSERT INTO "customerAssets"(id,"ownerId","companyId",name,"assetTag","assignedContactMemberId","reminderBaselineAt","createdAt","updatedAt") VALUES($1,$2,$3,\'QA notebook\',\'QA-NB-1\',$4,$5,$5,$5)',
+    [randomUUID(), ownerId, companyA, clientA, stamp],
+  );
+  const everyone = await getContactPage(staff, 10);
+  const contactA = everyone.items.find(item => item.email === a.member.email),
+    contactB = everyone.items.find(item => item.email === b.member.email);
+  assert.equal(contactA.companyName, 'QA search company');
+  assert.equal(contactA.phone, '+56 9 1234 5678');
+  assert.deepEqual(contactA.equipment, ['QA-NB-1']);
+  assert.equal(contactB.companyName, 'Transportes QA');
+  assert.deepEqual(contactB.equipment, []);
+  const byCompany = await getContactPage(staff, 10, null, 'transportes');
+  assert.equal(byCompany.total, 1);
+  assert.equal(byCompany.items[0].email, b.member.email);
+  assert.equal((await getContactPage(staff, 10, null, a.member.email.slice(0, 8))).total, 1);
+  // «%» is a letter, not a wildcard.
+  assert.equal((await getContactPage(staff, 10, null, 'QA%')).total, 0);
+  checks++;
   await pool.query('UPDATE members SET "customerCompanyId"=$1 WHERE id=$2 AND "ownerId"=$3', [
     companyB,
     managerA,
@@ -200,6 +225,7 @@ try {
 } finally {
   await pool.query('DELETE FROM messages WHERE "ownerId"=$1', [ownerId]);
   await pool.query('DELETE FROM tickets WHERE "ownerId"=$1', [ownerId]);
+  await pool.query('DELETE FROM "customerAssets" WHERE "ownerId"=$1', [ownerId]);
   await pool.query('DELETE FROM members WHERE "ownerId"=$1 AND id=ANY($2::text[])', [ownerId, memberIds]);
   await pool.query('DELETE FROM "customerCompanies" WHERE "ownerId"=$1', [ownerId]);
   await pool.query('DELETE FROM "workspaceProfiles" WHERE "ownerId"=$1', [ownerId]);

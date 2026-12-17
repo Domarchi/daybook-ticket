@@ -698,10 +698,14 @@ test.describe('the support desk', () => {
     // Rosa's equipment from the invitation, already assigned to her.
     const rosa = rows.filter({ hasText: 'NB-0042' });
     await expect(rosa).toBeVisible();
-    await expect(rosa.getByRole('combobox', { name: 'Asignado a NB-0042' })).toHaveValue(/.+/);
+    // The list only reads; the assignment is changed after «Gestionar».
+    await expect(rosa.locator('tr').first()).toContainText('Rosa Pérez');
+    await expect(rosa.getByRole('combobox')).toHaveCount(0);
+    await rosa.getByRole('button', { name: 'Gestionar NB-0042' }).click();
     await expect(rosa.getByRole('combobox', { name: 'Asignado a NB-0042' }).locator('option:checked')).toHaveText(
       'Rosa Pérez',
     );
+    await rosa.getByRole('button', { name: 'Cerrar NB-0042' }).click();
     await expect(page.getByText('Todos los clientes con acceso tienen al menos un equipo registrado.')).toBeVisible();
     await expectNoSeriousViolations(page, 'Equipos');
 
@@ -719,8 +723,10 @@ test.describe('the support desk', () => {
     await expect(page.getByText('Equipo MON-7 registrado')).toBeVisible();
     const monitor = rows.filter({ hasText: 'MON-7' });
     await expect(monitor).toContainText('Monitor');
-    await expect(monitor).toContainText('Serie CN-0007');
-    await expect(rosa).toContainText('Dell Latitude 5440 · Serie 5CG 1234X');
+    await expect(monitor).toContainText('CN-0007');
+    await expect(monitor).toContainText('Sin asignar');
+    await expect(rosa).toContainText('Dell Latitude 5440');
+    await expect(rosa).toContainText('5CG 1234X');
 
     // Only the free one under "Sin asignar".
     await page.getByRole('button', { name: 'Sin asignar', exact: true }).click();
@@ -728,6 +734,7 @@ test.describe('the support desk', () => {
     await expect(rosa).toHaveCount(0);
 
     // Give it to Rosa: it leaves the free list.
+    await monitor.getByRole('button', { name: 'Gestionar MON-7' }).click();
     await monitor.getByRole('combobox', { name: 'Asignado a MON-7' }).selectOption({ label: 'Rosa Pérez' });
     await monitor.getByRole('button', { name: 'Guardar asignación de MON-7' }).click();
     await expect(page.getByText('Equipo asignado')).toBeVisible();
@@ -735,6 +742,8 @@ test.describe('the support desk', () => {
 
     // Free it again from the full list, then find Rosa's notebook by its ID typed in lower case.
     await page.getByRole('button', { name: 'Todos', exact: true }).click();
+    await expect(monitor.locator('tr').first()).toContainText('Rosa Pérez');
+    await monitor.getByRole('button', { name: 'Gestionar MON-7' }).click();
     await monitor.getByRole('combobox', { name: 'Asignado a MON-7' }).selectOption({ label: 'Sin asignar' });
     await monitor.getByRole('button', { name: 'Guardar asignación de MON-7' }).click();
     await expect(page.getByText('Equipo liberado')).toBeVisible();
@@ -846,6 +855,7 @@ test.describe('the support desk', () => {
     const monitor = rows.filter({ hasText: 'MON-7' });
 
     // Rosa's notebook: registered with her invitation and named by two tickets.
+    await notebook.getByRole('button', { name: 'Gestionar NB-0042' }).click();
     await notebook.getByRole('button', { name: 'Ver historial de NB-0042' }).click();
     const notebookHistory = page.getByRole('region', { name: 'Historial de NB-0042' });
     await expect(notebookHistory).toContainText('Registrado y asignado a Rosa Pérez');
@@ -853,6 +863,7 @@ test.describe('the support desk', () => {
     await expect(notebookHistory.getByRole('link', { name: /Cambio de batería del notebook/ })).toBeVisible();
 
     // The monitor went to Rosa and back; the history says so, newest first.
+    await monitor.getByRole('button', { name: 'Gestionar MON-7' }).click();
     await monitor.getByRole('button', { name: 'Ver historial de MON-7' }).click();
     const monitorHistory = page.getByRole('region', { name: 'Historial de MON-7' });
     await expect(monitorHistory.locator('ol li')).toHaveText([
@@ -873,6 +884,7 @@ test.describe('the support desk', () => {
     await page.getByRole('button', { name: 'Dados de baja', exact: true }).click();
     await expect(monitor).toContainText('Dado de baja');
     await expect(notebook).toHaveCount(0);
+    await monitor.getByRole('button', { name: 'Gestionar MON-7' }).click();
     await monitor.getByRole('button', { name: 'Ver historial de MON-7' }).click();
     await expect(page.getByRole('region', { name: 'Historial de MON-7' }).locator('ol li').first()).toContainText(
       'Dado de baja',
@@ -1644,14 +1656,10 @@ test.describe('the support desk', () => {
     // The list shows them as pending; the equipment is theirs, with its serial number.
     await expect(page.locator('.access-table')).toContainText('lucia.rojas@example.test');
     await page.goto('/?view=equipment');
-    await expect(page.locator('.equipment-row').filter({ hasText: 'NB-0100' })).toContainText('Serie 5CG-0100');
-    await expect(
-      page
-        .locator('.equipment-row')
-        .filter({ hasText: 'MON-7' })
-        .getByRole('combobox', { name: 'Asignado a MON-7' })
-        .locator('option:checked'),
-    ).toHaveText('Pablo Díaz');
+    await expect(page.locator('.equipment-row').filter({ hasText: 'NB-0100' })).toContainText('5CG-0100');
+    await expect(page.locator('.equipment-row').filter({ hasText: 'MON-7' }).locator('tr').first()).toContainText(
+      'Pablo Díaz',
+    );
 
     // A downloaded link works: Lucía activates her account and sees her notebook.
     const luciaContext = await browser.newContext();
@@ -1824,7 +1832,8 @@ test.describe('the support desk', () => {
       await expect(before.getByRole('region', { name: 'Mis equipos' })).toBeVisible();
 
       await page.goto('/?view=team');
-      const row = page.locator('.access-table tbody tr').filter({ hasText: 'lucia.rojas@example.test' });
+      const row = page.locator('.access-table tbody').filter({ hasText: 'lucia.rojas@example.test' });
+      await row.getByRole('button', { name: 'Editar a Lucía Rojas' }).click();
       const create = row.getByRole('button', { name: 'Crear enlace para nueva contraseña de Lucía Rojas' });
       await create.click();
       const box = page.getByRole('region', { name: 'Enlace para nueva contraseña' });
@@ -1905,6 +1914,9 @@ test.describe('the support desk', () => {
       await page.goto('/?view=team');
       const panel = page.getByRole('region', { name: 'Registro por formulario' });
       await expect(panel).toBeVisible();
+      // Off and without answers it is folded into one line until someone opens it.
+      await expect(panel).toContainText('Apagado.');
+      await panel.getByRole('button', { name: 'Configurar' }).click();
       await expect(panel.getByRole('radio', { name: 'Apagado' })).toBeChecked();
 
       await panel.getByRole('button', { name: 'Generar clave' }).click();

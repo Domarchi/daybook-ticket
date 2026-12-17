@@ -935,7 +935,17 @@ export function KnowledgeSuggestions({ memberId, query }: { memberId: string; qu
 }
 
 /** The paused library remains available to active staff, with no version/publication writes. */
-export function LegacyKnowledgePanel({ memberId }: { memberId: string }) {
+/**
+ * The paused library, read-only. With no guides at all it is not a tool anyone can use, so it shrinks to one line
+ * (or nothing, with `hideWhenEmpty`) instead of a search box and pages over an empty list.
+ */
+export function LegacyKnowledgePanel({
+  memberId,
+  hideWhenEmpty = false,
+}: {
+  memberId: string;
+  hideWhenEmpty?: boolean;
+}) {
   const returnFocus = useRef<HTMLButtonElement>(null);
   const [q, setQ] = useState(''),
     [cursors, setCursors] = useState<(number | null)[]>([null]),
@@ -977,6 +987,14 @@ export function LegacyKnowledgePanel({ memberId }: { memberId: string }) {
     };
   }, [memberId, q, cursors, index, key]);
   const current = state.key === key ? state : null;
+  const nothingAtAll = Boolean(current && !current.error && !current.items.length && !q && index === 0);
+  if (nothingAtAll)
+    return hideWhenEmpty ? null : (
+      <p className="info-note kr-empty-paused">
+        <BookOpen size={18} aria-hidden="true" />
+        Aún no hay guías internas. La biblioteca está en pausa: cuando se active, el equipo podrá escribirlas aquí.
+      </p>
+    );
   return (
     <section className="kr-panel panel">
       <header className="section-head">
