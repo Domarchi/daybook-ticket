@@ -35,6 +35,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
   type KeyboardEvent,
   type RefObject,
@@ -53,6 +54,25 @@ const MESSAGES_SENT = 12;
 const MAX_LENGTH = 2000;
 const DOCK_MIN_WIDTH = 1100;
 const DOCK_KEY = 'bita-acoplado';
+const DOCK_QUERY = `(min-width: ${DOCK_MIN_WIDTH}px)`;
+
+function subscribeToWidth(onChange: () => void) {
+  const query = window.matchMedia(DOCK_QUERY);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+const isWideScreen = () => window.matchMedia(DOCK_QUERY).matches;
+const isWideOnServer = () => false;
+
+/** Without storage (private window, blocked data) the panel simply floats. */
+function readDocked() {
+  try {
+    return window.localStorage.getItem(DOCK_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /** The summary is fetched again if the panel opens after this long. */
 const SUMMARY_FRESH_MS = 2 * 60 * 1000;
 
@@ -145,22 +165,10 @@ export default function Bita({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
-  const [docked, setDocked] = useState(false);
-  const [wideScreen, setWideScreen] = useState(false);
+  const [docked, setDocked] = useState(readDocked);
   // On desktop the panel can dock to the side: the page shifts over instead of staying covered. The choice is
-  // remembered in this browser; without storage the panel simply floats.
-  useEffect(() => {
-    const query = window.matchMedia(`(min-width: ${DOCK_MIN_WIDTH}px)`);
-    const onChange = () => setWideScreen(query.matches);
-    onChange();
-    try {
-      setDocked(window.localStorage.getItem(DOCK_KEY) === '1');
-    } catch {
-      /* no storage */
-    }
-    query.addEventListener('change', onChange);
-    return () => query.removeEventListener('change', onChange);
-  }, []);
+  // remembered in this browser.
+  const wideScreen = useSyncExternalStore(subscribeToWidth, isWideScreen, isWideOnServer);
   const isDocked = open && docked && wideScreen;
   useEffect(() => {
     if (!isDocked) return;
@@ -360,7 +368,9 @@ export default function Bita({
                   className="bita-close"
                   onClick={toggleDock}
                   aria-pressed={docked}
-                  aria-label={docked ? `Soltar el chat con ${ASSISTANT_NAME}` : `Acoplar el chat con ${ASSISTANT_NAME} al costado`}
+                  aria-label={
+                    docked ? `Soltar el chat con ${ASSISTANT_NAME}` : `Acoplar el chat con ${ASSISTANT_NAME} al costado`
+                  }
                   title={docked ? 'Soltar el panel' : 'Acoplar al costado'}
                 >
                   <PanelRight size={18} aria-hidden="true" />

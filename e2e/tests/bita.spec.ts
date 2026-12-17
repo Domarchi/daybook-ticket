@@ -495,7 +495,9 @@ test.describe('Bita, the staff assistant', () => {
     ).toBe(true);
   });
 
-  test('on desktop the panel docks to the side, the page shifts over, and the choice is remembered', async ({ page }, testInfo) => {
+  test('on desktop the panel docks to the side, the page shifts over, and the choice is remembered', async ({
+    page,
+  }, testInfo) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/');
     await page.getByRole('button', { name: 'Abrir el chat con Bita' }).click();
@@ -505,7 +507,10 @@ test.describe('Bita, the staff assistant', () => {
     expect(floating && floating.height).toBeLessThan(900);
 
     await panel.getByRole('button', { name: /Acoplar el chat con Bita al costado/ }).click();
-    await expect(panel.getByRole('button', { name: /Soltar el chat con Bita/ })).toHaveAttribute('aria-pressed', 'true');
+    await expect(panel.getByRole('button', { name: /Soltar el chat con Bita/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     const docked = await panel.boundingBox();
     expect(docked).toMatchObject({ x: 1040, y: 0, width: 400, height: 900 });
     // Nothing of the page sits under the panel.
