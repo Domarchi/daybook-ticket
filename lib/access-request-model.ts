@@ -71,7 +71,14 @@ export const intakePingSchema = z.object({ ping: z.literal(true) }).strict();
 export const intakePullSchema = z
   .object({ pull: z.literal(true), max: z.number().int().min(1).max(PULL_MAX) })
   .strict();
-export const intakeBodySchema = z.union([intakePingSchema, intakePullSchema, intakeSubmissionSchema]);
+/** The sheet script asks for every account's state to keep «Cuentas Daybook» up to date (read only). */
+export const intakeAccountsSchema = z.object({ accounts: z.literal(true) }).strict();
+export const intakeBodySchema = z.union([
+  intakePingSchema,
+  intakePullSchema,
+  intakeAccountsSchema,
+  intakeSubmissionSchema,
+]);
 export type IntakeSubmission = z.infer<typeof intakeSubmissionSchema>;
 
 /** «Oficina» or «Terreno: capataz o personal de obra» as asked in the form; anything else is kept as unknown. */

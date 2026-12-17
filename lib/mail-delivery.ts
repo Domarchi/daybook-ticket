@@ -8,6 +8,7 @@ import {
   type DeliveryStatus,
 } from './mail-delivery-validation';
 import { readFrozenMailPayload } from './mail-templates';
+import { notifyInvitationBounce } from './invitation-bounce';
 
 type OutboxDeliveryRow = {
   id: string;
@@ -56,7 +57,7 @@ async function pruneOrphans(client: PoolClient, now: string) {
   );
 }
 
-async function updateProjection(client: PoolClient, row: Pick<OutboxDeliveryRow, 'id' | 'ownerId'>) {
+async function updateProjection(db: Database, client: PoolClient, row: Pick<OutboxDeliveryRow, 'id' | 'ownerId'>) {
   const { rows } = await client.query<{ eventType: DeliveryEventType; occurredAt: string }>(
     `SELECT "eventType", "occurredAt" FROM "mailDeliveryEvents"
     WHERE "outboxId" = $1 AND "ownerId" = $2`,
@@ -77,9 +78,12 @@ async function updateProjection(client: PoolClient, row: Pick<OutboxDeliveryRow,
       row.ownerId,
     ],
   );
+  // A bounced invitation tells the admins once; the reminder job stops by itself.
+  if (projected.bouncedAt) await notifyInvitationBounce(db, client, row);
 }
 
 async function adoptOrphans(
+  db: Database,
   client: PoolClient,
   row: Pick<OutboxDeliveryRow, 'id' | 'ownerId'>,
   providerId: string,
@@ -90,7 +94,7 @@ async function adoptOrphans(
     WHERE "providerId" = $3 AND "outboxId" IS NULL AND "ownerId" IS NULL AND "receivedAt" >= $4`,
     [row.id, row.ownerId, providerId, new Date(Date.parse(now) - 86_400_000).toISOString()],
   );
-  await updateProjection(client, row);
+  await updateProjection(db, client, row);
 }
 
 /** Provider acceptance is independent from delivery. This only binds the id and
@@ -110,7 +114,7 @@ export async function acceptMailWithDelivery(
       [input.providerId, now, input.id, input.ownerId, input.leaseUntil],
     );
     if (result.rowCount !== 1) return false;
-    await adoptOrphans(client, input, input.providerId, now);
+    await adoptOrphans(db, client, input, input.providerId, now);
     await pruneOrphans(client, now);
     return true;
   });
@@ -171,7 +175,7 @@ export async function recordDeliveryReceipt(
       'UPDATE "mailOutbox" SET "providerId" = COALESCE("providerId", $1) WHERE id = $2 AND "ownerId" = $3',
       [receipt.providerId, row.id, row.ownerId],
     );
-    await adoptOrphans(client, row, receipt.providerId, receipt.receivedAt);
+    await adoptOrphans(db, client, row, receipt.providerId, receipt.receivedAt);
     return 'tracked';
   });
 }

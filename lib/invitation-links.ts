@@ -67,7 +67,7 @@ export async function renewInvitationLinks(
     }
     await tx.query(
       `UPDATE "mailOutbox" SET status='cancelled',"updatedAt"=$1,"nextAttemptAt"=NULL
-        WHERE "ownerId"=$2 AND "recipientMemberId" = ANY($3::text[]) AND event='invitation'
+        WHERE "ownerId"=$2 AND "recipientMemberId" = ANY($3::text[]) AND event IN ('invitation','invitation_reminder')
           AND status IN ('queued','awaiting_configuration')`,
       [now, fresh.ownerId, memberIds],
     );

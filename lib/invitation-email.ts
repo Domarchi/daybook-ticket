@@ -67,6 +67,8 @@ export interface InvitationEmailInput {
   signature?: string;
   /** False when replies to this email reach no person (e.g. a no-reply sender). */
   replyable?: boolean;
+  /** A reminder for someone who has not activated yet: same link mould, reminder wording. */
+  reminder?: boolean;
 }
 
 export interface InvitationEmail {
@@ -166,9 +168,18 @@ export function buildInvitationEmail(input: InvitationEmailInput): InvitationEma
   const greeting = first ? `Hola ${first}:` : 'Hola:';
   // «Daybook» is in the header, once here and in the signature: never in every sentence.
   const who = organization ? `${organization} te dio acceso a` : 'Ya tienes acceso a';
-  const intro = `${who} ${product.name}, el portal ${product.purpose}.`;
-  const subject = `Activa tu cuenta de ${product.name}`;
-  const preheader = `Tu enlace personal para activar tu cuenta. Vence el ${expires}.`;
+  const reminder = input.reminder === true;
+  const intro = reminder
+    ? `Todavía no activas tu cuenta de ${product.name}. Te enviamos un enlace nuevo: el anterior ya no sirve.`
+    : `${who} ${product.name}, el portal ${product.purpose}.`;
+  const subject = reminder
+    ? `Recordatorio: activa tu cuenta de ${product.name}`
+    : `Activa tu cuenta de ${product.name}`;
+  const preheader = reminder
+    ? `Tu cuenta sigue pendiente. Nuevo enlace personal, vence el ${expires}.`
+    : `Tu enlace personal para activar tu cuenta. Vence el ${expires}.`;
+  const eyebrow = reminder ? 'RECORDATORIO' : 'INVITACIÓN PERSONAL';
+  const heading = reminder ? 'Tu cuenta te está esperando' : 'Tu cuenta ya está lista';
 
   const e = escapeHtml;
   const C = COLORS;
@@ -220,8 +231,8 @@ export function buildInvitationEmail(input: InvitationEmailInput): InvitationEma
 <tr><td bgcolor="${C.goldRule}" height="4" style="background-color:${C.goldRule};height:4px;line-height:4px;font-size:4px;">&nbsp;</td></tr>
 
 <tr><td class="db-px" bgcolor="#ffffff" style="background-color:#ffffff;padding:36px 32px 8px 32px;font-family:${FONT};">
-<div style="font-size:12px;line-height:16px;letter-spacing:2px;font-weight:bold;color:${C.brand};padding-bottom:10px;">INVITACIÓN PERSONAL</div>
-<h1 class="db-h1" style="margin:0 0 18px 0;font-family:${FONT};font-size:26px;line-height:32px;font-weight:bold;color:${C.text};">Tu cuenta ya está lista</h1>
+<div style="font-size:12px;line-height:16px;letter-spacing:2px;font-weight:bold;color:${C.brand};padding-bottom:10px;">${e(eyebrow)}</div>
+<h1 class="db-h1" style="margin:0 0 18px 0;font-family:${FONT};font-size:26px;line-height:32px;font-weight:bold;color:${C.text};">${e(heading)}</h1>
 <p style="margin:0 0 12px 0;font-size:16px;line-height:25px;color:${C.text};">${e(greeting)}</p>
 <p style="margin:0 0 26px 0;font-size:16px;line-height:25px;color:${C.soft};">${e(intro)}</p>
 <table class="db-button-wrap" role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>

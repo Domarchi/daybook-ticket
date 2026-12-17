@@ -157,6 +157,7 @@ export const settingsSchema = z
       .transform(ids => [...new Set(ids)]),
     departments: names,
     slaHours: z.object({ urgent: hours, high: hours, normal: hours, low: hours }).strict(),
+    invitationReminders: z.boolean(),
   })
   .strict()
   .partial()

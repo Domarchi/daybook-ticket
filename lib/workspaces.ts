@@ -227,7 +227,7 @@ export async function renewPilotOwnerInvitation(
       now = new Date().toISOString();
     await database.execute(invitation.statement, tx);
     await tx.query(
-      'UPDATE "mailOutbox" SET status=\'cancelled\',"updatedAt"=$1 WHERE "ownerId"=$2 AND "recipientMemberId"=$3 AND event=\'invitation\' AND status IN (\'queued\',\'awaiting_configuration\')',
+      "UPDATE \"mailOutbox\" SET status='cancelled',\"updatedAt\"=$1 WHERE \"ownerId\"=$2 AND \"recipientMemberId\"=$3 AND event IN ('invitation','invitation_reminder') AND status IN ('queued','awaiting_configuration')",
       [now, profile.ownerId, owner.id],
     );
     await tx.query('UPDATE "workspaceProfiles" SET version=version+1,"updatedAt"=$1 WHERE "workspaceId"=$2', [now, id]);

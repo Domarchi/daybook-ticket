@@ -6,6 +6,7 @@ import {
   type IntakeSubmission,
 } from './access-request-model';
 import type { FormIntake, IntakeResult, PulledInvitation } from './access-requests';
+import type { InvitationAccount } from './invitation-reminders';
 import { buildInvitationEmail, DAYBOOK_MARK_CID, DAYBOOK_MARK_PNG_BASE64 } from './invitation-email';
 
 export interface FormIntakeDependencies {
@@ -14,6 +15,7 @@ export interface FormIntakeDependencies {
   rateLimit: (intake: FormIntake) => Promise<void>;
   receive: (intake: FormIntake, submission: IntakeSubmission) => Promise<IntakeResult>;
   pull: (intake: FormIntake, max: number) => Promise<{ invitations: PulledInvitation[]; remaining: number }>;
+  accounts: (intake: FormIntake) => Promise<InvitationAccount[]>;
   siteUrl: string | undefined;
 }
 
@@ -52,7 +54,8 @@ async function readCappedJson(request: Request): Promise<unknown> {
  * The workspace comes only from the key; no session, cookie or Origin is involved. Answers:
  * 401 bad key · 400 bad body · 413 too large · 503 registration off · 429 too many · 200 with what happened.
  * Bodies: `{ping: true}` checks the key; an answer is stored for the administrator; `{pull: true, max}` hands back
- * the approved answers with their new invitation links, for the script to write to each person.
+ * the approved answers with their new invitation links, for the script to write to each person; `{accounts: true}`
+ * returns each account's state (no links) for the «Cuentas Daybook» sheet, also while registration is off.
  */
 export function createFormIntakeHandler(dependencies: FormIntakeDependencies) {
   return async (request: Request): Promise<Response> => {
@@ -72,6 +75,16 @@ export function createFormIntakeHandler(dependencies: FormIntakeDependencies) {
     if (!parsed.success)
       return reply({ error: parsed.error.issues[0]?.message || 'La respuesta no tiene el formato esperado.' }, 400);
     if ('ping' in parsed.data) return reply({ status: 'ok', mode: intake.mode });
+    if ('accounts' in parsed.data) {
+      await dependencies.rateLimit(intake);
+      const accounts = await dependencies.accounts(intake);
+      return reply({
+        accounts: accounts.map(account => ({
+          ...account,
+          expiresAtText: account.expiresAt ? invitationExpiryText(account.expiresAt) : null,
+        })),
+      });
+    }
     if (intake.mode !== 'on') return reply({ status: 'paused', mode: intake.mode }, 503);
     await dependencies.rateLimit(intake);
     if ('pull' in parsed.data) {

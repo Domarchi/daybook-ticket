@@ -121,7 +121,7 @@ function handler(
   overrides: { intake?: FormIntake | null; result?: IntakeResult; limited?: boolean; pulled?: typeof pulled } = {},
 ) {
   const { key, hash } = generateIntakeKey();
-  const calls = { find: [] as string[], receive: 0, rate: 0, pull: [] as number[] };
+  const calls = { find: [] as string[], receive: 0, rate: 0, pull: [] as number[], accounts: 0 };
   const intake: FormIntake | null =
     overrides.intake === undefined
       ? { ownerId: 'o1', organizationId: 'w1', mode: 'on', connectedBy: 'm1' }
@@ -142,6 +142,29 @@ function handler(
     pull: async (_intake, max) => {
       calls.pull.push(max);
       return { invitations: overrides.pulled ?? pulled, remaining: 3 };
+    },
+    accounts: async () => {
+      calls.accounts++;
+      return [
+        {
+          email: 'ana.perez@gmail.com',
+          name: 'Ana Pérez Soto',
+          state: 'invited',
+          expiresAt: '2026-12-05T21:30:00.000Z',
+          remindersSent: 1,
+          lastEmailAt: '2026-12-02T21:30:00.000Z',
+          bouncedAt: null,
+        },
+        {
+          email: 'luis@gmail.com',
+          name: 'Luis',
+          state: 'active',
+          expiresAt: null,
+          remindersSent: 0,
+          lastEmailAt: null,
+          bouncedAt: null,
+        },
+      ];
     },
     siteUrl: 'https://daybook.example',
   });
@@ -210,4 +233,21 @@ test('an answer is only stored; links come back only when the script picks up ap
   assert.ok(pickup.mark.pngBase64.length > 1000);
   const empty = handler({ pulled: [] });
   assert.equal((await (await empty.post({ pull: true, max: 10 })).json()).mark, null);
+});
+
+test('the sheet reads account states with the form key, also while registration is off, never with links', async () => {
+  const off = handler({ intake: { ownerId: 'o1', organizationId: 'w1', mode: 'off', connectedBy: 'm1' } });
+  const response = await off.post({ accounts: true });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(off.calls.accounts, 1);
+  assert.equal(off.calls.rate, 1);
+  assert.equal(body.accounts.length, 2);
+  assert.equal(body.accounts[0].state, 'invited');
+  assert.match(body.accounts[0].expiresAtText, /^5 de diciembre de 2026\D+18:30$/);
+  assert.equal(body.accounts[1].expiresAtText, null);
+  assert.ok(!JSON.stringify(body).includes('invite='));
+  assert.equal((await off.post({ accounts: true }, 'Bearer otra')).status, 401);
+  assert.equal((await off.post({ accounts: true, extra: 1 })).status, 400);
+  assert.equal(off.calls.accounts, 1);
 });

@@ -76,10 +76,17 @@ export function buildMailPayload(input: {
   brandName?: string;
   /** Invitations only: when the link expires. With it, the family invitation mould is used. */
   expiresAt?: string | null;
+  /** Bounced-invitation alerts only: the address that could not be reached. */
+  bouncedEmail?: string | null;
 }): MailPayload {
   const brand = (input.brandName || 'Daybook Ticket').slice(0, 120);
-  if (input.event === 'invitation' && input.expiresAt && Number.isFinite(Date.parse(input.expiresAt))) {
+  if (
+    (input.event === 'invitation' || input.event === 'invitation_reminder') &&
+    input.expiresAt &&
+    Number.isFinite(Date.parse(input.expiresAt))
+  ) {
     const mail = buildInvitationEmail({
+      reminder: input.event === 'invitation_reminder',
       product: 'ticket',
       email: input.to,
       url: input.url,
@@ -153,6 +160,16 @@ export function buildMailPayload(input: {
       body: 'Tu acceso está listo. Activa tu cuenta con este mismo correo para comunicarte con nuestro equipo de soporte.',
       action: 'Activar mi cuenta',
     },
+    invitation_reminder: {
+      heading: 'Tu cuenta te está esperando',
+      body: 'Todavía no activas tu cuenta. Usa este enlace nuevo para activarla con este mismo correo.',
+      action: 'Activar mi cuenta',
+    },
+    invitation_bounced: {
+      heading: 'Una invitación no se pudo entregar',
+      body: 'El correo de invitación rebotó: la dirección no existe o no recibe mensajes. Daybook no volverá a escribirle. Corrige el correo en Equipo y clientes y vuelve a invitar a esa persona.',
+      action: 'Revisar cuenta',
+    },
     password_reset: {
       heading: 'Elige una nueva contraseña',
       body: 'Solicitaste restablecer tu contraseña. Usa este enlace para elegir una nueva. Si no lo solicitaste, puedes ignorar este correo.',
@@ -187,6 +204,8 @@ export function buildMailPayload(input: {
     : FOOTER;
   const metadata: [string, string][] = [];
   if (input.ticketId) metadata.push(['Ticket', `#${input.ticketId}`]);
+  if (input.event === 'invitation_bounced' && input.bouncedEmail)
+    metadata.push(['Correo', input.bouncedEmail.replace(/[\r\n\t]+/g, ' ').slice(0, 254)]);
   if (input.event !== 'service_due' && input.metadata?.subject)
     metadata.push(['Asunto', input.metadata.subject.replace(/[\r\n\t]+/g, ' ').slice(0, 160)]);
   if (input.event !== 'service_due' && input.metadata?.status && STATUS_LABELS[input.metadata.status])
@@ -221,7 +240,9 @@ export function buildMailPayload(input: {
           ? 'Restablecer contraseña · Daybook Ticket'
           : input.event === 'reminder'
             ? `${ticket} requiere atención · ${brand}`
-            : `${ticket} · ${brand}`,
+            : input.event === 'invitation_bounced'
+              ? `Invitación no entregada · ${brand}`
+              : `${ticket} · ${brand}`,
     text: `${message.heading}\n\n${message.body}${metadata.length ? `\n\n${metadata.map(([key, value]) => `${key}: ${value}`).join('\n')}` : ''}\n\n${message.action}: ${input.url}\n\n${footer}\n${brand} · Un servicio Daybook`,
     html,
     ...(replyTo ? { reply_to: replyTo } : {}),

@@ -12,6 +12,13 @@ const intake = createFormIntakeHandler({
   rateLimit: intake => consumeRateLimit({ userId: `form:${intake.ownerId}` }, RATE_RULES.formIntake),
   receive: async (intake, submission) => (await import('@/lib/access-requests')).receiveFormAnswer(intake, submission),
   pull: async (intake, max) => (await import('@/lib/access-requests')).pullApprovedInvitations(intake, max),
+  accounts: async intake => {
+    const [{ listInvitationAccounts }, { getDatabase }] = await Promise.all([
+      import('@/lib/invitation-reminders'),
+      import('@/db'),
+    ]);
+    return listInvitationAccounts(getDatabase(), intake.ownerId, intake.organizationId);
+  },
   siteUrl: process.env.DAYBOOK_SITE_URL,
 });
 
