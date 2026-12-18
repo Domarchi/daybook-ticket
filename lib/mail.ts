@@ -21,6 +21,8 @@ export type NotificationEvent =
   | 'agent_replied'
   | 'client_replied'
   | 'invitation'
+  | 'invitation_reminder'
+  | 'invitation_bounced'
   | 'password_reset'
   | 'reminder'
   | 'escalation'
@@ -87,6 +89,8 @@ const EVENTS: NotificationEvent[] = [
   'agent_replied',
   'client_replied',
   'invitation',
+  'invitation_reminder',
+  'invitation_bounced',
   'password_reset',
   'reminder',
   'escalation',
@@ -281,7 +285,10 @@ async function recipientFor(db: Database, row: OutboxRow): Promise<Recipient | n
     .bind(row.recipientMemberId, row.ownerId)
     .first<Recipient>();
   if (!member || !/^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(member.email)) return null;
-  if (row.event === 'invitation') return member.status === 'invited' ? member : null;
+  if (row.event === 'invitation' || row.event === 'invitation_reminder')
+    return member.status === 'invited' ? member : null;
+  if (row.event === 'invitation_bounced')
+    return member.status === 'active' && member.userId && ['owner', 'admin'].includes(member.role) ? member : null;
   if (row.event === 'password_reset')
     return member.userId &&
       (await db
@@ -316,6 +323,10 @@ function makePayload(row: OutboxRow, recipient: Recipient, from: string, siteUrl
     client_replied: `${label} tiene una nueva respuesta del cliente.`,
     invitation:
       'Te han dado acceso a Daybook Ticket, un servicio Daybook. Inicia sesión con este mismo correo para entrar.',
+    invitation_reminder:
+      'Todavía no activas tu cuenta de Daybook Ticket. Usa este enlace nuevo para activarla con este mismo correo.',
+    invitation_bounced:
+      'Una invitación de Daybook Ticket no se pudo entregar. Revisa el correo de esa persona en Equipo y clientes.',
     password_reset:
       'Solicitaste restablecer tu contraseña de Daybook Ticket. Usa el enlace para elegir una nueva. Si no lo solicitaste, puedes ignorar este correo.',
     reminder: `${label} requiere atención. Revisa la conversación y sus plazos en Daybook Ticket.`,
@@ -326,7 +337,7 @@ function makePayload(row: OutboxRow, recipient: Recipient, from: string, siteUrl
   };
   let url = new URL('/', siteUrl);
   if (row.ticketId) url.searchParams.set('ticket', String(row.ticketId));
-  if (row.event === 'service_due') {
+  if (row.event === 'service_due' || row.event === 'invitation_bounced') {
     if (!row.actionUrl) return null;
     try {
       url = new URL(row.actionUrl);
@@ -335,7 +346,7 @@ function makePayload(row: OutboxRow, recipient: Recipient, from: string, siteUrl
     }
     if (url.origin !== new URL(siteUrl).origin || url.username || url.password) return null;
   }
-  if (row.event === 'invitation' || row.event === 'password_reset') {
+  if (row.event === 'invitation' || row.event === 'invitation_reminder' || row.event === 'password_reset') {
     if (!row.actionUrl || !row.expiresAt || !Number.isFinite(Date.parse(row.expiresAt))) return null;
     try {
       url = new URL(row.actionUrl);
@@ -348,13 +359,29 @@ function makePayload(row: OutboxRow, recipient: Recipient, from: string, siteUrl
     from,
     to: [recipient.email],
     subject:
-      row.event === 'invitation'
+      row.event === 'invitation' || row.event === 'invitation_reminder'
         ? 'Tu acceso a Daybook Ticket'
         : row.event === 'password_reset'
           ? 'Restablecer contraseña · Daybook Ticket'
           : `${label} · Daybook Ticket`,
     text: `${messages[row.event]}\n\nAbrir Daybook Ticket: ${url.toString()}\n\nResponde desde el portal. Las respuestas a este correo no se incorporan al ticket.`,
   };
+}
+
+/** The address whose invitation bounced, named by the `member` parameter of the alert's link (same workspace only). */
+async function bouncedInvitationEmail(db: Database, row: OutboxRow): Promise<string | null> {
+  let memberId: string | null = null;
+  try {
+    memberId = new URL(row.actionUrl || '').searchParams.get('member');
+  } catch {
+    return null;
+  }
+  if (!memberId) return null;
+  const member = await db
+    .prepare('SELECT email FROM members WHERE id=$1 AND "ownerId"=$2')
+    .bind(memberId, row.ownerId)
+    .first<{ email: string }>();
+  return member?.email ?? null;
 }
 
 async function newPayload(
@@ -371,11 +398,15 @@ async function newPayload(
   if (!legacy || row.templateVersion === 1) return legacy;
   if (![2, 3].includes(row.templateVersion) || !['production', 'qa'].includes(row.environment || '')) return null;
   const url =
-    row.event === 'invitation' || row.event === 'password_reset' || row.event === 'service_due'
+    row.event === 'invitation' ||
+    row.event === 'invitation_reminder' ||
+    row.event === 'invitation_bounced' ||
+    row.event === 'password_reset' ||
+    row.event === 'service_due'
       ? row.actionUrl!
       : new URL(workspace.home, siteUrl).toString();
   const target = new URL(url);
-  if (row.event === 'service_due') target.pathname = workspace.home;
+  if (row.event === 'service_due' || row.event === 'invitation_bounced') target.pathname = workspace.home;
   if (row.ticketId) target.searchParams.set('ticket', String(row.ticketId));
   const [metadata, reasons] = await Promise.all([
     row.ticketId
@@ -418,7 +449,8 @@ async function newPayload(
     url: target.toString(),
     metadata: { ...metadata, reasons },
     ...(replyTo ? { replyTo } : {}),
-    ...(row.event === 'invitation' ? { expiresAt: row.expiresAt } : {}),
+    ...(row.event === 'invitation' || row.event === 'invitation_reminder' ? { expiresAt: row.expiresAt } : {}),
+    ...(row.event === 'invitation_bounced' ? { bouncedEmail: await bouncedInvitationEmail(db, row) } : {}),
   });
 }
 
