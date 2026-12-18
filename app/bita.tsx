@@ -14,7 +14,6 @@ import { BrowserJsonError, readDaybookJson } from '@/lib/browser-json';
 import { daybookFetch } from '@/lib/browser-request';
 import {
   ASSISTANT_NAME,
-  SUGGESTED_QUESTIONS,
   firstName,
   hourInChile,
   introduction,
@@ -23,7 +22,9 @@ import {
   remainingNotice,
   isSummaryResponse,
   splitWithLinks,
+  suggestedQuestions,
   summaryLines,
+  type AssistantScreen,
   type DeskSummaryView,
   type ChatOffer,
 } from '@/lib/assistant-ui';
@@ -136,6 +137,7 @@ async function post(messages: ChatEntry[]) {
 
 export default function Bita({
   name,
+  screen,
   open,
   onOpenChange,
   topbarButton,
@@ -145,6 +147,7 @@ export default function Bita({
   onTicketChanged,
 }: {
   name: string;
+  screen: AssistantScreen;
   /** Open or closed is the desk's: the topbar button and Ctrl+J live there. */
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -437,7 +440,7 @@ export default function Bita({
                 <section className="bita-block">
                   <h3 className="bita-label">Pregúntale</h3>
                   <div className="bita-questions">
-                    {SUGGESTED_QUESTIONS.map(question => (
+                    {suggestedQuestions(screen).map(question => (
                       <button key={question} type="button" onClick={() => void send(question)} disabled={sending}>
                         {question}
                       </button>

@@ -495,6 +495,14 @@ test.describe('Bita, the staff assistant', () => {
     ).toBe(true);
   });
 
+  test('the suggested questions are about the ticket on screen', async ({ page }) => {
+    await page.goto(`/?ticket=${targetId}`);
+    await page.getByRole('button', { name: 'Abrir el chat con Bita' }).click();
+    const panel = page.getByRole('dialog', { name: /Bita/ });
+    await expect(panel.getByRole('button', { name: `Resume el ticket #${targetId}.` })).toBeVisible();
+    await expect(panel.getByRole('button', { name: '¿Qué vence hoy?' })).toHaveCount(0);
+  });
+
   test('on desktop the panel docks to the side, the page shifts over, and the choice is remembered', async ({
     page,
   }, testInfo) => {

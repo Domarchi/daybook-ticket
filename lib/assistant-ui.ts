@@ -36,14 +36,29 @@ export function introduction(name: string, hour: number): string {
   return `${name ? `${greeting}, ${name}` : greeting}. Soy ${ASSISTANT_NAME}: resumo cómo va la bandeja y el SLA, y sugiero cómo resolver un ticket a partir de los ya solucionados. No respondo a clientes, y cada cambio en un ticket lo confirmas tú.`;
 }
 
-export const SUGGESTED_QUESTIONS = [
-  '¿Qué vence hoy?',
-  '¿Cómo va cada técnico?',
-  '¿Qué tickets esperan respuesta?',
-] as const;
+/** What the person has in front of them: it decides which three questions Bita offers. */
+export type AssistantScreen = { view: string; ticketId: number | null; company: string | null };
+
+const DUE_TODAY = '¿Qué vence hoy?';
+const PER_TECHNICIAN = '¿Cómo va cada técnico?';
+const WAITING = '¿Qué tickets esperan respuesta?';
 
 export function askForSolution(ticketId: number): string {
   return `Sugiéreme cómo resolver el ticket #${ticketId}.`;
+}
+
+/** Every question here is one Bita's tools can answer (see `lib/assistant-tools.ts`). */
+export function suggestedQuestions({ view, ticketId, company }: AssistantScreen): readonly string[] {
+  if (ticketId !== null) {
+    return [
+      askForSolution(ticketId),
+      `Resume el ticket #${ticketId}.`,
+      `¿Hay casos resueltos parecidos al ticket #${ticketId}?`,
+    ];
+  }
+  if (view === 'service' && company) return [`Informe de ${company} de este mes`, WAITING, DUE_TODAY];
+  if (view === 'team') return [PER_TECHNICIAN, '¿Qué tickets están sin asignar?', DUE_TODAY];
+  return [DUE_TODAY, PER_TECHNICIAN, WAITING];
 }
 
 // --- Links -----------------------------------------------------------------------------------------------------------
