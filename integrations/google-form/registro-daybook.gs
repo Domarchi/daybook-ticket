@@ -6,6 +6,9 @@
  * 2. Cada hora (de 8 a 20 h), el script pregunta a Daybook por las personas que aprobaste para Ticket. Daybook crea su
  *    invitación en ese momento y devuelve el enlace; el script le escribe a cada una desde tu Gmail, como borrador
  *    (MODO_CORREO = borrador) o enviado (MODO_CORREO = enviar). Para no esperar la hora, ejecuta enviarAprobadasAhora.
+ * 3. En la misma revisión, actualiza la pestaña «Cuentas Daybook» de la planilla de respuestas: «Estado» y «Enlace vence»
+ *    de cada correo que ya está en la pestaña, según Daybook (activa, invitación enviada, enlace vencido, correo rebotó).
+ *    Las notas y las demás columnas no se tocan, y no se agregan filas. Para no esperar la hora, ejecuta actualizarCuentas.
  *
  * Propiedades del script (Configuración del proyecto → Propiedades del script):
  *   DAYBOOK_URL   https://tu-dominio-de-daybook   (sin barra final)
@@ -55,6 +58,11 @@ function revisarCadaHora() {
   if (hora < 8 || hora >= 20) return;
   mandarPendientes();
   enviarAprobadasAhora();
+  try {
+    actualizarCuentas();
+  } catch (err) {
+    Logger.log('No se pudo actualizar «Cuentas Daybook»: %s', String(err));
+  }
 }
 
 /** Reintenta las respuestas que Daybook todavía no recibió (por ejemplo, si estaba apagado o sin red). */
@@ -202,4 +210,69 @@ function escribirInvitacion(invitacion, siteUrl, marca) {
     '¿El enlace venció? Responde este correo y te enviamos uno nuevo.';
   if (modoCorreo() === 'enviar') GmailApp.sendEmail(invitacion.email, asunto, texto, { name: NOMBRE_REMITENTE });
   else GmailApp.createDraft(invitacion.email, asunto, texto, { name: NOMBRE_REMITENTE });
+}
+
+var HOJA_CUENTAS = 'Cuentas Daybook';
+var ESTADOS = {
+  active: 'Activa',
+  invited: 'Invitación enviada',
+  expired: 'Enlace vencido',
+  bounced: 'Correo rebotó',
+  revoked: 'Acceso revocado',
+};
+
+/**
+ * Pide a Daybook el estado de cada cuenta (sin enlaces) y lo escribe en «Cuentas Daybook», buscando cada fila por
+ * su «Correo de acceso». Solo cambia «Estado» y, mientras la invitación sigue pendiente, «Enlace vence».
+ */
+function actualizarCuentas() {
+  var destino = FormApp.getActiveForm().getDestinationId();
+  if (!destino) throw new Error('El formulario no guarda sus respuestas en una planilla.');
+  var hoja = SpreadsheetApp.openById(destino).getSheetByName(HOJA_CUENTAS);
+  if (!hoja) throw new Error('No existe la pestaña «' + HOJA_CUENTAS + '».');
+  var r = llamarDaybook({ accounts: true });
+  if (r.code !== 200 || !r.body || !r.body.accounts) {
+    Logger.log('No se pudo leer el estado de las cuentas (%s): %s', r.code, JSON.stringify(r.body));
+    return;
+  }
+  var porCorreo = {};
+  r.body.accounts.forEach(function (cuenta) {
+    porCorreo[String(cuenta.email).trim().toLowerCase()] = cuenta;
+  });
+  var datos = hoja.getDataRange().getValues();
+  var filaTitulos = -1;
+  for (var i = 0; i < Math.min(datos.length, 10); i++) {
+    if (datos[i].indexOf('Correo de acceso') !== -1) {
+      filaTitulos = i;
+      break;
+    }
+  }
+  if (filaTitulos === -1) throw new Error('No se encontró la columna «Correo de acceso».');
+  var titulos = datos[filaTitulos];
+  var colCorreo = titulos.indexOf('Correo de acceso');
+  var colVence = titulos.indexOf('Enlace vence');
+  var colEstado = titulos.indexOf('Estado');
+  if (colEstado === -1) throw new Error('No se encontró la columna «Estado».');
+  var cambios = 0;
+  for (var fila = filaTitulos + 1; fila < datos.length; fila++) {
+    var correo = String(datos[fila][colCorreo] || '')
+      .trim()
+      .toLowerCase();
+    var cuenta = correo && porCorreo[correo];
+    if (!cuenta || !ESTADOS[cuenta.state]) continue;
+    var estado = ESTADOS[cuenta.state];
+    if (datos[fila][colEstado] !== estado) {
+      hoja.getRange(fila + 1, colEstado + 1).setValue(estado);
+      cambios++;
+    }
+    if (colVence !== -1 && cuenta.expiresAt && (cuenta.state === 'invited' || cuenta.state === 'expired')) {
+      var vence = new Date(cuenta.expiresAt);
+      var actual = datos[fila][colVence];
+      if (!(actual instanceof Date) || actual.getTime() !== vence.getTime()) {
+        hoja.getRange(fila + 1, colVence + 1).setValue(vence);
+        cambios++;
+      }
+    }
+  }
+  Logger.log('«Cuentas Daybook» actualizada: %s cambios.', cambios);
 }

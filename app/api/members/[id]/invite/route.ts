@@ -26,7 +26,7 @@ export async function POST(request: Request, context: RouteContext) {
       const invitation = await prepareInvitation(database, fresh.ownerId, member.id);
       await database.execute(invitation.statement, tx);
       await tx.query(
-        'UPDATE "mailOutbox" SET status=\'cancelled\',"updatedAt"=$1,"nextAttemptAt"=NULL WHERE "ownerId"=$2 AND "recipientMemberId"=$3 AND event=\'invitation\' AND status IN (\'queued\',\'awaiting_configuration\')',
+        'UPDATE "mailOutbox" SET status=\'cancelled\',"updatedAt"=$1,"nextAttemptAt"=NULL WHERE "ownerId"=$2 AND "recipientMemberId"=$3 AND event IN (\'invitation\',\'invitation_reminder\') AND status IN (\'queued\',\'awaiting_configuration\')',
         [new Date().toISOString(), fresh.ownerId, member.id],
       );
       for (const statement of notificationStatements(database, {

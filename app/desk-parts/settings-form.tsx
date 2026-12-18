@@ -41,6 +41,7 @@ export function SettingsForm({
           tagline: s.tagline,
           agents: s.agents,
           notificationMemberIds: selectedEligibleIds,
+          invitationReminders: s.invitationReminders === true,
           departments: departments
             .split('\n')
             .map(value => value.trim())
@@ -140,6 +141,22 @@ export function SettingsForm({
               </p>
             )}
           </fieldset>
+          <label className="notification-recipient invitation-reminders-toggle">
+            <input
+              type="checkbox"
+              disabled={busy}
+              checked={s.invitationReminders === true}
+              onChange={event => setS({ ...s, invitationReminders: event.target.checked })}
+              aria-describedby="invitation-reminders-help"
+            />
+            <span>
+              <strong>Recordar a quienes no activan su cuenta</strong>
+              <small id="invitation-reminders-help">
+                Cuando vence una invitación, Daybook crea un enlace nuevo y envía un recordatorio por correo: a los 3, 7
+                y 14 días, en días hábiles de 9:00 a 19:00. Si el correo rebota, se detiene y avisa al equipo.
+              </small>
+            </span>
+          </label>
         </div>
       </section>
 

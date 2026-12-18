@@ -375,6 +375,15 @@ async function runWorkspaceNotificationTick(
     }
     incomplete ||= ids.length > maxTickets;
     if (!incomplete) cursor = 0;
+    // Invitation reminders ride the same lease; a failure there never blocks ticket reminders.
+    if (deadline - clock().getTime() > 3000) {
+      try {
+        const { enqueueInvitationReminders } = await import('./invitation-reminders');
+        queued += await enqueueInvitationReminders(database, ownerId, clock());
+      } catch {
+        /* Retried on the next tick. */
+      }
+    }
     // Reuse the existing bounded, rate-limit-aware outbox; do not invent another mail sender.
     const remaining = deadline - clock().getTime();
     if (remaining > 1000) {
