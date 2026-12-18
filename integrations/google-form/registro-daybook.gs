@@ -255,7 +255,9 @@ function actualizarCuentas() {
   if (colEstado === -1) throw new Error('No se encontró la columna «Estado».');
   var cambios = 0;
   for (var fila = filaTitulos + 1; fila < datos.length; fila++) {
-    var correo = String(datos[fila][colCorreo] || '').trim().toLowerCase();
+    var correo = String(datos[fila][colCorreo] || '')
+      .trim()
+      .toLowerCase();
     var cuenta = correo && porCorreo[correo];
     if (!cuenta || !ESTADOS[cuenta.state]) continue;
     var estado = ESTADOS[cuenta.state];
@@ -274,4 +276,3 @@ function actualizarCuentas() {
   }
   Logger.log('«Cuentas Daybook» actualizada: %s cambios.', cambios);
 }
-
