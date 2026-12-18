@@ -45,9 +45,9 @@
   color: #d5d8de;
 }
 .client-header nav button:hover { background: #ffffff0d; color: #fff; }
-.client-header nav button.is-active { background: #efc56e; color: #252117; font-weight: var(--db-weight-semibold); }
+.client-header nav button.is-active { background: var(--brand-on-rail); color: #252117; font-weight: var(--db-weight-semibold); }
 .client-header button:focus-visible,
-.client-header a:focus-visible { outline-color: #efc56e; }
+.client-header a:focus-visible { outline-color: var(--brand-on-rail); }
 .client-account { display: flex; align-items: center; gap: 14px; font-size: var(--db-text-meta); text-align: right; margin-left: auto; }
 .client-account > span { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .client-account small { display: block; font-size: var(--db-text-caption); color: #b2b8c1; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; }
@@ -130,7 +130,7 @@
 .client-composer textarea::placeholder { color: var(--muted, #69717c); }
 .client-composer > div { display: flex; align-items: center; justify-content: space-between; gap: 15px; padding: 12px 14px; border-top: 1px solid var(--line, #e6e8ec); }
 .client-composer > div > span { font-size: var(--db-text-caption); color: var(--muted, #69717c); }
-.client-ticket-summary { align-self: start; background: #fff; border: 1px solid var(--line, #e6e8ec); border-top: 3px solid #efc56e; border-radius: var(--db-radius-card); padding: 25px 23px; color: var(--accent, #805a0e); }
+.client-ticket-summary { align-self: start; background: #fff; border: 1px solid var(--line, #e6e8ec); border-top: 3px solid var(--brand-on-rail); border-radius: var(--db-radius-card); padding: 25px 23px; color: var(--accent, #805a0e); }
 .client-ticket-summary > svg { margin-bottom: 19px; }
 .client-ticket-summary h2 { color: var(--ink, #11120f); font-size: var(--db-text-heading); margin-bottom: 10px; }
 .client-ticket-summary dl { margin: 23px 0; padding-top: 16px; border-top: 1px solid var(--line, #e6e8ec); }
@@ -275,7 +275,7 @@
     --muted: #a1a1a1;
     --line: #2e2e2e;
     --control-line: #636363;
-    --accent: #edc879;
+    --accent: var(--brand-on-dark);
     --accent-soft: #241f13;
   }
   :root:not([data-theme="light"]) .client-shell .client-header { background: #000; border-color: var(--line); }
@@ -382,7 +382,7 @@
     --muted: #a1a1a1;
     --line: #2e2e2e;
     --control-line: #636363;
-    --accent: #edc879;
+    --accent: var(--brand-on-dark);
     --accent-soft: #241f13;
   }
   :root[data-theme="dark"] .client-shell .client-header { background: #000; border-color: var(--line); }
@@ -501,7 +501,7 @@
 .client-account .ticket-alert-control { background: transparent; border-color: #ffffff2e; color: #cbd0d8; }
 .client-account .ticket-alert-control:hover,
 .client-account .ticket-alert-control.is-open { background: #ffffff14; border-color: #ffffff52; color: #fff; }
-.client-account .ticket-alert-control.is-enabled { color: #efc56e; border-color: #efc56e80; background: #efc56e1a; }
+.client-account .ticket-alert-control.is-enabled { color: var(--brand-on-rail); border-color: #efc56e80; background: #efc56e1a; }
 .client-account .ticket-alerts { text-align: left; color: var(--ink); }
 
 /* The one-line summary under the greeting, and «Apariencia» in Seguridad. */

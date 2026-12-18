@@ -130,7 +130,7 @@ export async function createBusinessExport(
       const selection = names
         .map(name => {
           if (table === 'settings' && name === 'data')
-            return `jsonb_build_object('brandName',data::jsonb->'brandName','tagline',data::jsonb->'tagline','agents',data::jsonb->'agents','notificationMemberIds',data::jsonb->'notificationMemberIds','departments',data::jsonb->'departments','slaHours',data::jsonb->'slaHours')::text AS data`;
+            return `jsonb_build_object('brandName',data::jsonb->'brandName','tagline',data::jsonb->'tagline','agents',data::jsonb->'agents','notificationMemberIds',data::jsonb->'notificationMemberIds','departments',data::jsonb->'departments','slaHours',data::jsonb->'slaHours','brand',data::jsonb->'brand')::text AS data`;
           return /^timestamp/.test(metadata.find(row => row.column_name === name)?.data_type || '')
             ? `${quote(name)}::text AS ${quote(name)}`
             : quote(name);

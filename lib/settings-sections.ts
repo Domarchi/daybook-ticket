@@ -2,6 +2,7 @@ import type { SettingsSection } from './desk-url';
 
 export const SETTINGS_SECTION_LABELS: Record<SettingsSection, string> = {
   general: 'General',
+  brand: 'Marca',
   mail: 'Correo y avisos',
   organization: 'Organización',
   backups: 'Copias de seguridad',
@@ -15,7 +16,7 @@ export function availableSettingsSections(context: {
   backups: boolean;
   businessWorkspace: boolean;
 }): SettingsSection[] {
-  const sections: SettingsSection[] = ['general', 'mail'];
+  const sections: SettingsSection[] = ['general', 'brand', 'mail'];
   if (context.organization) sections.push('organization');
   if (context.backups) sections.push('backups');
   sections.push('features');

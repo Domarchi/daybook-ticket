@@ -1,6 +1,7 @@
 'use client';
 import { useTeamFilters } from '@/hooks/use-team-filters';
 import { WorkspaceFooterName } from './brand';
+import { BrandStyle } from './brand-style';
 import { useTicketAlerts } from '@/hooks/use-ticket-alerts';
 import { type TicketFilters, useTicketConversation, useTicketSearch } from '@/hooks/use-ticket-search';
 import { useWorkspace } from '@/hooks/use-workspace';
@@ -507,15 +508,18 @@ export default function Desk({
   };
   if (!loading && data.viewer?.role === 'client')
     return (
-      <ClientPortal
-        key={`${data.viewer.id}:${data.viewer.role}`}
-        data={data}
-        displayName={viewerName}
-        email={data.viewer.email}
-        onRefresh={refresh}
-        connection={connection}
-        alerts={alerts}
-      />
+      <>
+        <BrandStyle color={data.settings.brand?.color} />
+        <ClientPortal
+          key={`${data.viewer.id}:${data.viewer.role}`}
+          data={data}
+          displayName={viewerName}
+          email={data.viewer.email}
+          onRefresh={refresh}
+          connection={connection}
+          alerts={alerts}
+        />
+      </>
     );
   if (!loading && !data.viewer)
     return (
@@ -537,6 +541,8 @@ export default function Desk({
     );
   return (
     <div className="app-shell">
+      {/* Marca por empresa: the workspace's colour, when it has one (lib/brand-theme.ts). */}
+      <BrandStyle color={data.settings.brand?.color} />
       {/* «Saltar al contenido», the first stop of the Tab key, before the menu. */}
       <SkipLink />
       {/* El mesón del acceso, quieto, detrás del área de trabajo (app/fondo-meson.css). */}

@@ -31,7 +31,15 @@ export const DESK_VIEWS = [
 ] as const;
 export type View = (typeof DESK_VIEWS)[number];
 
-export const SETTINGS_SECTIONS = ['general', 'mail', 'organization', 'backups', 'features', 'workspace'] as const;
+export const SETTINGS_SECTIONS = [
+  'general',
+  'brand',
+  'mail',
+  'organization',
+  'backups',
+  'features',
+  'workspace',
+] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 const COMPANY_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

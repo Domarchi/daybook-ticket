@@ -151,6 +151,11 @@ export interface Settings {
   notificationMemberIds: string[];
   departments: string[];
   slaHours: Record<TicketPriority, number>;
+  /** Marca por empresa: the workspace's own colour (lib/brand-theme.ts). No colour means Daybook's palette. */
+  brand: BrandSettings;
+}
+export interface BrandSettings {
+  color: string | null;
 }
 export interface Workspace {
   workspaceId?: string;
@@ -182,4 +187,5 @@ export const DEFAULT_SETTINGS: Settings = {
   notificationMemberIds: [],
   departments: ['Soporte técnico', 'Facturación', 'Ventas'],
   slaHours: { urgent: 4, high: 8, normal: 24, low: 72 },
+  brand: { color: null },
 };

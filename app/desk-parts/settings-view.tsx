@@ -11,6 +11,7 @@ import { EvolutionFeaturesPanel } from '../evolution-controls';
 import { NotificationSettingsPanel } from '../notification-settings';
 import { OrganizationManager } from '../work-organization';
 import { WorkspaceAdministrationPanel } from '../workspace-administration';
+import { BrandPanel } from './brand-panel';
 import { DeskLink, DeskRun, PageTitle, request } from './shared';
 import { SettingsForm } from './settings-form';
 import { navigateDesk } from '@/lib/desk-url';
@@ -70,6 +71,13 @@ export function SettingsView({
             members={data.members}
             busy={busy}
             onSave={s => run(() => request('/api/settings', 'PATCH', s), 'Configuración guardada')}
+          />
+        )}
+        {section === 'brand' && (
+          <BrandPanel
+            settings={data.settings}
+            busy={busy}
+            onSave={brand => run(() => request('/api/settings', 'PATCH', brand), 'Marca guardada')}
           />
         )}
         {section === 'mail' && (
