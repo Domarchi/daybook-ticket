@@ -748,6 +748,11 @@ export default function Desk({
       {bita && (
         <Bita
           name={viewerName}
+          screen={{
+            view,
+            ticketId,
+            company: data.companies.find(company => company.id === searchParams.get('company'))?.name ?? null,
+          }}
           open={bitaOpen}
           onOpenChange={setBitaOpen}
           topbarButton={bitaButton}

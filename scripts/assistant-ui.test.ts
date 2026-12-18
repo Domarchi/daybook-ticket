@@ -10,6 +10,7 @@ import {
   isSuggestionsResponse,
   isSummaryResponse,
   splitWithLinks,
+  suggestedQuestions,
   summaryLines,
   type DeskSummaryView,
 } from '../lib/assistant-ui';
@@ -102,4 +103,22 @@ test('the screen only accepts well-formed answers from the server', () => {
     true,
   );
   assert.equal(isSuggestionsResponse({ suggestions: { ticket: {} } }), false);
+});
+
+test('the suggested questions follow what is on screen', () => {
+  const inbox = suggestedQuestions({ view: 'inbox', ticketId: null, company: null });
+  assert.deepEqual(inbox, ['¿Qué vence hoy?', '¿Cómo va cada técnico?', '¿Qué tickets esperan respuesta?']);
+  assert.deepEqual(suggestedQuestions({ view: 'inbox', ticketId: 42, company: null }), [
+    'Sugiéreme cómo resolver el ticket #42.',
+    'Resume el ticket #42.',
+    '¿Hay casos resueltos parecidos al ticket #42?',
+  ]);
+  assert.equal(
+    suggestedQuestions({ view: 'service', ticketId: null, company: 'Acme' })[0],
+    'Informe de Acme de este mes',
+  );
+  assert.deepEqual(suggestedQuestions({ view: 'service', ticketId: null, company: null }), inbox);
+  assert.ok(
+    suggestedQuestions({ view: 'team', ticketId: null, company: null }).includes('¿Qué tickets están sin asignar?'),
+  );
 });

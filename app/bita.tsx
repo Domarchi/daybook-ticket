@@ -14,19 +14,21 @@ import { BrowserJsonError, readDaybookJson } from '@/lib/browser-json';
 import { daybookFetch } from '@/lib/browser-request';
 import {
   ASSISTANT_NAME,
-  SUGGESTED_QUESTIONS,
   firstName,
   hourInChile,
   introduction,
   isChatResponse,
   isUrgentLine,
+  remainingNotice,
   isSummaryResponse,
   splitWithLinks,
+  suggestedQuestions,
   summaryLines,
+  type AssistantScreen,
   type DeskSummaryView,
   type ChatOffer,
 } from '@/lib/assistant-ui';
-import { Send, X } from 'lucide-react';
+import { PanelRight, Send, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -34,6 +36,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FormEvent,
   type KeyboardEvent,
   type RefObject,
@@ -50,6 +53,27 @@ export type BitaRequest = { id: number; text: string } | null;
 /** Messages sent per request. The server trims to 8 on its own; this only avoids sending more over the network. */
 const MESSAGES_SENT = 12;
 const MAX_LENGTH = 2000;
+const DOCK_MIN_WIDTH = 1100;
+const DOCK_KEY = 'bita-acoplado';
+const DOCK_QUERY = `(min-width: ${DOCK_MIN_WIDTH}px)`;
+
+function subscribeToWidth(onChange: () => void) {
+  const query = window.matchMedia(DOCK_QUERY);
+  query.addEventListener('change', onChange);
+  return () => query.removeEventListener('change', onChange);
+}
+const isWideScreen = () => window.matchMedia(DOCK_QUERY).matches;
+const isWideOnServer = () => false;
+
+/** Without storage (private window, blocked data) the panel simply floats. */
+function readDocked() {
+  try {
+    return window.localStorage.getItem(DOCK_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /** The summary is fetched again if the panel opens after this long. */
 const SUMMARY_FRESH_MS = 2 * 60 * 1000;
 
@@ -113,6 +137,7 @@ async function post(messages: ChatEntry[]) {
 
 export default function Bita({
   name,
+  screen,
   open,
   onOpenChange,
   topbarButton,
@@ -122,6 +147,7 @@ export default function Bita({
   onTicketChanged,
 }: {
   name: string;
+  screen: AssistantScreen;
   /** Open or closed is the desk's: the topbar button and Ctrl+J live there. */
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -142,6 +168,28 @@ export default function Bita({
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [remaining, setRemaining] = useState<number | null>(null);
+  const [docked, setDocked] = useState(readDocked);
+  // On desktop the panel can dock to the side: the page shifts over instead of staying covered. The choice is
+  // remembered in this browser.
+  const wideScreen = useSyncExternalStore(subscribeToWidth, isWideScreen, isWideOnServer);
+  const isDocked = open && docked && wideScreen;
+  useEffect(() => {
+    if (!isDocked) return;
+    document.documentElement.dataset.bitaDocked = '1';
+    return () => {
+      delete document.documentElement.dataset.bitaDocked;
+    };
+  }, [isDocked]);
+  const toggleDock = () => {
+    setDocked(current => {
+      try {
+        window.localStorage.setItem(DOCK_KEY, current ? '0' : '1');
+      } catch {
+        /* no storage */
+      }
+      return !current;
+    });
+  };
   const [summary, setSummary] = useState<DeskSummaryView | null>(null);
   const [summaryState, setSummaryState] = useState<'idle' | 'loading' | 'failed'>('idle');
   const nextId = useRef(1);
@@ -303,7 +351,7 @@ export default function Bita({
       {open && (
         <section
           id={panelId}
-          className="bita-panel"
+          className={isDocked ? 'bita-panel is-docked' : 'bita-panel'}
           role="dialog"
           aria-label={`${ASSISTANT_NAME}, asistente de Daybook Ticket`}
           onKeyDown={onPanelKey}
@@ -316,14 +364,30 @@ export default function Bita({
                 <small>Asistente de la mesa de ayuda</small>
               </div>
             </div>
-            <button
-              type="button"
-              className="bita-close"
-              onClick={() => setOpen(false)}
-              aria-label={`Cerrar el chat con ${ASSISTANT_NAME}`}
-            >
-              <X size={18} />
-            </button>
+            <div className="bita-header-actions">
+              {wideScreen && (
+                <button
+                  type="button"
+                  className="bita-close"
+                  onClick={toggleDock}
+                  aria-pressed={docked}
+                  aria-label={
+                    docked ? `Soltar el chat con ${ASSISTANT_NAME}` : `Acoplar el chat con ${ASSISTANT_NAME} al costado`
+                  }
+                  title={docked ? 'Soltar el panel' : 'Acoplar al costado'}
+                >
+                  <PanelRight size={18} aria-hidden="true" />
+                </button>
+              )}
+              <button
+                type="button"
+                className="bita-close"
+                onClick={() => setOpen(false)}
+                aria-label={`Cerrar el chat con ${ASSISTANT_NAME}`}
+              >
+                <X size={18} />
+              </button>
+            </div>
           </header>
 
           <div
@@ -376,7 +440,7 @@ export default function Bita({
                 <section className="bita-block">
                   <h3 className="bita-label">Pregúntale</h3>
                   <div className="bita-questions">
-                    {SUGGESTED_QUESTIONS.map(question => (
+                    {suggestedQuestions(screen).map(question => (
                       <button key={question} type="button" onClick={() => void send(question)} disabled={sending}>
                         {question}
                       </button>
@@ -459,7 +523,7 @@ export default function Bita({
             </div>
           </form>
           <div className="bita-footer">
-            {remaining !== null ? `Te quedan ${remaining} ${remaining === 1 ? 'mensaje' : 'mensajes'} hoy. ` : ''}
+            {remainingNotice(remaining)}
             {ASSISTANT_NAME} puede equivocarse: revisa el ticket antes de actuar.
           </div>
         </section>

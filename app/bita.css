@@ -82,6 +82,7 @@
   background: #1c1d1a;
   color: #f3efe4;
 }
+.bita-header-actions { display: flex; align-items: center; flex: 0 0 auto; }
 .bita-identity { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .bita-header h2 { margin: 0; color: #f3efe4 !important; font-size: var(--db-text-emphasis); font-weight: var(--db-weight-semibold); line-height: 1.2; }
 .bita-header small { display: block; margin-top: 2px; color: #f3efe4b3 !important; font-size: var(--db-text-caption); }
@@ -203,7 +204,7 @@
   .bita-message { max-width: 92%; }
   .bita-questions button { min-height: var(--touch-target); }
   .bita-summary li { min-height: var(--touch-target); }
-  .bita-summary-tickets .bita-link { min-height: 36px; }
+  .bita-summary-tickets .bita-link { min-height: var(--touch-target); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .bita-avatar.thinking .bita-hat { animation: bita-hat 900ms ease-in-out infinite; }
@@ -279,3 +280,11 @@
 .bita-action-note svg { flex: 0 0 auto; }
 .bita-action-dismissed { margin: 0; color: var(--color-text-muted); font-size: var(--db-text-caption); }
 .bita-action-subject { color: var(--color-text-muted); font-size: var(--db-text-caption); }
+
+/* Docked (desktop): the panel takes a column on the right, top to bottom, and the page shifts over so nothing sits under it. */
+:root { --bita-docked-width: 400px; }
+.bita-panel.is-docked {
+  top: 0; right: 0; bottom: 0; width: var(--bita-docked-width); height: 100dvh;
+  border-width: 0 0 0 1px; border-radius: 0; box-shadow: none;
+}
+html[data-bita-docked] .main { margin-right: var(--bita-docked-width); }
