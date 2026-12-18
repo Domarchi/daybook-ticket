@@ -8,7 +8,7 @@
   --chat-control: #8a8b82;
   --chat-ink: #20211c;
   --chat-muted: #64675e;
-  --chat-gold: #805a0e;
+  --chat-gold: var(--brand-on-light);
   --chat-own: #faf0d7;
   --chat-note: #fff8e5;
   color: var(--chat-ink);
@@ -111,13 +111,13 @@
 .ticket-chat .message-attachments small { color: var(--chat-muted); }
 .ticket-chat .draft-notice { margin: 6px 12px; padding: 8px 10px; background: var(--chat-note); color: var(--chat-gold); border: 1px solid #b38b3f; font-size: var(--db-text-overline); }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .ticket-chat { color-scheme: dark; --chat-bg: #050505; --chat-surface: #0a0a0a; --chat-soft: #202020; --chat-line: #303030; --chat-control: #6a6a6a; --chat-ink: #ededed; --chat-muted: #aaa; --chat-gold: #edc879; --chat-own: #292315; --chat-note: #211b0f; }
+  :root:not([data-theme="light"]) .ticket-chat { color-scheme: dark; --chat-bg: #050505; --chat-surface: #0a0a0a; --chat-soft: #202020; --chat-line: #303030; --chat-control: #6a6a6a; --chat-ink: #ededed; --chat-muted: #aaa; --chat-gold: var(--brand-on-dark); --chat-own: var(--brand-soft-on-dark); --chat-note: #211b0f; }
   :root:not([data-theme="light"]) .ticket-chat-viewport { background-image: radial-gradient(#ffffff0d .7px, transparent .7px); }
   :root:not([data-theme="light"]) .ticket-chat-message.is-own > .ticket-chat-bubble { border-color: #65532c; }
   :root:not([data-theme="light"]) .ticket-chat-message.is-note > .ticket-chat-bubble { border-color: #a98a49; }
   :root:not([data-theme="light"]) .ticket-chat-feedback[role="alert"] { color: #ffb6ac; border-color: #9e5147; }
 }
-  :root[data-theme="dark"] .ticket-chat { color-scheme: dark; --chat-bg: #050505; --chat-surface: #0a0a0a; --chat-soft: #202020; --chat-line: #303030; --chat-control: #6a6a6a; --chat-ink: #ededed; --chat-muted: #aaa; --chat-gold: #edc879; --chat-own: #292315; --chat-note: #211b0f; }
+  :root[data-theme="dark"] .ticket-chat { color-scheme: dark; --chat-bg: #050505; --chat-surface: #0a0a0a; --chat-soft: #202020; --chat-line: #303030; --chat-control: #6a6a6a; --chat-ink: #ededed; --chat-muted: #aaa; --chat-gold: var(--brand-on-dark); --chat-own: var(--brand-soft-on-dark); --chat-note: #211b0f; }
   :root[data-theme="dark"] .ticket-chat-viewport { background-image: radial-gradient(#ffffff0d .7px, transparent .7px); }
   :root[data-theme="dark"] .ticket-chat-message.is-own > .ticket-chat-bubble { border-color: #65532c; }
   :root[data-theme="dark"] .ticket-chat-message.is-note > .ticket-chat-bubble { border-color: #a98a49; }

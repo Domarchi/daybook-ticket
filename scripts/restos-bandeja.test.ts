@@ -49,13 +49,18 @@ test('los selectores vivos que compartían regla con «En foco» siguen con sus 
     globals,
     /\.panel,\.ticket-panel,\.stat-card,\.detail-aside,\.conversation,\.contact-card,\.team-card,\.article-card\{border-color:var\(--line\);/,
   );
-  assert.match(globals, /\.setting-icon,\.article-icon\{background:#faf3e3;color:#805a0e;/);
+  assert.match(
+    globals,
+    /\.setting-icon,\.article-icon\{background:var\(--brand-soft-on-light\);color:var\(--brand-on-light\);/,
+  );
   for (const scope of [':root:not\\(\\[data-theme="light"\\]\\)', ':root\\[data-theme="dark"\\]']) {
     assert.match(
       theme,
-      new RegExp(`${scope} \\.setting-icon,${scope} \\.article-icon\\{background:#292315;color:#edc879;`),
+      new RegExp(
+        `${scope} \\.setting-icon,${scope} \\.article-icon\\{background:var\\(--brand-soft-on-dark\\);color:var\\(--brand-on-dark\\);`,
+      ),
     );
-    assert.match(theme, new RegExp(`${scope} \\.requester>a\\{color:#edc879\\}`));
+    assert.match(theme, new RegExp(`${scope} \\.requester>a\\{color:var\\(--brand-on-dark\\)\\}`));
   }
 });
 

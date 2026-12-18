@@ -1,0 +1,18 @@
+/* Ajustes del espacio → Marca (app/desk-parts/brand-panel.tsx). The samples paint themselves with inline
+   values from lib/brand-theme.ts, because each one shows a theme that may not be the page's. */
+.brand-color{display:flex;flex-wrap:wrap;align-items:flex-end;gap:var(--db-space-3)}
+.brand-color-pick input{display:block;width:56px;height:var(--db-field-height);padding:3px;border:1px solid var(--line);border-radius:var(--db-radius-control);background:var(--surface);cursor:pointer}
+.brand-color-code{flex:0 1 180px}
+.brand-color-code input[aria-invalid="true"]{border-color:var(--db-danger)}
+.brand-color-note{margin:0;font-size:var(--db-text-meta);color:var(--muted)}
+.brand-color-note[role="alert"]{color:var(--db-danger)}
+.brand-samples{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--db-space-3)}
+.brand-sample{display:grid;grid-template-columns:28px minmax(0,1fr);border:1px solid var(--line);border-radius:var(--db-radius-card);overflow:hidden}
+.brand-sample-rail{display:flex;align-items:flex-start;justify-content:flex-start;padding-top:var(--db-space-4)}
+.brand-sample-rail i{display:block;width:3px;height:28px;border-radius:0 3px 3px 0}
+.brand-sample>div{display:flex;flex-direction:column;align-items:flex-start;gap:var(--db-space-2);padding:var(--db-space-4)}
+.brand-sample small{font-size:var(--db-text-caption);opacity:.78}
+.brand-sample strong{font-size:var(--db-text-body);text-decoration:underline}
+.brand-sample-tag{padding:3px var(--db-space-2);border-radius:var(--db-radius-pill);font-size:var(--db-text-caption);font-weight:var(--db-weight-semibold)}
+.brand-sample-focus{padding:6px var(--db-space-3);border-radius:var(--db-radius-control);outline:2px solid;outline-offset:2px;font-size:var(--db-text-caption)}
+@media (max-width:640px){.brand-samples{grid-template-columns:1fr}}

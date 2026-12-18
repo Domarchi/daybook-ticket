@@ -153,6 +153,11 @@ export interface Settings {
   slaHours: Record<TicketPriority, number>;
   /** Hourly job renews expired invitation links and emails a reminder (up to 3). Off unless an admin turns it on. */
   invitationReminders: boolean;
+  /** Marca por empresa: the workspace's own colour (lib/brand-theme.ts). No colour means Daybook's palette. */
+  brand: BrandSettings;
+}
+export interface BrandSettings {
+  color: string | null;
 }
 export interface Workspace {
   workspaceId?: string;
@@ -185,4 +190,5 @@ export const DEFAULT_SETTINGS: Settings = {
   departments: ['Soporte técnico', 'Facturación', 'Ventas'],
   slaHours: { urgent: 4, high: 8, normal: 24, low: 72 },
   invitationReminders: false,
+  brand: { color: null },
 };

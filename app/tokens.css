@@ -29,6 +29,16 @@
   --color-danger-border: #f2d3cb;
   --color-danger-text: #8f3f33;
 
+  /* Marca por empresa. Rules written for one theme (a dark block, the always-dark rail) name the brand tone of
+     that theme instead of a hex. The values are Daybook's; lib/brand-theme.ts replaces them with the
+     workspace's own when it has a colour. */
+  --brand-on-light: #805a0e;
+  --brand-soft-on-light: #faf3e3;
+  --brand-focus-on-light: #a46d09;
+  --brand-on-rail: #efc56e;
+  --brand-on-dark: #edc879;
+  --brand-soft-on-dark: #292315;
+
   --radius-sm: var(--db-radius-control);
   --radius-md: var(--db-radius-control);
   --radius-lg: var(--db-radius-control);

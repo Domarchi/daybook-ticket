@@ -146,6 +146,17 @@ const names = z
   .max(50)
   .refine(v => new Set(v.map(n => n.toLowerCase())).size === v.length, 'Hay nombres duplicados.');
 const hours = z.number().finite().min(1).max(8760);
+/** Marca por empresa: six hex digits or nothing. The colour never reaches CSS as typed; lib/brand-theme.ts derives every value. */
+export const brandSettingsSchema = z
+  .object({
+    color: z
+      .string()
+      .trim()
+      .regex(/^#[0-9a-fA-F]{6}$/, 'Escribe el color con seis dígitos, por ejemplo #1d4ed8.')
+      .transform(value => value.toLowerCase())
+      .nullable(),
+  })
+  .strict();
 export const settingsSchema = z
   .object({
     brandName: shortText,
@@ -158,6 +169,7 @@ export const settingsSchema = z
     departments: names,
     slaHours: z.object({ urgent: hours, high: hours, normal: hours, low: hours }).strict(),
     invitationReminders: z.boolean(),
+    brand: brandSettingsSchema,
   })
   .strict()
   .partial()

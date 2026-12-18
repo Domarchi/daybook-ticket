@@ -513,6 +513,52 @@ test.describe('the support desk', () => {
     await expect(settings).toHaveAttribute('class', /active/);
   });
 
+  // Marca por empresa (entrega 1): an administrator gives the workspace its own colour. Any colour is accepted
+  // and the tones derived from it must pass the accessibility gate in both themes.
+  test('an administrator picks the brand colour, the page takes it in both themes and it can go back to Daybook', async ({
+    page,
+  }) => {
+    const brand = () =>
+      page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--db-brand').trim());
+    // Changing the workspace's settings is a sensitive action: the owner confirms the password first.
+    await page.goto('/security');
+    await page.getByLabel('Contraseña actual').fill(readRunState().password);
+    await page.getByRole('button', { name: 'Verificar contraseña' }).click();
+    await expect(page.getByText('Contraseña verificada para esta sesión.')).toBeVisible();
+
+    await page.goto('/?view=settings&section=brand');
+    await expect(page.getByRole('heading', { name: 'Color de la marca' })).toBeVisible();
+    expect(await brand()).toBe('#805a0e');
+    const code = page.getByLabel('Código del color');
+    const save = page.getByRole('button', { name: 'Guardar marca' });
+    await code.fill('#12');
+    await expect(page.getByRole('alert').filter({ hasText: 'seis dígitos' })).toBeVisible();
+    await expect(save).toBeDisabled();
+    // The page previews the colour while it is being chosen, before anything is stored.
+    await code.fill('#1D4ED8');
+    await expect.poll(brand).toBe('#1d4ed8');
+    await expectNoSeriousViolations(page, 'Marca con color propio');
+    await save.click();
+    await expect(page.getByRole('status').filter({ hasText: 'Marca guardada' })).toBeVisible();
+
+    await page.goto('/');
+    await expect.poll(brand).toBe('#1d4ed8');
+    await expectNoSeriousViolations(page, 'Bandeja con color propio');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    // In dark the tone is lifted until it reads on the dark surfaces.
+    await expect.poll(brand).toMatch(/^#(?!1d4ed8)[0-9a-f]{6}$/);
+    await expectNoSeriousViolations(page, 'Bandeja con color propio, oscuro');
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    await page.goto('/?view=settings&section=brand');
+    await page.getByRole('button', { name: 'Usar el color de Daybook' }).click();
+    await save.click();
+    await expect(page.getByRole('status').filter({ hasText: 'Marca guardada' })).toBeVisible();
+    await expect(page.locator('style[data-brand-style]')).toHaveCount(0);
+    expect(await brand()).toBe('#805a0e');
+  });
+
   // Fase 5b: lo que no tiene vuelta atrás se confirma en un diálogo con el botón
   // rojo que nombra la acción y el foco en «Cancelar». («Revocar acceso» con
   // «Deshacer» no se cubre acá: gestionar personas pide verificar la contraseña
