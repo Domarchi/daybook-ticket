@@ -23,10 +23,11 @@ test('QA migration entry point requires an exact reviewed prefix and isolated ho
   assert.equal(validateEvolutionQaArguments(['--through=0019'], environment).through, '0019');
   assert.equal(validateEvolutionQaArguments(['--through=0020'], environment).through, '0020');
   assert.equal(validateEvolutionQaArguments(['--through=0021'], environment).through, '0021');
+  assert.equal(validateEvolutionQaArguments(['--through=0022'], environment).through, '0022');
   for (const args of [
     [],
     ['--apply'],
-    ['--through=0022'],
+    ['--through=0023'],
     ['--through=0013', '--through=0013'],
     ['--through=0013', '--force'],
     ['--audit', '--through=0013'],

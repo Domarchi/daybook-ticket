@@ -92,6 +92,11 @@ export const REVIEWED_EVOLUTION_MIGRATIONS = Object.freeze([
     when: 1793912014000,
     hash: '847a4f9cfd7e64a04927e1f4552e8e434f7824c4a37c5b9742586e100335a37a',
   }),
+  Object.freeze({
+    tag: '0022_control_campaigns',
+    when: 1793912015000,
+    hash: '175567275929920b1e5d97be674793c568e723b3f37b69c18baae990fb0185ca',
+  }),
 ]);
 export const EVOLUTION_PINNED_MIGRATIONS = Object.freeze([
   ...RELIABILITY_PINNED_MIGRATIONS,
@@ -109,7 +114,7 @@ export function evolutionConfirmTarget(through) {
 }
 function targetIndex(through) {
   guard(
-    typeof through === 'string' && /^(000[7-9]|001[0-9]|002[01])$/.test(through),
+    typeof through === 'string' && /^(000[7-9]|001[0-9]|002[0-2])$/.test(through),
     'explicit_evolution_prefix_required',
   );
   return Number(through);
@@ -344,7 +349,7 @@ function safeDefaults(table, columns) {
 /** Reviewed hash validation is also mandatory. This additional grammar rejects data writes and destructive DDL. */
 export function analyzeEvolutionSql(index, sql) {
   guard(
-    Number.isInteger(index) && index >= 7 && index <= 21 && typeof sql === 'string' && !sql.includes('\0'),
+    Number.isInteger(index) && index >= 7 && index <= 22 && typeof sql === 'string' && !sql.includes('\0'),
     'invalid_evolution_sql',
   );
   const plan = {

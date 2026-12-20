@@ -52,3 +52,26 @@ invitación cuyo último correo rebotó y nunca para cuentas de prueba.
 Solo el interruptor de recordatorios de activación (la misma casilla de Configuración › Notificaciones) se cambia
 desde el Centro; las demás tareas se muestran y siguen cambiándose en Ticket, con sus propias reglas. `dueNow` cuenta
 a cuántas personas escribiría la próxima vuelta en horario de envío, con las mismas reglas, sin enviar nada.
+
+## Rutas (E3, migración 0022)
+
+| Ruta | Cuerpo | Respuesta |
+| --- | --- | --- |
+| `GET /api/control/campaigns` | — | `{available, sendingEnabled, campaigns:[{id,kind,subject,shortText,audience,channels,status,scheduledAt,portalUntil,recipientCount,tracking}]}` |
+| `POST /api/control/campaigns` | `{preview:true, kind, audience, channels}` | `{audience, mail, portal, excluded, sample, sendingEnabled, companies}` |
+| `POST /api/control/campaigns` | `{kind, subject, body, shortText, audience, channels, scheduledAt?, portalUntil?}` | `{id}` (201) |
+| `POST /api/control/campaigns/cancel` | `{id}` | `{id, status:'cancelled'}` |
+
+Dos cierres independientes: sin la migración 0022 las rutas responden 503 y no se lee nada; sin
+`DAYBOOK_CAMPAIGNS_ENABLED=1` se puede previsualizar pero no crear, y la vuelta de 30 minutos no despacha nada.
+
+- **Público:** `all`, `clients`, `team`, `pending` (invitaciones sin aceptar) o `company` (`companyId`). Nunca cuentas
+  de prueba ni revocadas. «Informativo» (`info`) se salta a quien se dio de baja; «Aviso de servicio» (`service`) no.
+- **Correo:** sale por el buzón (evento `campaign`), con el remitente, el ritmo, la cuota mensual y el seguimiento de
+  entrega de siempre. El texto se arma al enviar; un comunicado cancelado ya no envía lo que quedaba en cola. El
+  informativo lleva el enlace firmado `/baja?t=…` (no requiere sesión; solo agrega la baja).
+- **Portal:** `GET /api/notices` (sesión de la persona) devuelve los avisos vigentes y los marca vistos;
+  `POST /api/notices {id}` los cierra («Entendido»). Duran 7 días si no se indica otro fin.
+- **Celular:** todavía no (el aviso al celular de Ticket está atado a los tickets); la ruta rechaza `push:true`.
+- **Seguimiento:** en cola, aceptados por el proveedor, entregados, rebotados, fallidos, vistos y cerrados en el portal.
+  Los «abiertos» no se registran (el proveedor no informa aperturas a esta app).

@@ -32,6 +32,7 @@ import * as r23 from '@/app/api/metrics/agents/route';
 import * as r24 from '@/app/api/notifications/process/route';
 import * as r25 from '@/app/api/notifications/route';
 import * as r26 from '@/app/api/notifications/settings/route';
+import * as rNotices from '@/app/api/notices/route';
 import * as r27 from '@/app/api/push/diagnostics/route';
 import * as r28 from '@/app/api/push/receipt/route';
 import * as r29 from '@/app/api/push/route';
@@ -185,6 +186,7 @@ export const WORKSPACE_ROUTE_REGISTRY = [
   { pattern: new RegExp('^notifications/process$'), names: [], handlers: r24 },
   { pattern: new RegExp('^notifications$'), names: [], handlers: r25 },
   { pattern: new RegExp('^notifications/settings$'), names: [], handlers: r26 },
+  { pattern: new RegExp('^notices$'), names: [], handlers: rNotices },
   { pattern: new RegExp('^push/diagnostics$'), names: [], handlers: r27 },
   { pattern: new RegExp('^push/receipt$'), names: [], handlers: r28 },
   { pattern: new RegExp('^push$'), names: [], handlers: r29 },

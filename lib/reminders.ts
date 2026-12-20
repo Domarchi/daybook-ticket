@@ -384,6 +384,15 @@ async function runWorkspaceNotificationTick(
         /* Retried on the next tick. */
       }
     }
+    // Centro de control campaigns due by now (off unless migration 0022 exists and DAYBOOK_CAMPAIGNS_ENABLED=1).
+    if (deadline - clock().getTime() > 3000) {
+      try {
+        const { dispatchDueCampaigns } = await import('./control-campaigns');
+        await dispatchDueCampaigns(database, ownerId, clock());
+      } catch {
+        /* Retried on the next tick; a failed campaign stays scheduled. */
+      }
+    }
     // Reuse the existing bounded, rate-limit-aware outbox; do not invent another mail sender.
     const remaining = deadline - clock().getTime();
     if (remaining > 1000) {
