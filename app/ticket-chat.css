@@ -9,7 +9,7 @@
   --chat-ink: #20211c;
   --chat-muted: #64675e;
   --chat-gold: var(--brand-on-light);
-  --chat-own: #faf0d7;
+  --chat-own: var(--brand-soft-on-light);
   --chat-note: #fff8e5;
   color: var(--chat-ink);
   background: var(--chat-surface);
@@ -42,7 +42,7 @@
 .ticket-chat-message { display: flex; justify-content: flex-start; min-width: 0; scroll-margin: 20px; }
 .ticket-chat-message.is-own { justify-content: flex-end; }
 .ticket-chat-bubble { min-width: 130px; max-width: 84%; padding: 12px 15px 8px; background: var(--chat-surface); border: 1px solid var(--chat-line); border-radius: var(--db-radius-small) var(--db-radius-card) var(--db-radius-card) var(--db-radius-card); box-shadow: 0 2px 2px #00000004; overflow-wrap: anywhere; }
-.is-own > .ticket-chat-bubble { background: var(--chat-own); border-color: #dbc997; border-radius: var(--db-radius-card) var(--db-radius-small) var(--db-radius-card) var(--db-radius-card); }
+.is-own > .ticket-chat-bubble { background: var(--chat-own); border-color: color-mix(in srgb, var(--brand-on-light) 32%, var(--brand-soft-on-light)); border-radius: var(--db-radius-card) var(--db-radius-small) var(--db-radius-card) var(--db-radius-card); }
 .ticket-chat-message-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 15px; margin-bottom: 6px; }
 .ticket-chat-message-heading strong { font-size: var(--db-text-caption); font-weight: var(--db-weight-semibold); color: var(--chat-ink); }
 .ticket-chat-message-heading > span { font-size: var(--db-text-overline); color: var(--chat-muted); }
@@ -113,13 +113,13 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .ticket-chat { color-scheme: dark; --chat-bg: #050505; --chat-surface: #0a0a0a; --chat-soft: #202020; --chat-line: #303030; --chat-control: #6a6a6a; --chat-ink: #ededed; --chat-muted: #aaa; --chat-gold: var(--brand-on-dark); --chat-own: var(--brand-soft-on-dark); --chat-note: #211b0f; }
   :root:not([data-theme="light"]) .ticket-chat-viewport { background-image: radial-gradient(#ffffff0d .7px, transparent .7px); }
-  :root:not([data-theme="light"]) .ticket-chat-message.is-own > .ticket-chat-bubble { border-color: #65532c; }
+  :root:not([data-theme="light"]) .ticket-chat-message.is-own > .ticket-chat-bubble { border-color: color-mix(in srgb, var(--brand-on-dark) 36%, var(--brand-soft-on-dark)); }
   :root:not([data-theme="light"]) .ticket-chat-message.is-note > .ticket-chat-bubble { border-color: #a98a49; }
   :root:not([data-theme="light"]) .ticket-chat-feedback[role="alert"] { color: #ffb6ac; border-color: #9e5147; }
 }
   :root[data-theme="dark"] .ticket-chat { color-scheme: dark; --chat-bg: #050505; --chat-surface: #0a0a0a; --chat-soft: #202020; --chat-line: #303030; --chat-control: #6a6a6a; --chat-ink: #ededed; --chat-muted: #aaa; --chat-gold: var(--brand-on-dark); --chat-own: var(--brand-soft-on-dark); --chat-note: #211b0f; }
   :root[data-theme="dark"] .ticket-chat-viewport { background-image: radial-gradient(#ffffff0d .7px, transparent .7px); }
-  :root[data-theme="dark"] .ticket-chat-message.is-own > .ticket-chat-bubble { border-color: #65532c; }
+  :root[data-theme="dark"] .ticket-chat-message.is-own > .ticket-chat-bubble { border-color: color-mix(in srgb, var(--brand-on-dark) 36%, var(--brand-soft-on-dark)); }
   :root[data-theme="dark"] .ticket-chat-message.is-note > .ticket-chat-bubble { border-color: #a98a49; }
   :root[data-theme="dark"] .ticket-chat-feedback[role="alert"] { color: #ffb6ac; border-color: #9e5147; }
 @media (max-width: 750px) {

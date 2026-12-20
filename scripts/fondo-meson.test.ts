@@ -51,7 +51,8 @@ test('va fijo detrás del área de trabajo, sin puntero, y no se imprime', async
   // Only «Saltar al contenido» (hidden until focused) may come before it: the first stop of the Tab key.
   assert.match(
     desk,
-    /<div className="app-shell">\s*(?:\{\/\*[^]*?\*\/\}\s*<SkipLink \/>\s*)?\{\/\*[^]*?\*\/\}\s*<CounterBackground \/>\s*<Sidebar/,
+    // In the corporate look (marca por empresa) the company's bar takes its place; otherwise the mesón is there.
+    /<div className="app-shell"[^>]*>\s*(?:\{\/\*[^]*?\*\/\}\s*<BrandStyle [^>]*\/>\s*)?(?:\{\/\*[^]*?\*\/\}\s*<SkipLink \/>\s*)?(?:\{\/\*[^]*?\*\/\}\s*)+\{corporate \? <CompanyBar [^>]*\/> : <CounterBackground \/>\}\s*<Sidebar/,
   );
   const layout = await read('app/layout.tsx');
   assert.ok(

@@ -9,6 +9,8 @@ import {
   brandPalette,
   brandStyleSheet,
   contrast,
+  CORPORATE_NEUTRAL,
+  normalizeBrand,
   parseBrandColor,
   toHex,
 } from '../lib/brand-theme';
@@ -147,10 +149,138 @@ test('only an administrator changes the brand, and the colour is validated befor
 });
 
 test('Marca is a section of every workspace and a workspace starts without a colour of its own', async () => {
-  assert.deepEqual(DEFAULT_SETTINGS.brand, { color: null });
+  assert.deepEqual(DEFAULT_SETTINGS.brand, { color: null, style: 'daybook', bar: 'neutral', credit: false });
   for (const businessWorkspace of [false, true])
     assert.ok(availableSettingsSections({ organization: false, backups: false, businessWorkspace }).includes('brand'));
   const desk = await read('app/desk.tsx');
   // The staff desk and the client portal are both painted.
-  assert.equal(desk.match(/<BrandStyle color=\{data\.settings\.brand\?\.color\} \/>/g)?.length, 2);
+  assert.equal(desk.match(/<BrandStyle \{\.\.\.brand\} \/>/g)?.length, 2);
+  assert.match(desk, /const brand = normalizeBrand\(data\.settings\.brand\)/);
+});
+
+// ---- Entrega 2: the corporate look ----
+
+/** `--name:value` of the first block of a sheet (light) or of its `[data-theme=dark]` block. */
+function tokens(css: string, theme: 'light' | 'dark'): Record<string, string> {
+  const block = theme === 'light' ? /^:root\{([^}]*)\}/ : /:root:root\[data-theme=dark\]\{([^}]*)\}/;
+  // Split on the `;` that ends a declaration, not on the ones inside a font list (there are none) or a var().
+  return Object.fromEntries(
+    (css.match(block)?.[1] ?? '')
+      .split(';')
+      .map(declaration => declaration.split(/:([^]*)/).slice(0, 2) as [string, string]),
+  );
+}
+
+test('a stored brand is completed on read: old rows only have the colour, unknown values fall back to Daybook', () => {
+  assert.deepEqual(normalizeBrand(undefined), { color: null, style: 'daybook', bar: 'neutral', credit: false });
+  assert.deepEqual(normalizeBrand({ color: '#1D4ED8' }), {
+    color: '#1d4ed8',
+    style: 'daybook',
+    bar: 'neutral',
+    credit: false,
+  });
+  assert.deepEqual(normalizeBrand({ color: 'red', style: 'corporate', bar: 'brand', credit: true }), {
+    color: null,
+    style: 'corporate',
+    bar: 'brand',
+    credit: true,
+  });
+  assert.deepEqual(normalizeBrand({ style: '}body{', bar: 7, credit: 'yes' }), normalizeBrand(null));
+});
+
+test('the family look keeps its sheet; the corporate look adds a light menu, straight shapes and the company bar', () => {
+  // Nothing changes for a workspace that did not choose it.
+  assert.equal(brandStyleSheet('#1d4ed8', { style: 'daybook', bar: 'brand' }), brandStyleSheet('#1d4ed8'));
+  assert.equal(brandStyleSheet(null, { style: 'daybook' }), '');
+
+  const css = brandStyleSheet('#1d4ed8', { style: 'corporate', bar: 'neutral' });
+  // Still nothing typed by a person: selectors, hex values, token references and the fixed font list.
+  assert.match(css, /^[a-zA-Z0-9#:;,\-=(){}[\]@ "]+$/);
+  assert.doesNotMatch(css, /url|expression|import|</i);
+  for (const theme of ['light', 'dark'] as const) {
+    const t = tokens(css, theme);
+    // The menu takes the page's own surfaces and its marker the theme's brand tone, in every theme block
+    // (the package redefines the rail in each of them).
+    assert.equal(t['--db-rail-bg'], 'var(--db-surface)', theme);
+    assert.equal(t['--db-rail-text'], 'var(--db-text)', theme);
+    assert.equal(t['--db-rail-indicator'], 'var(--db-brand)', theme);
+    assert.equal(t['--brand-on-rail'], 'var(--db-brand)', theme);
+    assert.equal(t['--db-radius-control'], '4px', theme);
+    assert.equal(t['--db-radius-card'], '6px', theme);
+    assert.match(t['--db-font-sans'], /^var\(--font-corporate,system-ui\),system-ui,/, theme);
+    assert.equal(t['--company-bar-bg'], 'var(--db-surface)', theme);
+  }
+  assert.equal(tokens(css, 'light')['--db-action'], '#1d4ed8');
+  // The system-dark block says the same as the chosen-dark one.
+  const dark = css.match(/:root:root\[data-theme=dark\]\{([^}]*)\}/)?.[1];
+  assert.ok(dark && css.endsWith(`:root:root:not([data-theme=light]){${dark}}}`));
+
+  // Without a colour of its own a corporate workspace is neutral, not gold.
+  const neutral = brandStyleSheet(null, { style: 'corporate' });
+  assert.equal(tokens(neutral, 'light')['--db-action'], CORPORATE_NEUTRAL);
+  assert.doesNotMatch(neutral, /#805a0e|#efc56e|#edc879/);
+});
+
+test('whatever the colour, the corporate button, the company bar and its mark read in both themes', () => {
+  let checked = 0;
+  for (let hue = 0; hue < 360; hue += 12)
+    for (const saturation of [0, 0.35, 0.7, 1])
+      for (const lightness of [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95]) {
+        const color = hsl(hue, saturation, lightness);
+        for (const bar of ['neutral', 'brand'] as const) {
+          const css = brandStyleSheet(color, { style: 'corporate', bar });
+          for (const theme of ['light', 'dark'] as const) {
+            const t = tokens(css, theme),
+              where = `${color} ${bar} ${theme}`;
+            assert.ok(contrast(t['--db-action'], t['--db-action-text']) >= 4.5, `button ${where}`);
+            assert.ok(contrast(t['--db-action-hover'], t['--db-action-text']) >= 4.5, `button hover ${where}`);
+            assert.ok(contrast(t['--company-mark-bg'], t['--company-mark-text']) >= 4.5, `mark ${where}`);
+            if (bar === 'brand') {
+              assert.ok(contrast(t['--company-bar-bg'], t['--company-bar-text']) >= 4.5, `bar ${where}`);
+              // The mark stands out from the bar it sits on.
+              assert.ok(contrast(t['--company-mark-bg'], t['--company-bar-bg']) >= 3, `mark on bar ${where}`);
+            }
+            checked += 1;
+          }
+        }
+      }
+  assert.ok(checked > 2000);
+});
+
+test('the corporate rules only reach a desk or a portal that chose the look, and Daybook leaves the menu there', async () => {
+  const css = (await read('app/brand-corporate.css')).replace(/\/\*[^]*?\*\//g, '');
+  // Every rule hangs from the attribute or styles the company's own parts (which only that look renders).
+  for (const [, selectors] of css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g))
+    // Commas inside :is(…) do not separate selectors.
+    for (const selector of selectors.split(/,(?![^(]*\))/))
+      assert.match(
+        selector.trim(),
+        /^\[data-brand-style='corporate'\]|^(?::root:root )?\.(?:app|client)-shell\[data-brand-style='corporate'\]|^\.company-/,
+        selector,
+      );
+  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, 'colours come from tokens, never by hand');
+
+  const [desk, sidebar, portal, panel, server, route] = await Promise.all(
+    [
+      'app/desk.tsx',
+      'app/desk-parts/sidebar.tsx',
+      'app/client-portal.tsx',
+      'app/desk-parts/brand-panel.tsx',
+      'lib/server.ts',
+      'app/api/settings/route.ts',
+    ].map(read),
+  );
+  assert.match(desk, /<div className="app-shell" data-brand-style=\{corporate \? 'corporate' : undefined\}>/);
+  assert.match(portal, /<div className="client-shell" data-brand-style=\{corporate \? 'corporate' : undefined\}>/);
+  // Daybook's logo and the workspace box are not in the corporate menu; «Cambiar de espacio» moves to the bar.
+  assert.match(sidebar, /\{!corporate && \(\s*<>\s*<div className="db-brand-block db-on-dark">/);
+  assert.match(await read('app/company-bar.tsx'), /<Link href=\{workspacesHref\} className="company-switch">/);
+  // «Con tecnología de Daybook Ticket» only when the workspace asked for it.
+  assert.match(desk, /\{corporate && brand\.credit && <span>\{DAYBOOK_CREDIT\}<\/span>\}/);
+  assert.match(portal, /\{corporate && brand\.credit && <span>\{DAYBOOK_CREDIT\}<\/span>\}/);
+  // The form saves the whole brand; the server takes closed lists and merges with what was stored.
+  assert.match(panel, /onSave\(\{ brand: \{ color, style, bar, credit \} \}\)/);
+  assert.match(server, /style: z\.enum\(\['daybook', 'corporate'\]\)\.optional\(\)/);
+  assert.match(server, /bar: z\.enum\(\['neutral', 'brand'\]\)\.optional\(\)/);
+  assert.match(route, /brand: normalizeBrand\(\{ \.\.\.previous\.brand, \.\.\.data\.brand \}\)/);
 });

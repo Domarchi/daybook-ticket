@@ -1,0 +1,218 @@
+/*
+ * Marca por empresa, the corporate look (Ajustes del espacio → Marca → «Corporativo»).
+ *
+ * Almost all of it is tokens, written by lib/brand-theme.ts: the menu on the page's own surfaces, straighter
+ * radii, the neutral typeface and the main button in the company's colour. This file holds what tokens cannot
+ * say: the company's bar across the top, the menu starting under it, and the few rules that had a fixed colour.
+ * Everything hangs from [data-brand-style='corporate'] on the desk or the portal, so the family look is untouched.
+ */
+[data-brand-style='corporate'] {
+  --company-bar-height: 52px;
+}
+
+/* ---- The company's bar ---- */
+.company-bar {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--db-space-4);
+  height: var(--company-bar-height);
+  padding: 0 var(--db-space-5);
+  background: var(--company-bar-bg);
+  color: var(--company-bar-text);
+  border-bottom: 1px solid var(--company-bar-border);
+}
+.company-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--db-space-3);
+  min-width: 0;
+  color: inherit;
+}
+.company-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  background: var(--company-mark-bg);
+  color: var(--company-mark-text);
+  font-size: var(--db-text-body);
+  font-weight: var(--db-weight-bold);
+  line-height: 1;
+}
+.company-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--db-text-emphasis);
+  font-weight: var(--db-weight-semibold);
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.company-product {
+  flex: none;
+  padding-left: var(--db-space-3);
+  border-left: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  font-size: var(--db-text-meta);
+  white-space: nowrap;
+}
+.company-switch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--db-space-2);
+  min-height: 36px;
+  padding: 0 var(--db-space-3);
+  border-radius: var(--db-radius-control);
+  color: inherit;
+  font-size: var(--db-text-meta);
+  font-weight: var(--db-weight-medium);
+  text-decoration: none;
+  transition: background-color var(--db-duration-fast) var(--db-ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .company-switch:hover {
+    background: color-mix(in srgb, currentColor 10%, transparent);
+  }
+}
+.company-switch:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* ---- The desk under the bar ---- */
+.app-shell[data-brand-style='corporate'] > .sidebar {
+  top: var(--company-bar-height);
+}
+.app-shell[data-brand-style='corporate'] > .sidebar > .db-rail-scroll {
+  padding-top: var(--db-space-3);
+}
+.app-shell[data-brand-style='corporate'] .error-banner {
+  top: calc(var(--company-bar-height) + 10px);
+}
+/* The quick-view dots and the scroll shadow were drawn for a dark menu. */
+.app-shell[data-brand-style='corporate'] > .sidebar .nav-dot {
+  background: var(--db-border-strong);
+}
+.app-shell[data-brand-style='corporate'] > .sidebar > .db-rail-scroll {
+  background:
+    linear-gradient(var(--db-rail-bg) 30%, transparent) top / 100% 24px no-repeat local,
+    linear-gradient(transparent, var(--db-rail-bg) 70%) bottom / 100% 24px no-repeat local,
+    radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--db-text) 22%, transparent), transparent) top /
+      100% 8px no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--db-text) 22%, transparent), transparent)
+      bottom / 100% 8px no-repeat scroll;
+  background-color: var(--db-rail-bg);
+}
+/* The main button carries the company's colour in both themes (the family look uses graphite in light). */
+[data-brand-style='corporate'] :is(.primary, button.primary) {
+  background: var(--db-action);
+  border-color: var(--db-action);
+  color: var(--db-action-text);
+  box-shadow: none;
+}
+[data-brand-style='corporate'] :is(.primary, button.primary):hover:not(:disabled) {
+  background: var(--db-action-hover);
+  border-color: var(--db-action-hover);
+  transform: none;
+}
+/* Headings: a touch tighter and less display-like than the family's. */
+[data-brand-style='corporate'] :is(h1, h2, h3) {
+  letter-spacing: -0.01em;
+}
+
+/* The conversation sits on the neutral page surface, not on the family's warm paper. */
+[data-brand-style='corporate'] .ticket-chat {
+  --chat-bg: var(--db-surface-subtle);
+}
+
+/* ---- The menu as a phone drawer: full height, over the bar; room for its ✕ ---- */
+@media (max-width: 750px) {
+  .app-shell[data-brand-style='corporate'] > .sidebar {
+    top: 0;
+  }
+  .app-shell[data-brand-style='corporate'] > .sidebar > .db-rail-scroll {
+    padding-top: calc(var(--db-space-2) + 44px);
+  }
+  .company-bar {
+    padding: 0 var(--db-space-4);
+  }
+  .company-product {
+    display: none;
+  }
+  .company-switch > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+  .company-switch {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+}
+
+/* ---- The client portal ---- */
+/* Neutral surfaces instead of the family's warm paper (the dark theme keeps its own block, which weighs more). */
+.client-shell[data-brand-style='corporate'] {
+  --client-soft: var(--db-surface-subtle);
+  --paper: var(--db-bg);
+  --ink: var(--db-text);
+  --muted: var(--db-text-muted);
+  --line: var(--db-border);
+  --accent: var(--db-brand);
+  --accent-soft: var(--db-brand-soft);
+}
+/* Who is signed in, «En vivo», the alerts and «Salir» were light on a dark header: they take the bar's ink. */
+.client-shell[data-brand-style='corporate'] .client-account :is(small, a, button, .conversation-sync, .ticket-alert-control) {
+  color: inherit;
+}
+.client-shell[data-brand-style='corporate'] .client-account :is(a, button):hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+}
+/* `:root:root` so these outweigh the portal's dark-theme block, which paints the header black. */
+:root:root .client-shell[data-brand-style='corporate'] .client-header {
+  min-height: 64px;
+  padding-block: 10px;
+  background: var(--company-bar-bg);
+  color: var(--company-bar-text);
+  border-bottom-color: var(--company-bar-border);
+}
+:root:root .client-shell[data-brand-style='corporate'] .client-header nav button {
+  color: inherit;
+}
+:root:root .client-shell[data-brand-style='corporate'] .client-header nav button:hover {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+}
+/* Where you are: an underline in the bar's own ink, which reads on a neutral bar and on a coloured one. */
+:root:root .client-shell[data-brand-style='corporate'] .client-header nav button.is-active {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: inherit;
+  box-shadow: inset 0 -2px 0 currentColor;
+}
+:root:root .client-shell[data-brand-style='corporate'] .client-header :is(button, a):focus-visible {
+  outline-color: currentColor;
+}
+.client-shell[data-brand-style='corporate'] .client-footer {
+  flex-wrap: wrap;
+}
+
+@media print {
+  .company-bar {
+    position: static;
+  }
+}

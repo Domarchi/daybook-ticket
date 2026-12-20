@@ -66,6 +66,8 @@ import {
 } from 'lucide-react';
 import type { Message, Ticket, TicketPriority, Workspace } from '../lib/types';
 import Brand, { extraWorkspaceName } from './brand';
+import { CompanyIdentity, DAYBOOK_CREDIT } from './company-bar';
+import { normalizeBrand } from '@/lib/brand-theme';
 import { SecurityCenter } from './security-center';
 import { ThemeControl } from './evolution-controls';
 import { LiveStatus } from './live-status';
@@ -199,6 +201,8 @@ export default function ClientPortal({
   };
   const createAttachments = useDraftAttachments(createScope, 'request');
   const isCompanyManager = data.viewer?.companyAccess === 'manager' && Boolean(data.viewer.customerCompanyId);
+  const brand = normalizeBrand(data.settings.brand),
+    corporate = brand.style === 'corporate';
   const companyName = data.companies?.find(company => company.id === data.viewer?.customerCompanyId)?.name;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const feedKey = data.alertsPage?.snapshotAt;
@@ -385,11 +389,12 @@ export default function ClientPortal({
   };
 
   return (
-    <div className="client-shell">
+    <div className="client-shell" data-brand-style={corporate ? 'corporate' : undefined}>
       <SkipLink />
       <header className="client-header">
         <button className="client-brand" onClick={() => navigate('tickets')}>
-          <Brand dark />
+          {/* Marca por empresa: in the corporate look the client sees the company, not Daybook. */}
+          {corporate ? <CompanyIdentity name={data.workspaceName || data.settings.brandName} /> : <Brand dark />}
         </button>
         <nav aria-label="Portal de clientes">
           <button
@@ -946,6 +951,7 @@ export default function ClientPortal({
         )}
         <footer className="client-footer">
           <span>{[data.settings.brandName, extraWorkspaceName(data)].filter(Boolean).join(' · ')}</span>
+          {corporate && brand.credit && <span>{DAYBOOK_CREDIT}</span>}
         </footer>
       </main>
       {/* The notice after an action, as on the team desk (Phase 5 of the Daybook standard): bottom centre,

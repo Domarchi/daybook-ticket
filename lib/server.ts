@@ -6,6 +6,7 @@ import { getDatabase } from '../db';
 import type { Database } from '../db/database';
 import { z } from 'zod';
 import { getDaybookUser } from './daybook-auth';
+import { normalizeBrand } from './brand-theme';
 import { DEFAULT_SETTINGS, type Settings, type Ticket, type Article } from './types';
 import { ticketAccessSql, type AccessContext } from './access';
 import { mutationOriginAllowed } from './request-origin';
@@ -155,6 +156,10 @@ export const brandSettingsSchema = z
       .regex(/^#[0-9a-fA-F]{6}$/, 'Escribe el color con seis dígitos, por ejemplo #1d4ed8.')
       .transform(value => value.toLowerCase())
       .nullable(),
+    // Optional so a form that only knows the colour keeps the look already stored (the route merges them).
+    style: z.enum(['daybook', 'corporate']).optional(),
+    bar: z.enum(['neutral', 'brand']).optional(),
+    credit: z.boolean().optional(),
   })
   .strict();
 export const settingsSchema = z
@@ -281,6 +286,8 @@ export async function getSettings(ownerId: string): Promise<Settings> {
     .first<{ data: string }>();
   if (!row) return structuredClone(DEFAULT_SETTINGS);
   const settings: Settings = { ...structuredClone(DEFAULT_SETTINGS), ...JSON.parse(row.data) };
+  // Rows saved before the corporate look only hold the colour.
+  settings.brand = normalizeBrand(settings.brand);
   // The old default slogans are dropped on read (no write): a phrase someone typed stays.
   if (RETIRED_TAGLINES.has(settings.tagline)) settings.tagline = '';
   // Upgrade the former product names without overwriting a customized brand.

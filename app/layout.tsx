@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Geist, Geist_Mono } from 'next/font/google';
+import { Geist, Geist_Mono, IBM_Plex_Sans } from 'next/font/google';
 import '@daybook/design/tokens.css';
 import '@daybook/design/estados.css';
 import '@daybook/design/marca.css';
@@ -28,6 +28,15 @@ import { ThemeBootstrap } from './evolution-controls';
 // <html>: the package builds --db-font-sans on :root, which only sees <html>.
 const geistSans = Geist({ variable: '--font-geist-sans', subsets: ['latin'] });
 const geistMono = Geist_Mono({ variable: '--font-geist-mono', subsets: ['latin'] });
+// Marca por empresa: the typeface of the corporate look (lib/brand-theme.ts points --db-font-sans at it). Not
+// preloaded: only workspaces that chose that look download it.
+const corporateSans = IBM_Plex_Sans({
+  variable: '--font-corporate',
+  subsets: ['latin'],
+  weight: ['400', '500', '600', '700'],
+  display: 'swap',
+  preload: false,
+});
 
 export const metadata: Metadata = {
   title: 'Daybook Ticket — Servicios Daybook',
@@ -49,7 +58,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es" className={`${geistSans.variable} ${geistMono.variable}`}>
+    <html lang="es" className={`${geistSans.variable} ${geistMono.variable} ${corporateSans.variable}`}>
       <body className="antialiased">
         <ThemeBootstrap />
         {children}
