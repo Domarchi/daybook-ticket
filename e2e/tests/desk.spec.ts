@@ -559,6 +559,70 @@ test.describe('the support desk', () => {
     expect(await brand()).toBe('#805a0e');
   });
 
+  // Marca por empresa, entrega 2: the corporate look. The company's bar replaces Daybook's logo, the menu is
+  // light, the main button carries the colour, and it holds in dark and on a phone.
+  test('an administrator switches to the corporate look and the desk shows the company, not Daybook', async ({
+    page,
+  }) => {
+    const menuBackground = () =>
+      page.evaluate(() => getComputedStyle(document.querySelector('.sidebar')!).backgroundColor);
+    await page.goto('/security');
+    await page.getByLabel('Contraseña actual').fill(readRunState().password);
+    await page.getByRole('button', { name: 'Verificar contraseña' }).click();
+    await expect(page.getByText('Contraseña verificada para esta sesión.')).toBeVisible();
+
+    await page.goto('/?view=settings&section=brand');
+    const save = page.getByRole('button', { name: 'Guardar marca' });
+    const bar = page.locator('.company-bar');
+    expect(await menuBackground()).toBe('rgb(17, 18, 15)');
+    await expect(bar).toHaveCount(0);
+    // Choosing the look previews the light menu at once; the bar comes with saving.
+    await page.getByRole('radio', { name: /^Corporativo/ }).check();
+    await expect.poll(menuBackground).toBe('rgb(255, 255, 255)');
+    await page.getByLabel('Código del color').fill('#0f6b4f');
+    await page.getByRole('radio', { name: /^Con el color de la empresa/ }).check();
+    await expectNoSeriousViolations(page, 'Marca, estilo corporativo');
+    await save.click();
+    await expect(page.getByRole('status').filter({ hasText: 'Marca guardada' })).toBeVisible();
+
+    await page.goto('/');
+    await expect(bar).toContainText('Mesa de ayuda');
+    await expect(bar).toHaveCSS('background-color', 'rgb(15, 107, 79)');
+    await expect(bar.getByRole('link', { name: 'Cambiar de espacio' })).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Daybook Ticket' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Nuevo ticket' })).toHaveCSS('background-color', 'rgb(15, 107, 79)');
+    await expectNoSeriousViolations(page, 'Bandeja corporativa');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    // In dark the menu is dark again (the page's own surface) and the bar a deep shade of the colour.
+    await expect.poll(menuBackground).toBe('rgb(10, 10, 10)');
+    await expect(bar).not.toHaveCSS('background-color', 'rgb(15, 107, 79)');
+    await expectNoSeriousViolations(page, 'Bandeja corporativa, oscuro');
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    // On a phone the bar stays, the menu is the drawer and nothing overflows sideways.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto('/');
+    await expect(bar).toBeVisible();
+    await page.getByRole('button', { name: 'Abrir menú' }).click();
+    await expect(page.getByRole('dialog', { name: 'Menú de navegación' })).toBeVisible();
+    await expectNoSeriousViolations(page, 'Menú corporativo en el teléfono');
+    await page.keyboard.press('Escape');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 1280, height: 720 });
+
+    // Back to the family look: Daybook's logo and the dark menu return.
+    await page.goto('/?view=settings&section=brand');
+    await page.getByRole('radio', { name: /^Daybook/ }).check();
+    await page.getByRole('button', { name: 'Usar el color de Daybook' }).click();
+    await save.click();
+    await expect(page.getByRole('status').filter({ hasText: 'Marca guardada' })).toBeVisible();
+    await expect(bar).toHaveCount(0);
+    await expect(page.locator('style[data-brand-style]')).toHaveCount(0);
+    await expect(page.getByRole('img', { name: 'Daybook Ticket' }).first()).toBeVisible();
+    expect(await menuBackground()).toBe('rgb(17, 18, 15)');
+  });
+
   // Fase 5b: lo que no tiene vuelta atrás se confirma en un diálogo con el botón
   // rojo que nombra la acción y el foco en «Cancelar». («Revocar acceso» con
   // «Deshacer» no se cubre acá: gestionar personas pide verificar la contraseña

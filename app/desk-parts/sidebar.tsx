@@ -22,8 +22,6 @@ import { type Workspace } from '../../lib/types';
 import { ROLE_LABELS } from '../access-panel';
 import Brand from '../brand';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { workspaceIdFromPath } from '../../lib/workspace-model';
 import { cloneElement, useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import { Cifra, initials, View } from './shared';
 import { useRailMarker } from '@/hooks/use-movimiento';
@@ -49,6 +47,8 @@ export function Sidebar({
   theme,
   themeError,
   onChooseTheme,
+  corporate = false,
+  workspacesHref,
 }: {
   view: View;
   /** El riel es cajón (ancho de teléfono). */
@@ -65,11 +65,12 @@ export function Sidebar({
   theme: ThemePreference;
   themeError: string;
   onChooseTheme: (theme: ThemePreference) => void;
+  /** Marca por empresa: the company's bar carries the identity and «Cambiar de espacio», so the menu drops both. */
+  corporate?: boolean;
+  /** «Mis espacios», knowing which one you come from. */
+  workspacesHref: string;
 }) {
   const ref = useRef<HTMLElement>(null);
-  // «Mis espacios» sabe de qué espacio vienes y ofrece volver a él. Sale de la ruta, igual en el servidor y en el
-  // navegador, para no descuadrar la hidratación.
-  const workspacesHref = `/workspaces?from=${encodeURIComponent(workspaceIdFromPath(usePathname() ?? '/'))}`;
   // Abierto el cajón: el foco entra al primer destino un cuadro después (ya visible), Tab queda dentro,
   // Escape lo cierra, la página de atrás no se desplaza y al cerrar el foco vuelve al botón que lo abrió.
   useEffect(() => {
@@ -128,25 +129,29 @@ export function Sidebar({
       <button type="button" className="db-rail-icon-button sidebar-close" aria-label="Cerrar menú" onClick={onClose}>
         <X aria-hidden="true" />
       </button>
-      <div className="db-brand-block db-on-dark">
-        <button className="brand" onClick={() => go('inbox')}>
-          <Brand dark />
-        </button>
-      </div>
-      {/* El espacio actual, una sola vez: tocarlo abre «Mis espacios» para cambiar a otro. Antes había además un
-          selector y un enlace de 18 px más abajo que repetían lo mismo. */}
-      <Link href={workspacesHref} className="workspace">
-        <span className="workspace-icon">
-          <Headphones size={18} aria-hidden="true" />
-        </span>
-        <div>
-          {data.workspaceName || data.settings.brandName}
-          <small>Centro de soporte compartido</small>
-          {/* El nombre accesible empieza con lo que se ve (WCAG 2.5.3) y termina diciendo a dónde lleva. */}
-          <span className="sr-only">. Cambiar de espacio</span>
-        </div>
-        <ChevronRight size={16} aria-hidden="true" />
-      </Link>
+      {!corporate && (
+        <>
+          <div className="db-brand-block db-on-dark">
+            <button className="brand" onClick={() => go('inbox')}>
+              <Brand dark />
+            </button>
+          </div>
+          {/* El espacio actual, una sola vez: tocarlo abre «Mis espacios» para cambiar a otro. Antes había además un
+            selector y un enlace de 18 px más abajo que repetían lo mismo. */}
+          <Link href={workspacesHref} className="workspace">
+            <span className="workspace-icon">
+              <Headphones size={18} aria-hidden="true" />
+            </span>
+            <div>
+              {data.workspaceName || data.settings.brandName}
+              <small>Centro de soporte compartido</small>
+              {/* El nombre accesible empieza con lo que se ve (WCAG 2.5.3) y termina diciendo a dónde lleva. */}
+              <span className="sr-only">. Cambiar de espacio</span>
+            </div>
+            <ChevronRight size={16} aria-hidden="true" />
+          </Link>
+        </>
+      )}
       {/* La lista común de la familia; se desplaza ella sola (con sombra cuando hay más filas) y el pie queda
           siempre a la vista. */}
       <div className="db-rail-scroll">

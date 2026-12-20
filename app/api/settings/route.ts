@@ -1,4 +1,5 @@
 import { requireAccess, requireAdmin } from '@/lib/access';
+import { normalizeBrand } from '@/lib/brand-theme';
 import { ApiError, db, handle, json, parseBody, settingsSchema } from '@/lib/server';
 import { acquireTicketWorkLock } from '@/lib/work-lock';
 import { lockAccess } from '@/lib/ticket-mutations';
@@ -23,7 +24,12 @@ export async function PATCH(request: Request) {
           throw new ApiError(400, 'Selecciona responsables del equipo con acceso activo o una invitación pendiente.');
       }
       const previous = await getSettingsInTransaction(tx, fresh.ownerId);
-      const next = { ...previous, ...data };
+      // The brand is merged field by field: saving the colour alone keeps the look, and the other way round.
+      const next = {
+        ...previous,
+        ...data,
+        ...(data.brand ? { brand: normalizeBrand({ ...previous.brand, ...data.brand }) } : {}),
+      };
       let calendar;
       if (data.slaHours) {
         const policy = await getEffectiveServicePolicy(tx, fresh.ownerId, null, data.slaHours);

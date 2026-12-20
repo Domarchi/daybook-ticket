@@ -10,6 +10,8 @@
  * Pure and dependency-free: the server validates with it, the client previews with it, tests sweep it.
  */
 
+import type { BrandSettings } from './types';
+
 export type Rgb = [number, number, number];
 
 export interface BrandTones {
@@ -143,17 +145,101 @@ function declarations(tones: BrandTones): string {
   ].join(';');
 }
 
+export type BrandLook = Pick<BrandSettings, 'style' | 'bar'>;
+
+/** The colour a corporate workspace gets until it picks its own: a sober slate, not Daybook's gold. */
+export const CORPORATE_NEUTRAL = '#25324b';
+/** Text on the company bar when it is filled with the colour, in the dark theme. */
+const BAR_TEXT_DARK = '#f3f4f6';
+
+/** Stored settings → a complete brand: older rows only have `color`, and anything unknown falls back to Daybook. */
+export function normalizeBrand(value: unknown): BrandSettings {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  return {
+    color: parseBrandColor(raw.color),
+    style: raw.style === 'corporate' ? 'corporate' : 'daybook',
+    bar: raw.bar === 'brand' ? 'brand' : 'neutral',
+    credit: raw.credit === true,
+  };
+}
+
 /**
- * The style sheet that paints a workspace with its colour, or '' when it has none (Daybook's own palette stays).
+ * The corporate look, as tokens: the menu takes the page's own surfaces (light in the light theme) instead of the
+ * always-dark rail, shapes are straighter, the typeface is the neutral one and the main button carries the colour.
+ * Written in the three theme blocks because @daybook/design redefines the rail in each of them.
+ */
+const CORPORATE_SHARED = [
+  '--db-rail-bg:var(--db-surface)',
+  '--db-rail-text:var(--db-text)',
+  '--db-rail-text-muted:var(--db-text-muted)',
+  '--db-rail-link:var(--db-text-soft)',
+  '--db-rail-border:var(--db-border)',
+  '--db-rail-hover:var(--db-surface-muted)',
+  '--db-rail-active:var(--db-brand-soft)',
+  '--db-rail-indicator:var(--db-brand)',
+  '--db-rail-focus:var(--db-focus)',
+  '--brand-on-rail:var(--db-brand)',
+  '--db-radius-control:4px',
+  '--db-radius-card:6px',
+  '--db-radius-overlay:6px',
+  '--db-badge-radius:3px',
+  '--db-font-sans:var(--font-corporate,system-ui),system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',
+].join(';');
+
+function corporateDeclarations(palette: BrandPalette, theme: 'light' | 'dark', bar: BrandSettings['bar']): string {
+  const base = toRgb(palette.color);
+  // The main button: the colour itself in light; in dark, the tone that already reads on dark surfaces, with black on it.
+  const action = theme === 'light' ? palette.color : palette.dark.brand,
+    actionText = theme === 'light' ? palette.onColor : '#000000',
+    // Hover moves away from the text colour, so the label only gains contrast.
+    actionHover = toHex(mix(toRgb(action), actionText === '#ffffff' ? BLACK : WHITE, 0.14));
+  // Filled with the colour: as chosen in light; in dark a deep shade of it (recognisable, never a bright slab
+  // on a dark page). The mark swaps the two, so it always stands out from the bar.
+  const filledBg =
+      theme === 'light'
+        ? palette.color
+        : toHex(towards(mix(base, BLACK, 0.45), BLACK, candidate => contrast(candidate, BAR_TEXT_DARK) >= 7)),
+    filledText = theme === 'light' ? palette.onColor : BAR_TEXT_DARK,
+    filled = { bg: filledBg, text: filledText, markBg: filledText, markText: filledBg };
+  const barTokens =
+    bar === 'brand'
+      ? [
+          `--company-bar-bg:${filled.bg}`,
+          `--company-bar-text:${filled.text}`,
+          `--company-bar-border:${filled.bg}`,
+          `--company-mark-bg:${filled.markBg}`,
+          `--company-mark-text:${filled.markText}`,
+        ]
+      : [
+          '--company-bar-bg:var(--db-surface)',
+          '--company-bar-text:var(--db-text)',
+          '--company-bar-border:var(--db-border)',
+          `--company-mark-bg:${action}`,
+          `--company-mark-text:${actionText}`,
+        ];
+  return [
+    CORPORATE_SHARED,
+    `--db-action:${action}`,
+    `--db-action-hover:${actionHover}`,
+    `--db-action-text:${actionText}`,
+    ...barTokens,
+  ].join(';');
+}
+
+/**
+ * The style sheet that paints a workspace with its brand, or '' when it has none (Daybook's own palette stays).
  * It follows the three cases @daybook/design has (light, dark by choice, dark by system). The dark selectors
  * repeat `:root` to weigh the same as the package's system-dark rule, so this sheet wins by coming later.
- * Only values produced by `toHex` reach the text: there is no path from user input to CSS other than six hex digits.
+ * Only values produced by `toHex` and fixed text written in this file reach the sheet: there is no path from
+ * user input to CSS other than six hex digits.
  */
-export function brandStyleSheet(input: string | null | undefined): string {
-  const palette = input ? brandPalette(input) : null;
+export function brandStyleSheet(input: string | null | undefined, look?: Partial<BrandLook>): string {
+  const corporate = look?.style === 'corporate';
+  const palette = (input ? brandPalette(input) : null) ?? (corporate ? brandPalette(CORPORATE_NEUTRAL) : null);
   if (!palette) return '';
+  const bar = look?.bar === 'brand' ? 'brand' : 'neutral';
   const light = declarations(palette.light),
-    dark = declarations(palette.dark);
+    dark = declarations(palette.dark) + (corporate ? `;${corporateDeclarations(palette, 'dark', bar)}` : '');
   // The tones by fixed theme (app/tokens.css): rules written for one theme read these, whatever the page's theme.
   const fixed = [
     `--brand-on-light:${palette.light.brand}`,
@@ -164,7 +250,8 @@ export function brandStyleSheet(input: string | null | undefined): string {
     `--brand-soft-on-dark:${palette.dark.soft}`,
   ].join(';');
   return (
-    `:root{${light};${fixed}}` +
+    // Corporate tokens go last: there the menu's marker follows the theme's own tone, not the dark rail's.
+    `:root{${light};${fixed}${corporate ? `;${corporateDeclarations(palette, 'light', bar)}` : ''}}` +
     `:root:root[data-theme=dark]{${dark}}` +
     `@media (prefers-color-scheme: dark){:root:root:not([data-theme=light]){${dark}}}`
   );

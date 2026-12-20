@@ -158,6 +158,12 @@ export interface Settings {
 }
 export interface BrandSettings {
   color: string | null;
+  /** `daybook`: the family look. `corporate`: the company's own bar, a light menu and straight shapes. */
+  style: 'daybook' | 'corporate';
+  /** Corporate only: the top bar in the page's neutral surface or filled with the company's colour. */
+  bar: 'neutral' | 'brand';
+  /** Corporate only: show «Con tecnología de Daybook Ticket» in the footers. */
+  credit: boolean;
 }
 export interface Workspace {
   workspaceId?: string;
@@ -190,5 +196,5 @@ export const DEFAULT_SETTINGS: Settings = {
   departments: ['Soporte técnico', 'Facturación', 'Ventas'],
   slaHours: { urgent: 4, high: 8, normal: 24, low: 72 },
   invitationReminders: false,
-  brand: { color: null },
+  brand: { color: null, style: 'daybook', bar: 'neutral', credit: false },
 };

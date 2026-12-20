@@ -2,16 +2,18 @@
 import { useTeamFilters } from '@/hooks/use-team-filters';
 import { WorkspaceFooterName } from './brand';
 import { BrandStyle } from './brand-style';
+import { CompanyBar, DAYBOOK_CREDIT } from './company-bar';
+import { normalizeBrand } from '@/lib/brand-theme';
 import { useTicketAlerts } from '@/hooks/use-ticket-alerts';
 import { type TicketFilters, useTicketConversation, useTicketSearch } from '@/hooks/use-ticket-search';
 import { useWorkspace } from '@/hooks/use-workspace';
 import { disconnectPushOnSignOut } from '@/lib/push-client';
 import { visibleTicketSelection } from '@/lib/ticket-selection';
 import { currentWorkspaceId } from '@/lib/workspace-client';
-import { workspaceHome } from '@/lib/workspace-model';
+import { workspaceHome, workspaceIdFromPath } from '@/lib/workspace-model';
 import { AlertTriangle, CheckCircle2, ChevronRight, LoaderCircle, Menu, Search, ShieldCheck, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   applyQueueOverlay,
@@ -181,6 +183,13 @@ export default function Desk({
     [selected, setSelected] = useState<number[]>([]);
   const searchRef = useRef<HTMLInputElement>(null);
   const isAdmin = data.viewer?.role === 'owner' || data.viewer?.role === 'admin';
+  // Marca por empresa: the colour and the look of this workspace (lib/brand-theme.ts fills what an old row lacks).
+  const brand = normalizeBrand(data.settings.brand),
+    corporate = brand.style === 'corporate',
+    companyName = data.workspaceName || data.settings.brandName;
+  // «Mis espacios» sabe de qué espacio vienes y ofrece volver a él. Sale de la ruta, igual en el servidor y en el
+  // navegador, para no descuadrar la hidratación.
+  const workspacesHref = `/workspaces?from=${encodeURIComponent(workspaceIdFromPath(usePathname() ?? '/'))}`;
   const bita = assistant && isAdmin;
   const [bitaRequest, setBitaRequest] = useState<BitaRequest>(null);
   // Bita opens from the topbar button (from 1024 px), the floating button (narrower) or Ctrl+J / ⌘J.
@@ -509,7 +518,7 @@ export default function Desk({
   if (!loading && data.viewer?.role === 'client')
     return (
       <>
-        <BrandStyle color={data.settings.brand?.color} />
+        <BrandStyle {...brand} />
         <ClientPortal
           key={`${data.viewer.id}:${data.viewer.role}`}
           data={data}
@@ -540,14 +549,17 @@ export default function Desk({
       </main>
     );
   return (
-    <div className="app-shell">
-      {/* Marca por empresa: the workspace's colour, when it has one (lib/brand-theme.ts). */}
-      <BrandStyle color={data.settings.brand?.color} />
+    <div className="app-shell" data-brand-style={corporate ? 'corporate' : undefined}>
+      {/* Marca por empresa: the workspace's colour and look, when it has them (lib/brand-theme.ts). */}
+      <BrandStyle {...brand} />
       {/* «Saltar al contenido», the first stop of the Tab key, before the menu. */}
       <SkipLink />
       {/* El mesón del acceso, quieto, detrás del área de trabajo (app/fondo-meson.css). */}
-      <CounterBackground />
+      {/* In the corporate look the company's own bar replaces the mesón and Daybook's logo. */}
+      {corporate ? <CompanyBar name={companyName} workspacesHref={workspacesHref} /> : <CounterBackground />}
       <Sidebar
+        corporate={corporate}
+        workspacesHref={workspacesHref}
         view={view}
         narrow={narrow}
         open={drawerOpen}
@@ -746,6 +758,7 @@ export default function Desk({
               )}
             </span>
             <WorkspaceFooterName data={data} />
+            {corporate && brand.credit && <span>{DAYBOOK_CREDIT}</span>}
           </footer>
         </div>
       </main>

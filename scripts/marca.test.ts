@@ -64,7 +64,11 @@ test('the rail brand block and the sign-in card use the shared classes', async (
     /<footer className="auth-footer">\s*<span>Daybook Ticket<\/span>\s*<span>Centro de soporte<\/span>/,
   );
   const portal = await read('app/client-portal.tsx');
-  assert.match(portal, /<button className="client-brand" onClick=\{\(\) => navigate\('tickets'\)\}>\s*<Brand dark \/>/);
+  // Daybook's logo, unless the workspace chose the corporate look (marca por empresa): then, the company's identity.
+  assert.match(
+    portal,
+    /<button className="client-brand" onClick=\{\(\) => navigate\('tickets'\)\}>\s*\{\/\*[^]*?\*\/\}\s*\{corporate \? <CompanyIdentity [^>]*\/> : <Brand dark \/>\}/,
+  );
 });
 
 test('no stylesheet sizes the logo or swaps its image by hand any more', async () => {
