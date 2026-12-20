@@ -10,7 +10,7 @@
  * Pure and dependency-free: the server validates with it, the client previews with it, tests sweep it.
  */
 
-import type { BrandSettings } from './types';
+import type { BrandLogo, BrandSettings } from './types';
 
 export type Rgb = [number, number, number];
 
@@ -160,7 +160,17 @@ export function normalizeBrand(value: unknown): BrandSettings {
     style: raw.style === 'corporate' ? 'corporate' : 'daybook',
     bar: raw.bar === 'brand' ? 'brand' : 'neutral',
     credit: raw.credit === true,
+    logo: normalizeLogo(raw.logo),
+    showName: raw.showName !== false,
   };
+}
+
+function normalizeLogo(value: unknown): BrandLogo | null {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>;
+  const side = (size: unknown): size is number => Number.isInteger(size) && (size as number) > 0;
+  return typeof raw.hash === 'string' && /^[0-9a-f]{64}$/.test(raw.hash) && side(raw.width) && side(raw.height)
+    ? { hash: raw.hash, width: raw.width, height: raw.height }
+    : null;
 }
 
 /**
@@ -183,6 +193,8 @@ const CORPORATE_SHARED = [
   '--db-radius-card:6px',
   '--db-radius-overlay:6px',
   '--db-badge-radius:3px',
+  // Logos are drawn for a white background: the plate behind one is white in every theme and on every bar.
+  '--company-logo-plate:#ffffff',
   '--db-font-sans:var(--font-corporate,system-ui),system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',
 ].join(';');
 

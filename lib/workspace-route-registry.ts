@@ -48,6 +48,7 @@ import * as r39 from '@/app/api/security/sessions/route';
 import * as r40 from '@/app/api/service-policies/[scope]/route';
 import * as r41 from '@/app/api/service-policies/route';
 import * as r42 from '@/app/api/settings/route';
+import * as rSettingsLogo from '@/app/api/settings/logo/route';
 import * as r43 from '@/app/api/tickets/[id]/claim/route';
 import * as r44 from '@/app/api/tickets/[id]/conversation/route';
 import * as r45 from '@/app/api/tickets/[id]/events/route';
@@ -200,6 +201,7 @@ export const WORKSPACE_ROUTE_REGISTRY = [
   { pattern: new RegExp('^service-policies/([^/]+)$'), names: ['scope'], handlers: r40 },
   { pattern: new RegExp('^service-policies$'), names: [], handlers: r41 },
   { pattern: new RegExp('^settings$'), names: [], handlers: r42 },
+  { pattern: new RegExp('^settings/logo$'), names: [], handlers: rSettingsLogo },
   { pattern: new RegExp('^tickets/([^/]+)/claim$'), names: ['id'], handlers: r43 },
   { pattern: new RegExp('^tickets/([^/]+)/conversation$'), names: ['id'], handlers: r44 },
   { pattern: new RegExp('^tickets/([^/]+)/events$'), names: ['id'], handlers: r45 },

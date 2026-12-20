@@ -1,5 +1,8 @@
 import { requireAccess, requireAdmin } from '@/lib/access';
 import { normalizeBrand } from '@/lib/brand-theme';
+import { LOGO_MAX_BASE64 } from '@/lib/brand-logo';
+import { removeLogo, saveLogo } from '@/lib/brand-logo-store';
+import type { BrandSettings } from '@/lib/types';
 import { ApiError, db, handle, json, parseBody, settingsSchema } from '@/lib/server';
 import { acquireTicketWorkLock } from '@/lib/work-lock';
 import { lockAccess } from '@/lib/ticket-mutations';
@@ -10,7 +13,8 @@ import { recordSecurityEvent } from '@/lib/security';
 export async function PATCH(request: Request) {
   return handle(async () => {
     const access = requireAdmin(await requireAccess(request));
-    const data = await parseBody(request, settingsSchema);
+    // Room for a logo on top of the usual settings (lib/brand-logo.ts caps it).
+    const data = await parseBody(request, settingsSchema, 100_000 + LOGO_MAX_BASE64);
     const settings = await db().transaction(async tx => {
       await acquireTicketWorkLock(tx, access.ownerId);
       const fresh = requireAdmin(await lockAccess(tx, access));
@@ -24,12 +28,16 @@ export async function PATCH(request: Request) {
           throw new ApiError(400, 'Selecciona responsables del equipo con acceso activo o una invitación pendiente.');
       }
       const previous = await getSettingsInTransaction(tx, fresh.ownerId);
-      // The brand is merged field by field: saving the colour alone keeps the look, and the other way round.
-      const next = {
-        ...previous,
-        ...data,
-        ...(data.brand ? { brand: normalizeBrand({ ...previous.brand, ...data.brand }) } : {}),
-      };
+      // The brand is merged field by field: saving the colour alone keeps the look and the logo, and the other
+      // way round. The logo itself travels as `logoUpload` and lives in its own table; the brand keeps its hash.
+      let brand: BrandSettings | undefined;
+      if (data.brand) {
+        const { logoUpload, ...patch } = data.brand;
+        brand = normalizeBrand({ ...previous.brand, ...patch });
+        if (logoUpload === null) brand.logo = await removeLogo(tx, fresh.ownerId);
+        else if (logoUpload !== undefined) brand.logo = await saveLogo(tx, fresh, logoUpload);
+      }
+      const next = { ...previous, ...data, ...(brand ? { brand } : {}) };
       let calendar;
       if (data.slaHours) {
         const policy = await getEffectiveServicePolicy(tx, fresh.ownerId, null, data.slaHours);

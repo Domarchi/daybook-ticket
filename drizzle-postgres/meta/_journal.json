@@ -148,6 +148,13 @@
       "when": 1793912013000,
       "tag": "0020_form_access_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1793912014000,
+      "tag": "0021_workspace_logos",
+      "breakpoints": true
     }
   ]
 }

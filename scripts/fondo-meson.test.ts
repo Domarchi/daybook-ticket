@@ -52,7 +52,7 @@ test('va fijo detrás del área de trabajo, sin puntero, y no se imprime', async
   assert.match(
     desk,
     // In the corporate look (marca por empresa) the company's bar takes its place; otherwise the mesón is there.
-    /<div className="app-shell"[^>]*>\s*(?:\{\/\*[^]*?\*\/\}\s*<BrandStyle [^>]*\/>\s*)?(?:\{\/\*[^]*?\*\/\}\s*<SkipLink \/>\s*)?(?:\{\/\*[^]*?\*\/\}\s*)+\{corporate \? <CompanyBar [^>]*\/> : <CounterBackground \/>\}\s*<Sidebar/,
+    /<div className="app-shell"[^>]*>\s*(?:\{\/\*[^]*?\*\/\}\s*<BrandStyle [^>]*\/>\s*)?(?:\{\/\*[^]*?\*\/\}\s*<SkipLink \/>\s*)?(?:\{\/\*[^]*?\*\/\}\s*)+\{corporate \? \(\s*<CompanyBar\s[^>]*\/>\s*\) : \(\s*<CounterBackground \/>\s*\)\}\s*<Sidebar/,
   );
   const layout = await read('app/layout.tsx');
   assert.ok(

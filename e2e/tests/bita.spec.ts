@@ -4,6 +4,7 @@ import pg from 'pg';
 import { ticketNumber } from '../../lib/ticket-number';
 import { expectNoSeriousViolations } from '../support/axe';
 import { ASSISTANT_DAILY_LIMIT, BASE_URL, DATABASE_URL, FAKE_ANTHROPIC_PORT } from '../support/env';
+import { readRunState } from '../support/state';
 
 /**
  * Bita against the real server, a real PostgreSQL and a local FAKE of the Anthropic API. The fake records what the
@@ -541,6 +542,40 @@ test.describe('Bita, the staff assistant', () => {
     expect((await panel.boundingBox())?.height).toBeLessThan(900);
     await page.setViewportSize({ width: 1000, height: 800 });
     await expect(panel.getByRole('button', { name: /al costado|Soltar el chat/ })).toHaveCount(0);
+  });
+
+  // Marca por empresa: the company's bar spans the whole page, so docked Bita would sit over its right end.
+  test('docked beside the company bar, «Cambiar de espacio» stays clear of the panel', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/security');
+    await page.getByLabel('Contraseña actual').fill(readRunState().password);
+    await page.getByRole('button', { name: 'Verificar contraseña' }).click();
+    await expect(page.getByText('Contraseña verificada para esta sesión.')).toBeVisible();
+    const save = page.getByRole('button', { name: 'Guardar marca' });
+    const saved = page.getByRole('status').filter({ hasText: 'Marca guardada' });
+    await page.goto('/?view=settings&section=brand');
+    await page.getByRole('radio', { name: /^Corporativo/ }).check();
+    await save.click();
+    await expect(saved).toBeVisible();
+    try {
+      await page.goto('/');
+      const link = page.locator('.company-bar').getByRole('link', { name: 'Cambiar de espacio' });
+      await expect(link).toBeVisible();
+      await page.getByRole('button', { name: 'Abrir el chat con Bita' }).click();
+      const panel = page.getByRole('dialog', { name: /Bita/ });
+      await panel.getByRole('button', { name: /Acoplar el chat con Bita al costado/ }).click();
+      await expect.poll(async () => (await panel.boundingBox())?.x).toBe(1040);
+      expect(await link.evaluate(node => node.getBoundingClientRect().right)).toBeLessThanOrEqual(1040);
+      // A real pointer reaches the link: nothing covers it.
+      await link.click({ trial: true });
+      await expectNoSeriousViolations(page, 'Bita acoplada junto a la barra de la empresa');
+      await panel.getByRole('button', { name: /Soltar el chat con Bita/ }).click();
+    } finally {
+      await page.goto('/?view=settings&section=brand');
+      await page.getByRole('radio', { name: /^Daybook/ }).check();
+      await save.click();
+      await expect(saved).toBeVisible();
+    }
   });
 
   test('real clicks: Bita drafts the reply in the composer; the person completes it and sends it', async ({
