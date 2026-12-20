@@ -9,6 +9,9 @@
  * 3. En la misma revisión, actualiza la pestaña «Cuentas Daybook» de la planilla de respuestas: «Estado» y «Enlace vence»
  *    de cada correo que ya está en la pestaña, según Daybook (activa, invitación enviada, enlace vencido, correo rebotó).
  *    Las notas y las demás columnas no se tocan, y no se agregan filas. Para no esperar la hora, ejecuta actualizarCuentas.
+ * 4. La pregunta «¿Qué apps vas a usar?» (créala una vez con agregarPreguntaApps) reparte a cada persona en la pestaña de
+ *    cada app que marcó: «Cuentas Daybook» (Ticket), «Cuentas Parte Diario» y «Cuentas Travel». Solo quien marca Ticket
+ *    se manda a Daybook Ticket. Las respuestas antiguas, sin esa pregunta, siguen yendo a Ticket como antes.
  *
  * Propiedades del script (Configuración del proyecto → Propiedades del script):
  *   DAYBOOK_URL   https://tu-dominio-de-daybook   (sin barra final)
@@ -50,6 +53,11 @@ function probarConexion() {
 
 function alEnviar(e) {
   mandarRespuesta(e.response);
+  try {
+    repartirEnPestanas(e.response);
+  } catch (err) {
+    Logger.log('No se pudo repartir la respuesta %s en las pestañas: %s', e.response.getId(), String(err));
+  }
 }
 
 /** Cada hora, de 8 a 20 h: reintenta las respuestas que no llegaron y escribe a las personas aprobadas. */
@@ -71,7 +79,8 @@ function mandarPendientes() {
   FormApp.getActiveForm()
     .getResponses()
     .forEach(function (respuesta) {
-      if (props.getProperty('r_' + respuesta.getId()) !== 'recibida') mandarRespuesta(respuesta);
+      var estado = props.getProperty('r_' + respuesta.getId());
+      if (estado !== 'recibida' && estado !== 'sin_ticket') mandarRespuesta(respuesta);
     });
 }
 
@@ -81,7 +90,13 @@ function mandarRespuesta(respuesta) {
   try {
     var props = PropertiesService.getScriptProperties();
     var clave = 'r_' + respuesta.getId();
-    if (props.getProperty(clave) === 'recibida') return;
+    if (props.getProperty(clave) === 'recibida' || props.getProperty(clave) === 'sin_ticket') return;
+    var apps = appsElegidas(respuesta);
+    // Quien no marcó Ticket no se manda a Daybook Ticket (la respuesta igual queda en su pestaña).
+    if (apps && apps.indexOf('ticket') === -1) {
+      props.setProperty(clave, 'sin_ticket');
+      return;
+    }
     var r = llamarDaybook(leerRespuesta(respuesta));
     if (r.code === 200 && r.body && r.body.status) {
       props.setProperty(clave, 'recibida');
@@ -275,4 +290,124 @@ function actualizarCuentas() {
     }
   }
   Logger.log('«Cuentas Daybook» actualizada: %s cambios.', cambios);
+}
+
+var PREGUNTA_APPS = '¿Qué apps vas a usar?';
+var APPS = [
+  { clave: 'ticket', opcion: 'Daybook Ticket (soporte TI)', hoja: 'Cuentas Daybook' },
+  { clave: 'parte', opcion: 'Daybook Parte Diario', hoja: 'Cuentas Parte Diario' },
+  { clave: 'travel', opcion: 'Daybook Travel', hoja: 'Cuentas Travel' },
+];
+
+/** Ejecuta una vez: agrega al formulario la pregunta de casillas «¿Qué apps vas a usar?», después de «Empresa u obra». */
+function agregarPreguntaApps() {
+  var form = FormApp.getActiveForm();
+  var items = form.getItems();
+  for (var i = 0; i < items.length; i++) {
+    if (items[i].getTitle().trim() === PREGUNTA_APPS) {
+      Logger.log('La pregunta ya existe.');
+      return;
+    }
+  }
+  var pregunta = form
+    .addCheckboxItem()
+    .setTitle(PREGUNTA_APPS)
+    .setHelpText('Marca todas las que correspondan. Si no sabes, pregúntale a tu jefatura.')
+    .setChoiceValues(
+      APPS.map(function (app) {
+        return app.opcion;
+      }),
+    )
+    .setRequired(true);
+  var despues = -1;
+  form.getItems().forEach(function (item, indice) {
+    if (item.getTitle().trim() === PREGUNTAS.company) despues = indice;
+  });
+  if (despues !== -1) form.moveItem(pregunta.getIndex(), despues + 1);
+  Logger.log('Pregunta «%s» agregada.', PREGUNTA_APPS);
+}
+
+/** Las apps que marcó la persona (ticket, parte, travel), o null si la respuesta es anterior a la pregunta. */
+function appsElegidas(respuesta) {
+  var elegidas = null;
+  respuesta.getItemResponses().forEach(function (item) {
+    if (item.getItem().getTitle().trim() !== PREGUNTA_APPS) return;
+    var marcadas = item.getResponse() || [];
+    elegidas = APPS.filter(function (app) {
+      return marcadas.indexOf(app.opcion) !== -1;
+    }).map(function (app) {
+      return app.clave;
+    });
+  });
+  return elegidas;
+}
+
+/** Agrega a la persona en la pestaña de cada app que marcó, si su correo no está ya ahí. Estado queda en blanco. */
+function repartirEnPestanas(respuesta) {
+  var apps = appsElegidas(respuesta);
+  if (!apps || !apps.length) return;
+  var destino = FormApp.getActiveForm().getDestinationId();
+  if (!destino) return;
+  var libro = SpreadsheetApp.openById(destino);
+  var datos = leerRespuesta(respuesta);
+  var correo = String(datos.email || '')
+    .trim()
+    .toLowerCase();
+  APPS.forEach(function (app) {
+    if (apps.indexOf(app.clave) === -1) return;
+    var hoja = libro.getSheetByName(app.hoja);
+    if (!hoja) return;
+    agregarPersona(hoja, {
+      Nombre: datos.name || '',
+      'Correo de acceso': correo,
+      Celular: celularChileno(datos.phone),
+      'Empresa u obra (formulario)': datos.company || '',
+      Notas: 'Registrado por formulario el ' + Utilities.formatDate(new Date(), 'America/Santiago', 'dd/MM/yyyy'),
+    });
+  });
+}
+
+function agregarPersona(hoja, valores) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    var titulos = hoja.getRange(3, 1, 1, hoja.getLastColumn()).getValues()[0];
+    var colCorreo = titulos.indexOf('Correo de acceso');
+    var columnaA = hoja.getRange(1, 1, hoja.getMaxRows(), 1).getValues();
+    var resumen = -1;
+    for (var i = 3; i < columnaA.length; i++)
+      if (columnaA[i][0] === 'Resumen') {
+        resumen = i + 1;
+        break;
+      }
+    // El listado termina dos filas antes de «Resumen» (o en la última fila si no hay resumen).
+    var fin = resumen === -1 ? hoja.getMaxRows() : resumen - 2;
+    var filas = hoja.getRange(4, 1, Math.max(1, fin - 3), titulos.length).getValues();
+    var libre = -1;
+    for (var f = 0; f < filas.length; f++) {
+      if (colCorreo !== -1 && String(filas[f][colCorreo]).trim().toLowerCase() === valores['Correo de acceso']) return; // Ya está.
+      if (libre === -1 && !String(filas[f][0]).trim() && !String(filas[f][colCorreo]).trim()) libre = f + 4;
+    }
+    if (libre === -1) {
+      // Sin filas libres: se inserta una dentro del listado, así los conteos y gráficos la incluyen.
+      hoja.insertRowBefore(fin);
+      libre = fin;
+    }
+    var fila = titulos.map(function (titulo) {
+      return Object.prototype.hasOwnProperty.call(valores, titulo) ? valores[titulo] : null;
+    });
+    fila.forEach(function (valor, c) {
+      if (valor !== null && valor !== '') hoja.getRange(libre, c + 1).setValue(valor);
+    });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** «+56 9 1234 5678» como en Daybook; si no calza, el número tal como vino. */
+function celularChileno(valor) {
+  var digitos = String(valor || '').replace(/\D/g, '');
+  var local = digitos.indexOf('56') === 0 && digitos.length === 11 ? digitos.slice(2) : digitos;
+  if (/^9\d{8}$/.test(local)) return '+56 9 ' + local.slice(1, 5) + ' ' + local.slice(5);
+  return String(valor || '').trim();
 }
