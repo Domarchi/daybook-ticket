@@ -1652,6 +1652,7 @@ export const controlCampaigns = pgTable(
     portalUntil: text('portalUntil'),
     startedAt: text('startedAt'),
     finishedAt: text('finishedAt'),
+    failureCode: text('failureCode'),
     recipientCount: integer('recipientCount').notNull().default(0),
     createdBy: text('createdBy'),
     createdAt: text('createdAt').notNull(),
@@ -1660,7 +1661,7 @@ export const controlCampaigns = pgTable(
   t => [
     index('control_campaigns_due').on(t.ownerId, t.status, t.scheduledAt),
     check('control_campaign_kind', sql`${t.kind} IN ('service','info')`),
-    check('control_campaign_status', sql`${t.status} IN ('scheduled','sending','sent','cancelled')`),
+    check('control_campaign_status', sql`${t.status} IN ('scheduled','sending','sent','cancelled','failed')`),
   ],
 );
 export const controlCampaignRecipients = pgTable(

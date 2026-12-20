@@ -168,11 +168,17 @@ try {
   assert.deepEqual(await campaigns.portalNotices(database, clientAccess), []);
   assert.deepEqual(await campaigns.portalNotices(database, { ownerId, member: { id: optedOut } }), []);
 
+  // Opting out while the email waits: that informative email is dropped and would not be sent anyway.
+  const clientRow = { ...outbox.rows.find(o => o.eventKey.endsWith(`:${client}`)), ownerId };
+  assert.equal(await campaigns.recordOptOut(database, ownerId, client), true);
+  assert.equal(await campaigns.isCampaignMailEligible(database, clientRow), false);
+  assert.equal((await q('SELECT status FROM "mailOutbox" WHERE id=$1', [clientRow.id])).rows[0].status, 'cancelled');
+
   // Tracking and cancellation: queued emails stop and the notice ends.
   const list = await campaigns.listCampaigns(database, access);
   const sent = list.find(c => c.id === now);
   assert.equal(sent.recipientCount, 5);
-  assert.equal(sent.tracking.mailQueued, 5);
+  assert.equal(sent.tracking.mailQueued, 4);
   assert.equal(sent.tracking.portalSeen, 1);
   assert.equal(sent.tracking.portalDismissed, 1);
   assert.equal(await campaigns.cancelCampaign(database, access, now), 'cancelled');
@@ -184,6 +190,32 @@ try {
   assert.equal(await campaigns.isCampaignMailEligible(database, row), false);
   assert.deepEqual(await campaigns.portalNotices(database, { ownerId, member: { id: agent } }), []);
   await campaigns.cancelCampaign(database, access, later);
+
+  // A lasting refusal (here the monthly mail quota) ends the campaign as failed instead of blocking the next ones.
+  await q(`UPDATE "workspaceProfiles" SET "limitsJson"=$2 WHERE "ownerId"=$1`, [
+    ownerId,
+    JSON.stringify({
+      members: 200,
+      ticketsMonthly: 10000,
+      messagesMonthly: 100000,
+      storageBytes: 10737418240,
+      mailMonthly: 1,
+    }),
+  ]);
+  const blocked = await campaigns.createCampaign(database, access, input({ kind: 'service' }));
+  const after = await campaigns.createCampaign(
+    database,
+    access,
+    input({ kind: 'service', channels: { mail: false, portal: true, push: false } }),
+  );
+  assert.equal(await campaigns.dispatchDueCampaigns(database, ownerId), 1);
+  const states = await q('SELECT id, status, "failureCode" FROM "controlCampaigns" WHERE id = ANY($1::text[])', [
+    [blocked, after],
+  ]);
+  const byId = Object.fromEntries(states.rows.map(r => [r.id, r]));
+  assert.equal(byId[blocked].status, 'failed');
+  assert.equal(byId[blocked].failureCode, 'workspace_quota_exceeded');
+  assert.equal(byId[after].status, 'sent');
 
   // Opt-out by link is idempotent and only for this workspace's people.
   assert.equal(await campaigns.recordOptOut(database, ownerId, invited), true);

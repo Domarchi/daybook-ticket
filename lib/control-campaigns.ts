@@ -16,7 +16,8 @@ import {
   type CampaignStatus,
 } from './control-campaigns-model';
 import { latestInvitationBounced } from './invitation-reminders-model';
-import { notificationStatements } from './mail';
+import { mailQueueStatus } from './mail';
+import { notificationEnvironment } from './mail-templates';
 import type { MailPayload } from './mail-templates';
 import { ApiError } from './server';
 import { acquireTicketWorkLock } from './work-lock';
@@ -51,43 +52,43 @@ async function requireTables(database: Database) {
     throw new ApiError(503, 'Los comunicados todavía no están disponibles en este espacio (falta la migración 0022).');
 }
 
-async function audienceMembers(database: Database, access: AccessContext): Promise<AudienceMember[]> {
+type Queryable = Pick<PoolClient, 'query'>;
+/** Workspaces larger than this are read in one go only up to here; past it the audience must be narrowed. */
+const MAX_WORKSPACE_MEMBERS = 20000;
+
+async function audienceMembers(
+  client: Queryable,
+  access: Pick<AccessContext, 'ownerId' | 'organizationId'>,
+): Promise<AudienceMember[]> {
   const rows = (
-    await database
-      .prepare(
-        `SELECT m.id, m.name, m.email, m.role, m.status, m."userId", COALESCE(m."isTest", false) AS "isTest",
-          m."customerCompanyId", (o."memberId" IS NOT NULL) AS "optedOut"
-        FROM members m
-        LEFT JOIN "communicationOptOuts" o ON o."ownerId"=m."ownerId" AND o."memberId"=m.id
-        WHERE m."ownerId"=$1 AND m."organizationId"=$2
-        ORDER BY m."createdAt", m.id LIMIT ${MAX_CAMPAIGN_RECIPIENTS + 1}`,
-      )
-      .bind(access.ownerId, access.organizationId)
-      .all<Omit<AudienceMember, 'bounced'>>()
-  ).results;
-  if (rows.length > MAX_CAMPAIGN_RECIPIENTS)
-    throw new ApiError(
-      409,
-      `Este espacio supera las ${MAX_CAMPAIGN_RECIPIENTS} personas: divide el envío por empresa.`,
-    );
+    await client.query<Omit<AudienceMember, 'bounced'>>(
+      `SELECT m.id, m.name, m.email, m.role, m.status, m."userId", COALESCE(m."isTest", false) AS "isTest",
+        m."customerCompanyId", (o."memberId" IS NOT NULL) AS "optedOut"
+      FROM members m
+      LEFT JOIN "communicationOptOuts" o ON o."ownerId"=m."ownerId" AND o."memberId"=m.id
+      WHERE m."ownerId"=$1 AND m."organizationId"=$2
+      ORDER BY m."createdAt", m.id LIMIT ${MAX_WORKSPACE_MEMBERS + 1}`,
+      [access.ownerId, access.organizationId],
+    )
+  ).rows;
+  if (rows.length > MAX_WORKSPACE_MEMBERS)
+    throw new ApiError(409, 'Este espacio es demasiado grande para un solo comunicado.');
   const invited = rows.filter(row => row.status === 'invited').map(row => row.id);
   const bounced = new Set<string>();
   if (invited.length) {
     const mails = (
-      await database
-        .prepare(
-          `SELECT "recipientMemberId", event, status, "createdAt", "bouncedAt" FROM "mailOutbox"
-          WHERE "ownerId"=$1 AND event IN ('invitation','invitation_reminder') AND "recipientMemberId" IN (SELECT jsonb_array_elements_text($2::jsonb))`,
-        )
-        .bind(access.ownerId, JSON.stringify(invited))
-        .all<{
-          recipientMemberId: string;
-          event: 'invitation' | 'invitation_reminder';
-          status: string;
-          createdAt: string;
-          bouncedAt: string | null;
-        }>()
-    ).results;
+      await client.query<{
+        recipientMemberId: string;
+        event: 'invitation' | 'invitation_reminder';
+        status: string;
+        createdAt: string;
+        bouncedAt: string | null;
+      }>(
+        `SELECT "recipientMemberId", event, status, "createdAt", "bouncedAt" FROM "mailOutbox"
+        WHERE "ownerId"=$1 AND event IN ('invitation','invitation_reminder') AND "recipientMemberId" IN (SELECT jsonb_array_elements_text($2::jsonb))`,
+        [access.ownerId, JSON.stringify(invited)],
+      )
+    ).rows;
     const byMember = new Map<string, typeof mails>();
     for (const mail of mails)
       byMember.set(mail.recipientMemberId, [...(byMember.get(mail.recipientMemberId) || []), mail]);
@@ -118,6 +119,8 @@ export type CampaignPreview = {
   excluded: Record<string, number>;
   sample: { name: string; email: string }[];
   sendingEnabled: boolean;
+  /** Over MAX_CAMPAIGN_RECIPIENTS: split it (for example by company) before sending. */
+  tooMany: boolean;
   companies: { id: string; name: string }[];
 };
 
@@ -128,7 +131,7 @@ export async function previewCampaign(
 ): Promise<CampaignPreview> {
   await requireTables(database);
   await checkCompany(database, access, input.audience);
-  const members = await audienceMembers(database, access);
+  const members = await database.transaction(tx => audienceMembers(tx, access));
   const plan = planAudience(members, input.audience, input.kind, input.channels);
   const byId = new Map(members.map(member => [member.id, member]));
   const excluded: Record<string, number> = {};
@@ -148,6 +151,7 @@ export async function previewCampaign(
     excluded,
     sample: plan.members.slice(0, 5).map(id => ({ name: byId.get(id)!.name, email: byId.get(id)!.email })),
     sendingEnabled: campaignsSendingEnabled(),
+    tooMany: plan.members.length > MAX_CAMPAIGN_RECIPIENTS,
     companies,
   };
 }
@@ -170,6 +174,18 @@ export async function createCampaign(database: Database, access: AccessContext, 
     : null;
   if (portalUntil && Date.parse(portalUntil) <= scheduledAt.getTime())
     throw new ApiError(400, 'El aviso del portal debe terminar después del envío.');
+  const audienceSize = planAudience(
+    await database.transaction(tx => audienceMembers(tx, access)),
+    input.audience,
+    input.kind,
+    input.channels,
+  ).members.length;
+  if (!audienceSize) throw new ApiError(400, 'Nadie de este público recibiría el comunicado.');
+  if (audienceSize > MAX_CAMPAIGN_RECIPIENTS)
+    throw new ApiError(
+      409,
+      `Son ${audienceSize} personas: divide el envío (por empresa) en grupos de hasta ${MAX_CAMPAIGN_RECIPIENTS}.`,
+    );
   const id = crypto.randomUUID();
   await database.transaction(async tx => {
     await acquireTicketWorkLock(tx, access.ownerId);
@@ -217,64 +233,92 @@ type CampaignRow = {
   createdAt: string;
 };
 
-/** Called by the notification tick: turns due campaigns into recipients and queued emails, one campaign at a time. */
+/** Deterministic refusals: retrying would fail the same way, so the campaign ends as `failed` with the reason. */
+const TERMINAL_DISPATCH_ERRORS = new Set(['workspace_quota_exceeded', 'workspace_paused']);
+
+function dispatchFailure(error: unknown): string | null {
+  const message = (error as { message?: string })?.message || '';
+  if (TERMINAL_DISPATCH_ERRORS.has(message)) return message;
+  if (error instanceof ApiError && error.status === 409) return 'too_many_recipients';
+  return null;
+}
+
+/**
+ * Called by the notification tick: turns due campaigns into recipients and queued emails, one campaign at a time.
+ * Rows are written in bulk (two statements per campaign); a campaign that cannot be sent for a lasting reason ends
+ * as `failed` instead of blocking the ones after it; anything else is left `scheduled` for the next tick.
+ */
 export async function dispatchDueCampaigns(
   database: Database,
   ownerId: string,
   now: Date = new Date(),
+  deadline: number = Date.now() + 20000,
 ): Promise<number> {
   if (!campaignsSendingEnabled() || !(await campaignsAvailable(database))) return 0;
   let dispatched = 0;
-  for (let round = 0; round < 3; round++) {
-    const done = await database.transaction(async tx => {
-      await acquireTicketWorkLock(tx, ownerId);
-      const campaign = (
-        await tx.query<CampaignRow>(
-          `SELECT * FROM "controlCampaigns" WHERE "ownerId"=$1 AND status='scheduled' AND "scheduledAt"<=$2
-           ORDER BY "scheduledAt", id LIMIT 1 FOR UPDATE SKIP LOCKED`,
-          [ownerId, now.toISOString()],
-        )
-      ).rows[0];
-      if (!campaign) return false;
-      const organization = (
-        await tx.query<{ id: string }>('SELECT id FROM organizations WHERE "ownerId"=$1', [ownerId])
-      ).rows[0];
-      if (!organization) return false;
-      const members = await audienceMembers(database, {
-        ownerId,
-        organizationId: organization.id,
-      } as AccessContext);
-      const plan: AudiencePlan = planAudience(members, JSON.parse(campaign.audience), campaign.kind, {
-        mail: campaign.sendMail,
-        portal: campaign.sendPortal,
-      });
-      const stamp = now.toISOString();
-      for (const memberId of plan.members)
-        await tx.query(
-          `INSERT INTO "controlCampaignRecipients" ("campaignId","ownerId","memberId","createdAt") VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
-          [campaign.id, ownerId, memberId, stamp],
+  for (let round = 0; round < 3 && Date.now() < deadline - 3000; round++) {
+    let current: string | null = null;
+    try {
+      const done = await database.transaction(async tx => {
+        await acquireTicketWorkLock(tx, ownerId);
+        const campaign = (
+          await tx.query<CampaignRow>(
+            `SELECT * FROM "controlCampaigns" WHERE "ownerId"=$1 AND status='scheduled' AND "scheduledAt"<=$2
+             ORDER BY "scheduledAt", id LIMIT 1 FOR UPDATE SKIP LOCKED`,
+            [ownerId, now.toISOString()],
+          )
+        ).rows[0];
+        if (!campaign) return false;
+        current = campaign.id;
+        const organization = (
+          await tx.query<{ id: string }>('SELECT id FROM organizations WHERE "ownerId"=$1', [ownerId])
+        ).rows[0];
+        if (!organization) return false;
+        const plan: AudiencePlan = planAudience(
+          await audienceMembers(tx, { ownerId, organizationId: organization.id }),
+          JSON.parse(campaign.audience),
+          campaign.kind,
+          { mail: campaign.sendMail, portal: campaign.sendPortal },
         );
-      for (const memberId of plan.mail)
-        for (const statement of notificationStatements(database, {
-          ownerId,
-          event: 'campaign',
-          eventKey: campaign.id,
-          recipientMemberId: memberId,
-        }))
-          await database.execute(statement, tx);
-      await tx.query(
-        `UPDATE "controlCampaignRecipients" r SET "mailOutboxId"=o.id FROM "mailOutbox" o
-         WHERE r."campaignId"=$1 AND o."ownerId"=$2 AND o."eventKey"='campaign:' || $1 || ':' || r."memberId"`,
-        [campaign.id, ownerId],
-      );
-      await tx.query(
-        `UPDATE "controlCampaigns" SET status='sent',"startedAt"=$2,"finishedAt"=$2,"recipientCount"=$3,"updatedAt"=$2 WHERE id=$1`,
-        [campaign.id, stamp, plan.members.length],
-      );
-      return true;
-    });
-    if (!done) break;
-    dispatched++;
+        if (plan.members.length > MAX_CAMPAIGN_RECIPIENTS) throw new ApiError(409, 'too_many_recipients');
+        const stamp = now.toISOString();
+        await tx.query(
+          `INSERT INTO "controlCampaignRecipients" ("campaignId","ownerId","memberId","createdAt")
+           SELECT $1, $2, value, $3 FROM jsonb_array_elements_text($4::jsonb) ON CONFLICT DO NOTHING`,
+          [campaign.id, ownerId, stamp, JSON.stringify(plan.members)],
+        );
+        if (plan.mail.length) {
+          // The same columns notificationStatements writes, for many recipients at once (event `campaign`).
+          await tx.query(
+            `INSERT INTO "mailOutbox" (id,"ownerId","eventKey",event,"recipientMemberId",status,attempts,"createdAt","updatedAt","templateVersion",environment)
+             SELECT gen_random_uuid()::text, $1, 'campaign:' || $2 || ':' || value, 'campaign', value, $3, 0, $4, $4, 3, $5
+             FROM jsonb_array_elements_text($6::jsonb) ON CONFLICT("eventKey") DO NOTHING`,
+            [ownerId, campaign.id, mailQueueStatus(), stamp, notificationEnvironment(), JSON.stringify(plan.mail)],
+          );
+          await tx.query(
+            `UPDATE "controlCampaignRecipients" r SET "mailOutboxId"=o.id FROM "mailOutbox" o
+             WHERE r."campaignId"=$1 AND r."ownerId"=$2 AND o."ownerId"=$2 AND o."eventKey"='campaign:' || $1 || ':' || r."memberId"`,
+            [campaign.id, ownerId],
+          );
+        }
+        await tx.query(
+          `UPDATE "controlCampaigns" SET status='sent',"startedAt"=$2,"finishedAt"=$2,"recipientCount"=$3,"updatedAt"=$2 WHERE id=$1`,
+          [campaign.id, stamp, plan.members.length],
+        );
+        return true;
+      });
+      if (!done) break;
+      dispatched++;
+    } catch (error) {
+      const reason = dispatchFailure(error);
+      if (!reason || !current) throw error;
+      await database
+        .prepare(
+          `UPDATE "controlCampaigns" SET status='failed',"failureCode"=$3,"updatedAt"=$4 WHERE id=$1 AND "ownerId"=$2 AND status='scheduled'`,
+        )
+        .bind(current, ownerId, reason, new Date().toISOString())
+        .run();
+    }
   }
   return dispatched;
 }
@@ -294,7 +338,18 @@ export async function isCampaignMailEligible(
   row: { ownerId: string; eventKey: string },
 ): Promise<boolean> {
   const campaign = await campaignForOutbox(database, row.ownerId, row.eventKey);
-  return Boolean(campaign && campaign.status === 'sent' && campaign.kind && campaign.subject);
+  if (!campaign || campaign.status !== 'sent') return false;
+  // Re-checked at send time: someone who opted out (or became a test account) while the email waited gets nothing.
+  const memberId = row.eventKey.slice(`campaign:${campaign.id}:`.length);
+  const member = await database
+    .prepare(
+      `SELECT COALESCE(m."isTest", false) AS "isTest", EXISTS (SELECT 1 FROM "communicationOptOuts" o WHERE o."ownerId"=m."ownerId" AND o."memberId"=m.id) AS "optedOut"
+       FROM members m WHERE m.id=$1 AND m."ownerId"=$2`,
+    )
+    .bind(memberId, row.ownerId)
+    .first<{ isTest: boolean; optedOut: boolean }>();
+  if (!member || member.isTest) return false;
+  return campaign.kind === 'service' || !member.optedOut;
 }
 
 /** Builds the email at send time, with the workspace's live sender and brand, like every other outbox email. */
@@ -511,6 +566,15 @@ export async function recordOptOut(database: Database, ownerId: string, memberId
   await database
     .prepare(
       `INSERT INTO "communicationOptOuts" ("ownerId","memberId","optedOutAt") VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`,
+    )
+    .bind(ownerId, memberId, new Date().toISOString())
+    .run();
+  // Informative emails still waiting for this person are dropped; service notices keep coming.
+  await database
+    .prepare(
+      `UPDATE "mailOutbox" o SET status='cancelled',"updatedAt"=$3,"nextAttemptAt"=NULL FROM "controlCampaigns" c
+       WHERE o."ownerId"=$1 AND o."recipientMemberId"=$2 AND o.event='campaign' AND o.status IN ('queued','awaiting_configuration')
+         AND c."ownerId"=$1 AND c.kind='info' AND o."eventKey"='campaign:' || c.id || ':' || $2`,
     )
     .bind(ownerId, memberId, new Date().toISOString())
     .run();

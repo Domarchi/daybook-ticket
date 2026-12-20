@@ -195,6 +195,11 @@ export function notificationStatements(
   ];
 }
 
+/** The status a newly queued email starts with: queued, or waiting until the mail provider is configured. */
+export function mailQueueStatus(): 'queued' | 'awaiting_configuration' {
+  return configuration().configured ? 'queued' : 'awaiting_configuration';
+}
+
 function errorMessage(code: string): string {
   const messages: Record<string, string> = {
     invalid_configuration: 'Revisa la configuración del proveedor de correo.',
@@ -517,7 +522,7 @@ async function processOutboxBatch(ownerId: string, limit: number, eventId?: stri
           AND throttled.status = 'queued' AND throttled."lastErrorCode" = 'rate_limit_exceeded' AND throttled."nextAttemptAt" > $2)
         AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= $2)
         AND (status IN ('queued', 'awaiting_configuration') OR (status = 'processing' AND "leaseUntil" <= $2))
-      ORDER BY "createdAt", id LIMIT 1 FOR UPDATE SKIP LOCKED
+      ORDER BY (event = 'campaign'), "createdAt", id LIMIT 1 FOR UPDATE SKIP LOCKED
     ) UPDATE "mailOutbox" o SET status = 'processing', "leaseUntil" = $3, "updatedAt" = $2
       FROM candidate c WHERE o.id = c.id AND o."ownerId" = $1
       RETURNING o.*, c.status AS "claimedFrom"`,

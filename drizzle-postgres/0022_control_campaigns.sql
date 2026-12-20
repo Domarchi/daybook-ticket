@@ -3,10 +3,10 @@ CREATE TABLE "controlCampaigns" (
  id text PRIMARY KEY, "ownerId" text NOT NULL, kind text NOT NULL, subject text NOT NULL, body text NOT NULL,
  "shortText" text NOT NULL, audience text NOT NULL, "sendMail" boolean NOT NULL, "sendPortal" boolean NOT NULL,
  "sendPush" boolean NOT NULL, status text NOT NULL, "scheduledAt" text NOT NULL, "portalUntil" text, "startedAt" text,
- "finishedAt" text, "recipientCount" integer NOT NULL DEFAULT 0, "createdBy" text, "createdAt" text NOT NULL,
+ "finishedAt" text, "failureCode" text, "recipientCount" integer NOT NULL DEFAULT 0, "createdBy" text, "createdAt" text NOT NULL,
  "updatedAt" text NOT NULL,
  CONSTRAINT control_campaign_kind CHECK (kind IN ('service','info')),
- CONSTRAINT control_campaign_status CHECK (status IN ('scheduled','sending','sent','cancelled'))
+ CONSTRAINT control_campaign_status CHECK (status IN ('scheduled','sending','sent','cancelled','failed'))
 );
 --> statement-breakpoint
 CREATE INDEX control_campaigns_due ON "controlCampaigns" ("ownerId", status, "scheduledAt");

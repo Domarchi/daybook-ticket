@@ -95,7 +95,7 @@ export const REVIEWED_EVOLUTION_MIGRATIONS = Object.freeze([
   Object.freeze({
     tag: '0022_control_campaigns',
     when: 1793912015000,
-    hash: '175567275929920b1e5d97be674793c568e723b3f37b69c18baae990fb0185ca',
+    hash: '461bfa89413485f41bd5c7ab7812982433c994007b815b76bf33b88e7a41f4eb',
   }),
 ]);
 export const EVOLUTION_PINNED_MIGRATIONS = Object.freeze([

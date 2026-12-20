@@ -17,6 +17,7 @@ export async function POST(request: Request) {
     if (!subject) return json({ error: 'El enlace no es válido.' }, 400);
     const done = await recordOptOut(db(), subject.ownerId, subject.memberId);
     if (!done) return json({ error: 'El enlace ya no está disponible.' }, 404);
-    return Response.redirect(new URL('/baja?listo=1', request.url), 303);
+    // DAYBOOK_SITE_URL, not request.url: behind the proxy Next may rebuild the request URL with an internal address.
+    return Response.redirect(new URL('/baja?listo=1', process.env.DAYBOOK_SITE_URL || request.url), 303);
   });
 }

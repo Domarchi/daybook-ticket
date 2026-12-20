@@ -13,7 +13,7 @@ import { z } from 'zod';
 export const CAMPAIGN_AUDIENCES = ['all', 'clients', 'team', 'pending', 'company'] as const;
 export type CampaignAudience = { type: (typeof CAMPAIGN_AUDIENCES)[number]; companyId?: string | null };
 export type CampaignKind = 'service' | 'info';
-export type CampaignStatus = 'scheduled' | 'sending' | 'sent' | 'cancelled';
+export type CampaignStatus = 'scheduled' | 'sending' | 'sent' | 'cancelled' | 'failed';
 
 const isoDate = z
   .string()
@@ -135,13 +135,14 @@ export function portalEnd(input: { scheduledAt: string; portalUntil?: string | n
 
 // ---- Opt-out link: signed, no database token. ----
 
-function optOutMac(secret: string, ownerId: string, memberId: string) {
-  return createHmac('sha256', secret).update(`daybook-optout-v1:${ownerId}:${memberId}`).digest();
+/** The signature covers the encoded subject itself, so no two (owner, member) pairs can share one. */
+function optOutMac(secret: string, subject: string) {
+  return createHmac('sha256', secret).update(`daybook-optout-v1.${subject}`).digest();
 }
 
 export function optOutToken(secret: string, ownerId: string, memberId: string): string {
   const subject = Buffer.from(JSON.stringify([ownerId, memberId])).toString('base64url');
-  return `${subject}.${optOutMac(secret, ownerId, memberId).toString('base64url')}`;
+  return `${subject}.${optOutMac(secret, subject).toString('base64url')}`;
 }
 
 export function readOptOutToken(secret: string, token: string): { ownerId: string; memberId: string } | null {
@@ -157,7 +158,7 @@ export function readOptOutToken(secret: string, token: string): { ownerId: strin
   if (!Array.isArray(parsed) || parsed.length !== 2 || !parsed.every(item => typeof item === 'string' && item))
     return null;
   const [ownerId, memberId] = parsed as [string, string];
-  const expected = optOutMac(secret, ownerId, memberId);
+  const expected = optOutMac(secret, subject);
   const given = Buffer.from(signature, 'base64url');
   if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
   return { ownerId, memberId };

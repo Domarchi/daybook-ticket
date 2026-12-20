@@ -181,6 +181,8 @@ Antes del primer piloto, un despliegue anterior solo puede considerarse tras com
 `controlCampaignRecipients`, `communicationOptOuts`) y dos índices, sin tocar ninguna existente:
 
 - **Valores por defecto:** solo el contador `recipientCount` (0). Ningún canal ni envío queda encendido por defecto.
+  Una campaña que no se puede enviar por un motivo que no cambia solo (cuota mensual, espacio pausado, más de 2000
+  personas) termina en `failed` con su `failureCode`.
 - **Compatibilidad del código:** funciona con o sin las tablas. Sin ellas, las rutas de comunicados responden 503 y
   el aviso del portal no aparece. Con ellas, nada se envía mientras `DAYBOOK_CAMPAIGNS_ENABLED` no sea `1`. Volver a
   un despliegue anterior no exige revertir 0022.
