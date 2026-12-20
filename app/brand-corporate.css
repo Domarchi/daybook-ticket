@@ -25,6 +25,10 @@
   color: var(--company-bar-text);
   border-bottom: 1px solid var(--company-bar-border);
 }
+/* Bita docked to the side takes the right column from top to bottom: the bar keeps its own contents clear of it. */
+html[data-bita-docked] .company-bar {
+  padding-right: calc(var(--db-space-5) + var(--bita-docked-width, 400px));
+}
 .company-identity {
   display: inline-flex;
   align-items: center;
