@@ -25,7 +25,7 @@ async function readSettings(database: Database, ownerId: string): Promise<Settin
   return { ...structuredClone(DEFAULT_SETTINGS), ...(row ? JSON.parse(row.data) : {}) };
 }
 
-async function invitationMails(database: Database, ownerId: string, memberIds: string[]) {
+export async function invitationMails(database: Database, ownerId: string, memberIds: string[]) {
   const byMember = new Map<string, InvitationMailRecord[]>();
   if (!memberIds.length) return byMember;
   const rows = (
