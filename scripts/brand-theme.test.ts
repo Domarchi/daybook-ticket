@@ -267,13 +267,14 @@ test('whatever the colour, the corporate button, the company bar and its mark re
 
 test('the corporate rules only reach a desk or a portal that chose the look, and Daybook leaves the menu there', async () => {
   const css = (await read('app/brand-corporate.css')).replace(/\/\*[^]*?\*\//g, '');
-  // Every rule hangs from the attribute or styles the company's own parts (which only that look renders).
+  // Every rule hangs from the attribute or styles the company's own parts (which only that look renders); the bar
+  // may also answer to Bita docked beside it.
   for (const [, selectors] of css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g))
     // Commas inside :is(…) do not separate selectors.
     for (const selector of selectors.split(/,(?![^(]*\))/))
       assert.match(
         selector.trim(),
-        /^\[data-brand-style='corporate'\]|^(?::root:root )?\.(?:app|client)-shell\[data-brand-style='corporate'\]|^\.company-/,
+        /^\[data-brand-style='corporate'\]|^(?::root:root )?\.(?:app|client)-shell\[data-brand-style='corporate'\]|^(?:html\[data-bita-docked\] )?\.company-/,
         selector,
       );
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, 'colours come from tokens, never by hand');
