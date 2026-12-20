@@ -15,7 +15,7 @@ export function GET(request: Request) {
       app: 'ticket',
       version: 1,
       workspace: { name: organization?.name ?? '' },
-      features: ['accounts'],
+      features: ['accounts', 'jobs'],
     });
   });
 }
