@@ -15,15 +15,18 @@ export type ControlAccount = {
   bouncedAt: string | null;
 };
 
-export type ResendExclusion = 'test' | 'bounced' | 'active' | 'revoked' | 'owner' | 'invalid_email';
+export type ResendExclusion = 'test' | 'bounced' | 'active' | 'revoked' | 'owner' | 'admin' | 'invalid_email';
 
 const EMAIL = /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/;
 
 /** Who «Reenviar a pendientes» may write to: invited or expired, real, with an address that did not bounce. */
 export function resendEligibility(
   account: ControlAccount,
+  actorRole: string = 'owner',
 ): { eligible: true } | { eligible: false; reason: ResendExclusion } {
   if (account.role === 'owner') return { eligible: false, reason: 'owner' };
+  // As in the team panel, only the owner manages administrators (checkMemberChange in lib/access.ts).
+  if (account.role === 'admin' && actorRole !== 'owner') return { eligible: false, reason: 'admin' };
   if (account.isTest) return { eligible: false, reason: 'test' };
   if (account.state === 'active') return { eligible: false, reason: 'active' };
   if (account.state === 'revoked') return { eligible: false, reason: 'revoked' };
@@ -40,13 +43,17 @@ export type ResendPreview = {
 };
 
 /** Splits the requested accounts (all pending ones when `ids` is empty) into recipients and exclusions. */
-export function planResend(accounts: ControlAccount[], ids: string[] | null): ResendPreview {
+export function planResend(
+  accounts: ControlAccount[],
+  ids: string[] | null,
+  actorRole: string = 'owner',
+): ResendPreview {
   const wanted = ids ? new Set(ids) : null;
   const preview: ResendPreview = { recipients: [], excluded: [] };
   for (const account of accounts) {
     if (wanted && !wanted.has(account.id)) continue;
     if (!wanted && (account.state === 'active' || account.state === 'revoked')) continue;
-    const decision = resendEligibility(account);
+    const decision = resendEligibility(account, actorRole);
     if (decision.eligible)
       preview.recipients.push({ id: account.id, name: account.name, email: account.email, state: account.state });
     else preview.excluded.push({ id: account.id, name: account.name, reason: decision.reason });

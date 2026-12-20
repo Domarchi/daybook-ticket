@@ -131,6 +131,8 @@ test('reenviar: solo pendientes reales con correo que no rebotó', () => {
     [['e', 'active']],
   );
   assert.deepEqual(resendEligibility(account({ state: 'expired' })), { eligible: true });
+  assert.deepEqual(resendEligibility(account({ role: 'admin' }), 'admin'), { eligible: false, reason: 'admin' });
+  assert.deepEqual(resendEligibility(account({ role: 'admin' }), 'owner'), { eligible: true });
   const counts = countAccounts(accounts);
   assert.equal(counts.total, 7);
   assert.equal(counts.test, 1);

@@ -37,4 +37,7 @@ Sin cualquiera de las dos, todas las rutas responden 404.
 | `POST /api/control/accounts/email` | `{memberId, email}` | `{ok:true}` |
 
 Estados: `active`, `invited`, `expired`, `bounced`, `revoked` (los mismos de la planilla «Cuentas Daybook»).
-Quedan fuera del reenvío: propietario, cuentas de prueba, activas, revocadas, rebotadas y correos no válidos.
+Quedan fuera del reenvío: propietario, cuentas de prueba, activas, revocadas, rebotadas, correos no válidos, quien
+ya recibió una invitación hace menos de 10 minutos y, si el administrador a cargo no es el propietario, las
+invitaciones de administrador (la misma regla que el panel de equipo). La corrección de correo solo vale para una
+invitación cuyo último correo rebotó y nunca para cuentas de prueba.

@@ -90,10 +90,13 @@ try {
   const expired = await member('vencida', 'client', 'invited');
   const bounced = await member('rebotada', 'client', 'invited');
   const tester = await member('prueba', 'client', 'invited', { isTest: true });
+  // An administrator's pending invitation: only the owner may renew or redirect it (checkMemberChange).
+  const invitedAdmin = await member('admin-invitado', 'admin', 'invited');
   await invitation(invited.id, future);
   await invitation(expired.id, past);
   await invitation(bounced.id, future);
   await invitation(tester.id, past);
+  await invitation(invitedAdmin.id, past);
   await mail(invited.id);
   await mail(expired.id);
   await mail(bounced.id, { bounced: true });
@@ -121,13 +124,17 @@ try {
     [
       [bounced.id, 'bounced'],
       [tester.id, 'test'],
+      [invitedAdmin.id, 'admin'],
     ].sort(),
   );
 
   // Sending: only what was confirmed and still qualifies; the active account and the test account are skipped.
-  const sent = await sendResend(database, access, [invited.id, expired.id, active.id, tester.id]);
+  const sent = await sendResend(database, access, [invited.id, expired.id, active.id, tester.id, invitedAdmin.id]);
   assert.deepEqual(sent.queued.sort(), [invited.id, expired.id].sort());
-  assert.deepEqual(sent.skipped.sort(), [active.id, tester.id].sort());
+  assert.deepEqual(sent.skipped.sort(), [active.id, tester.id, invitedAdmin.id].sort());
+  // A second click right away sends nothing new.
+  const again = await sendResend(database, access, [invited.id, expired.id]);
+  assert.deepEqual(again.queued, []);
   const queued = await q(
     `SELECT "recipientMemberId" FROM "mailOutbox" WHERE "ownerId"=$1 AND event='invitation' AND status IN ('queued','awaiting_configuration')`,
     [ownerId],
@@ -137,8 +144,8 @@ try {
   assert.ok(Date.parse(renewed.rows[0].expiresAt) > Date.now());
   const audit = await q(`SELECT "targetId","actorName" FROM "securityAudit" WHERE "ownerId"=$1`, [ownerId]);
   assert.deepEqual(
-    audit.rows.map(r => r.targetId),
-    ['control:invitations_resent:2'],
+    audit.rows.map(r => r.targetId).sort(),
+    [`control:invitations_resent:${invited.id}`, `control:invitations_resent:${expired.id}`].sort(),
   );
   assert.match(audit.rows[0].actorName, /Centro de control/);
   await assert.rejects(sendResend(database, access, []), /No hay personas/);
@@ -149,6 +156,13 @@ try {
   await assert.rejects(
     correctInvitationEmail(database, access, active.id, `nueva-${run}@example.test`),
     /nadie ha aceptado/,
+  );
+  await assert.rejects(correctInvitationEmail(database, access, tester.id, `t-${run}@example.test`), /prueba/);
+  await assert.rejects(correctInvitationEmail(database, access, invited.id, `i-${run}@example.test`), /rebotó/);
+  await mail(invitedAdmin.id, { bounced: true });
+  await assert.rejects(
+    correctInvitationEmail(database, access, invitedAdmin.id, `a-${run}@example.test`),
+    /administradores/,
   );
   const fixed = `qa-control-corregida-${run}@example.test`;
   await correctInvitationEmail(database, access, bounced.id, fixed);
