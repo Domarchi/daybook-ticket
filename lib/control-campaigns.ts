@@ -230,6 +230,7 @@ type CampaignRow = {
   startedAt: string | null;
   finishedAt: string | null;
   recipientCount: number;
+  failureCode: string | null;
   createdAt: string;
 };
 
@@ -404,6 +405,7 @@ export type CampaignSummary = {
   audience: CampaignAudience;
   channels: { mail: boolean; portal: boolean; push: boolean };
   status: CampaignStatus;
+  failureCode: string | null;
   scheduledAt: string;
   portalUntil: string | null;
   recipientCount: number;
@@ -460,6 +462,7 @@ export async function listCampaigns(database: Database, access: AccessContext): 
     audience: JSON.parse(row.audience),
     channels: { mail: row.sendMail, portal: row.sendPortal, push: row.sendPush },
     status: row.status,
+    failureCode: row.failureCode ?? null,
     scheduledAt: row.scheduledAt,
     portalUntil: row.portalUntil,
     recipientCount: row.recipientCount,
