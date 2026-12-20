@@ -404,7 +404,7 @@ test.describe('Bita, the staff assistant', () => {
     await page.getByRole('menuitem', { name: 'Pasos a seguir' }).click();
     await expect(panel).toBeVisible();
     await expect(panel.getByText('Revisa la cola de impresión')).toBeVisible();
-    await expect(panel).toContainText(`Te quedan ${ASSISTANT_DAILY_LIMIT - 2} mensajes hoy.`);
+    await expect(panel).not.toContainText('Te quedan');
     await page.screenshot({ path: testInfo.outputPath('bita-pasos.png') });
     await panel.getByRole('button', { name: `Abrir el ticket #${similarId}` }).click();
     await expect(page).toHaveURL(new RegExp(`ticket=${similarId}$`));
@@ -493,6 +493,54 @@ test.describe('Bita, the staff assistant', () => {
         y: launcherBox.y + launcherBox.height / 2,
       }),
     ).toBe(true);
+  });
+
+  test('the suggested questions are about the ticket on screen', async ({ page }) => {
+    await page.goto(`/?ticket=${targetId}`);
+    await page.getByRole('button', { name: 'Abrir el chat con Bita' }).click();
+    const panel = page.getByRole('dialog', { name: /Bita/ });
+    await expect(panel.getByRole('button', { name: `Resume el ticket #${targetId}.` })).toBeVisible();
+    await expect(panel.getByRole('button', { name: '¿Qué vence hoy?' })).toHaveCount(0);
+  });
+
+  test('on desktop the panel docks to the side, the page shifts over, and the choice is remembered', async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Abrir el chat con Bita' }).click();
+    const panel = page.getByRole('dialog', { name: /Bita/ });
+    await expect(panel).toBeVisible();
+    const floating = await panel.boundingBox();
+    expect(floating && floating.height).toBeLessThan(900);
+
+    await panel.getByRole('button', { name: /Acoplar el chat con Bita al costado/ }).click();
+    await expect(panel.getByRole('button', { name: /Soltar el chat con Bita/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const docked = await panel.boundingBox();
+    expect(docked).toMatchObject({ x: 1040, y: 0, width: 400, height: 900 });
+    // Nothing of the page sits under the panel.
+    const mainRight = await page.locator('.main').evaluate(node => node.getBoundingClientRect().right);
+    expect(mainRight).toBeLessThanOrEqual(1041);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(1440);
+    await expectNoSeriousViolations(page, 'Bita acoplada');
+    await page.screenshot({ path: testInfo.outputPath('bita-acoplada.png') });
+
+    // Closing gives the page its width back; reopening keeps it docked.
+    await panel.getByRole('button', { name: /Cerrar el chat con Bita/ }).click();
+    await expect(panel).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.dataset.bitaDocked ?? null)).toBeNull();
+    await page.getByRole('button', { name: 'Abrir el chat con Bita' }).click();
+    await expect(panel).toBeVisible();
+    expect((await panel.boundingBox())?.width).toBe(400);
+
+    // Undocking floats it again; narrower than 1100 px there is no dock button.
+    await panel.getByRole('button', { name: /Soltar el chat con Bita/ }).click();
+    expect((await panel.boundingBox())?.height).toBeLessThan(900);
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await expect(panel.getByRole('button', { name: /al costado|Soltar el chat/ })).toHaveCount(0);
   });
 
   test('real clicks: Bita drafts the reply in the composer; the person completes it and sends it', async ({
