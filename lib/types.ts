@@ -168,6 +168,11 @@ export interface BrandSettings {
   logo: BrandLogo | null;
   /** Corporate only, with a logo: write the company's name next to it (a wide logo usually says it already). */
   showName: boolean;
+  /**
+   * Corporate only: show the company's identity on the sign-in page of its own address, before anyone signs in.
+   * Off by default, because it tells a visitor without an account that the workspace exists and whose it is.
+   */
+  login: boolean;
 }
 /** What the brand keeps of its logo: the hash names the picture (and its address) and the size reserves its place. */
 export interface BrandLogo {
@@ -206,5 +211,5 @@ export const DEFAULT_SETTINGS: Settings = {
   departments: ['Soporte técnico', 'Facturación', 'Ventas'],
   slaHours: { urgent: 4, high: 8, normal: 24, low: 72 },
   invitationReminders: false,
-  brand: { color: null, style: 'daybook', bar: 'neutral', credit: false, logo: null, showName: true },
+  brand: { color: null, style: 'daybook', bar: 'neutral', credit: false, logo: null, showName: true, login: false },
 };

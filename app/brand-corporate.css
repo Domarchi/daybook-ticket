@@ -231,6 +231,53 @@ html[data-bita-docked] .company-bar {
   flex-wrap: wrap;
 }
 
+/* ---- The sign-in page of a company (app/login): its bar across the top and the main button in its colour.
+   The shell hands its side padding to its parts, so the bar reaches both edges. ---- */
+[data-brand-style='corporate'].auth-shell {
+  padding-inline: 0;
+}
+[data-brand-style='corporate'].auth-shell > .auth-topbar,
+[data-brand-style='corporate'].auth-shell > .auth-main {
+  padding-inline: clamp(18px, 5vw, 72px);
+}
+[data-brand-style='corporate'].auth-shell .auth-topbar {
+  min-height: 64px;
+  background: var(--company-bar-bg);
+  color: var(--company-bar-text);
+  border-bottom-color: var(--company-bar-border);
+}
+[data-brand-style='corporate'].auth-shell .auth-topbar a {
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--db-radius-control);
+}
+[data-brand-style='corporate'].auth-shell .auth-topbar a:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 4px;
+}
+[data-brand-style='corporate'].auth-shell .auth-submit {
+  background: var(--db-action);
+  border-color: var(--db-action);
+  color: var(--db-action-text);
+}
+[data-brand-style='corporate'].auth-shell .auth-submit:hover {
+  background: var(--db-action-hover);
+}
+[data-brand-style='corporate'].auth-shell .auth-footer {
+  margin-inline: clamp(18px, 5vw, 72px);
+  padding-inline: 0;
+}
+@media (max-width: 600px) {
+  [data-brand-style='corporate'].auth-shell > .auth-topbar,
+  [data-brand-style='corporate'].auth-shell > .auth-main {
+    padding-inline: max(18px, env(safe-area-inset-left), env(safe-area-inset-right));
+  }
+  [data-brand-style='corporate'].auth-shell .auth-footer {
+    margin-inline: max(18px, env(safe-area-inset-left), env(safe-area-inset-right));
+    padding-inline: 0;
+  }
+}
+
 @media print {
   .company-bar {
     position: static;

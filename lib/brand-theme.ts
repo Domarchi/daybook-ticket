@@ -162,6 +162,7 @@ export function normalizeBrand(value: unknown): BrandSettings {
     credit: raw.credit === true,
     logo: normalizeLogo(raw.logo),
     showName: raw.showName !== false,
+    login: raw.login === true,
   };
 }
 

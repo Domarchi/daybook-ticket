@@ -15,6 +15,8 @@ import {
 import { acceptMailWithDelivery } from './mail-delivery';
 import type { DeliveryStatus } from './mail-delivery-validation';
 import { makeInboundAddress } from './inbound-email-validation';
+import { workspaceBrandByOwner } from './brand-identity';
+import { mailBrand, type MailBrand } from './mail-brand';
 
 export type NotificationEvent =
   | 'ticket_created'
@@ -391,6 +393,7 @@ async function newPayload(
   from: string,
   siteUrl: string,
   workspace: Awaited<ReturnType<typeof workspaceDeliveryContext>>,
+  brand: MailBrand | null = null,
 ): Promise<MailPayload | null> {
   // Pending legacy notifications retain their old text template too. Previously
   // frozen payloads bypass this function entirely, including HTML/attachments.
@@ -445,6 +448,8 @@ async function newPayload(
     ticketId: row.ticketId,
     from,
     brandName: row.event === 'password_reset' ? 'Daybook Ticket' : workspace.brandName,
+    // Resetting a password belongs to the person's one identity across workspaces: it stays Daybook's.
+    ...(brand && row.event !== 'password_reset' ? { brand } : {}),
     to: recipient.email,
     url: target.toString(),
     metadata: { ...metadata, reasons },
@@ -497,6 +502,16 @@ async function processOutboxBatch(ownerId: string, limit: number, eventId?: stri
   if (!config.configured || !config.sender || !config.siteUrl) return summary;
   const db = database();
   const workspace = await workspaceDeliveryContext(db, ownerId);
+  // Marca por empresa: read once per batch, and only when a message still has to be written (frozen ones keep
+  // the look they were first sent with).
+  let brand: MailBrand | null | undefined;
+  const workspaceMailBrand = async () => {
+    if (brand === undefined) {
+      const identity = await workspaceBrandByOwner(db, ownerId);
+      brand = identity ? mailBrand(identity) : null;
+    }
+    return brand;
+  };
   for (let index = 0; index < limit && Date.now() < deadline; index++) {
     const claimTime = new Date().toISOString();
     const leaseUntil = new Date(Date.now() + 90000).toISOString();
@@ -594,7 +609,7 @@ async function processOutboxBatch(ownerId: string, limit: number, eventId?: stri
     }
     const payload = row.payloadJson
       ? readFrozenMailPayload(row.payloadJson)
-      : await newPayload(db, row, recipient, sender!, config.siteUrl, workspace);
+      : await newPayload(db, row, recipient, sender!, config.siteUrl, workspace, await workspaceMailBrand());
     if (payload && !globalIdentityMail && workspace.workspaceId !== 'daybook' && payload.from !== sender) {
       await finish(db, row, 'cancelled', 'sender_changed');
       continue;

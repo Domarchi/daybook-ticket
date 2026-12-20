@@ -1,6 +1,8 @@
 # Ventana de producción: migración 0021
 
-Lista de pasos para aplicar la 0021 (logo de la empresa). Preparada para revisión: **nada de esto se ejecuta sin la orden expresa de la persona responsable.**
+**Aplicada en producción el 20 de diciembre de 2026 a las 19:40 UTC**, con orden expresa de la persona responsable: respaldo previo verificado (19:39 UTC), auditoría y simulación en `PASS`, aplicación `PASS` confirmada (82 tablas y sus filas preservadas, `workspaceLogos` creada y vacía) y auditoría posterior `already_applied_no_changes`. Salud y `/login` correctos después. Lo que sigue queda como registro de los pasos; no hay que repetirlos.
+
+Lista de pasos para aplicar la 0021 (logo de la empresa). **Nada de esto se ejecuta sin la orden expresa de la persona responsable.**
 
 Detalle técnico de la migración y del operador: [EVOLUTION_RELEASE_OPERATOR.md](EVOLUTION_RELEASE_OPERATOR.md). No usar el migrador genérico ni SQL manual de escritura sobre producción.
 

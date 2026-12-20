@@ -69,6 +69,30 @@ export interface InvitationEmailInput {
   replyable?: boolean;
   /** A reminder for someone who has not activated yet: same link mould, reminder wording. */
   reminder?: boolean;
+  /** The inviting company's own look, instead of Daybook's. Absent → the family email, unchanged. */
+  brand?: InvitationBrand | null;
+}
+
+/**
+ * A company's look for this email: its name, its colours and, when it has one, its logo. The colours must already
+ * be safe values (six hex digits); the name is escaped here. With it the email never says «Daybook» unless
+ * `credit` asks for the closing line.
+ */
+export interface InvitationBrand {
+  name: string;
+  headerBg: string;
+  headerText: string;
+  /** The line under the header. */
+  headerRule: string;
+  /** Small headings and links on white. */
+  accent: string;
+  buttonBg: string;
+  buttonText: string;
+  credit: boolean;
+  /** The logo, attached by the sender under `cid`, at its display size. */
+  logo: { cid: string; width: number; height: number } | null;
+  /** Write the name in the header (always true without a logo). */
+  showName: boolean;
 }
 
 export interface InvitationEmail {
@@ -169,12 +193,21 @@ export function buildInvitationEmail(input: InvitationEmailInput): InvitationEma
   // «Daybook» is in the header, once here and in the signature: never in every sentence.
   const who = organization ? `${organization} te dio acceso a` : 'Ya tienes acceso a';
   const reminder = input.reminder === true;
-  const intro = reminder
-    ? `Todavía no activas tu cuenta de ${product.name}. Te enviamos un enlace nuevo: el anterior ya no sirve.`
-    : `${who} ${product.name}, el portal ${product.purpose}.`;
-  const subject = reminder
-    ? `Recordatorio: activa tu cuenta de ${product.name}`
-    : `Activa tu cuenta de ${product.name}`;
+  // A company's own email names the company and its portal; the product's name stays out of it.
+  const brand = input.brand ?? null;
+  const company = brand ? oneLine(brand.name, 120) : '';
+  const intro = brand
+    ? reminder
+      ? `Todavía no activas tu cuenta en el portal de ${company}. Te enviamos un enlace nuevo: el anterior ya no sirve.`
+      : `${company} te dio acceso a su portal ${product.purpose}.`
+    : reminder
+      ? `Todavía no activas tu cuenta de ${product.name}. Te enviamos un enlace nuevo: el anterior ya no sirve.`
+      : `${who} ${product.name}, el portal ${product.purpose}.`;
+  const account = brand ? `en ${company}` : `de ${product.name}`;
+  const subject = reminder ? `Recordatorio: activa tu cuenta ${account}` : `Activa tu cuenta ${account}`;
+  const footer = brand
+    ? `${product.footer} de ${company}${brand.credit ? ' · Con tecnología de Daybook Ticket' : ''}`
+    : product.footer;
   const preheader = reminder
     ? `Tu cuenta sigue pendiente. Nuevo enlace personal, vence el ${expires}.`
     : `Tu enlace personal para activar tu cuenta. Vence el ${expires}.`;
@@ -183,11 +216,50 @@ export function buildInvitationEmail(input: InvitationEmailInput): InvitationEma
 
   const e = escapeHtml;
   const C = COLORS;
+  // The parts a company's look replaces. Without one they are the family's, byte for byte as before.
+  const T = brand
+    ? {
+        headerBg: brand.headerBg,
+        rule: brand.headerRule,
+        accent: brand.accent,
+        buttonBg: brand.buttonBg,
+        buttonText: brand.buttonText,
+        radius: 6,
+        buttonRadius: 4,
+        arc: '8%',
+      }
+    : {
+        headerBg: C.graphite,
+        rule: C.goldRule,
+        accent: C.brand,
+        buttonBg: C.graphite,
+        buttonText: C.cream,
+        radius: 12,
+        buttonRadius: 8,
+        arc: '17%',
+      };
+  const stepBg = brand ? brand.buttonBg : C.gold,
+    stepText = brand ? brand.buttonText : C.graphite;
+  const headerCells = brand
+    ? `${
+        brand.logo
+          ? `<td valign="middle" style="padding-right:12px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#ffffff" style="background-color:#ffffff;border-radius:4px;padding:6px 10px;"><img src="cid:${e(brand.logo.cid)}" width="${brand.logo.width}" height="${brand.logo.height}" alt="${brand.showName ? '' : e(company)}" style="display:block;border:0;outline:none;width:${brand.logo.width}px;height:${brand.logo.height}px;"></td></tr></table></td>`
+          : ''
+      }${
+        brand.showName || !brand.logo
+          ? `<td valign="middle" style="font-family:${FONT};font-size:18px;line-height:24px;font-weight:bold;color:${brand.headerText};">${e(company)}</td>`
+          : ''
+      }`
+    : `<td valign="middle" style="padding-right:12px;"><img src="cid:${DAYBOOK_MARK_CID}" width="40" height="40" alt="Daybook" style="display:block;border:0;outline:none;width:40px;height:40px;"></td>
+<td valign="middle" style="font-family:${FONT};">
+<div style="font-size:13px;line-height:16px;letter-spacing:4px;font-weight:bold;color:${C.cream};">DAYBOOK</div>
+<div style="font-size:11px;line-height:14px;letter-spacing:3px;font-weight:bold;color:${C.gold};padding-top:3px;">${e(product.lockup)}</div>
+</td>`;
   const stepRows = product.steps
     .map(([title, body], index) => {
       const last = index === product.steps.length - 1;
       const pad = last ? 0 : 16;
-      return `<tr><td width="42" valign="top" style="padding:0 0 ${pad}px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="28" height="28" align="center" valign="middle" bgcolor="${C.gold}" style="width:28px;height:28px;background-color:${C.gold};border-radius:14px;font-family:${FONT};font-size:14px;line-height:28px;font-weight:bold;color:${C.graphite};">${index + 1}</td></tr></table></td><td valign="top" style="padding:3px 0 ${pad}px 0;font-family:${FONT};font-size:15px;line-height:23px;color:${C.text};"><b>${e(title)}</b> ${e(body)}</td></tr>`;
+      return `<tr><td width="42" valign="top" style="padding:0 0 ${pad}px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="28" height="28" align="center" valign="middle" bgcolor="${stepBg}" style="width:28px;height:28px;background-color:${stepBg};border-radius:14px;font-family:${FONT};font-size:14px;line-height:28px;font-weight:bold;color:${stepText};">${index + 1}</td></tr></table></td><td valign="top" style="padding:3px 0 ${pad}px 0;font-family:${FONT};font-size:15px;line-height:23px;color:${C.text};"><b>${e(title)}</b> ${e(body)}</td></tr>`;
     })
     .join('');
   const detail = (label: string, value: string, href?: string) =>
@@ -219,26 +291,22 @@ export function buildInvitationEmail(input: InvitationEmailInput): InvitationEma
 <tr><td align="center" style="padding:28px 12px;">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;">
 
-<tr><td class="db-px" bgcolor="${C.graphite}" style="background-color:${C.graphite};padding:22px 32px;border-radius:12px 12px 0 0;">
+<tr><td class="db-px" bgcolor="${T.headerBg}" style="background-color:${T.headerBg};padding:22px 32px;border-radius:${T.radius}px ${T.radius}px 0 0;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td valign="middle" style="padding-right:12px;"><img src="cid:${DAYBOOK_MARK_CID}" width="40" height="40" alt="Daybook" style="display:block;border:0;outline:none;width:40px;height:40px;"></td>
-<td valign="middle" style="font-family:${FONT};">
-<div style="font-size:13px;line-height:16px;letter-spacing:4px;font-weight:bold;color:${C.cream};">DAYBOOK</div>
-<div style="font-size:11px;line-height:14px;letter-spacing:3px;font-weight:bold;color:${C.gold};padding-top:3px;">${e(product.lockup)}</div>
-</td>
+${headerCells}
 </tr></table>
 </td></tr>
-<tr><td bgcolor="${C.goldRule}" height="4" style="background-color:${C.goldRule};height:4px;line-height:4px;font-size:4px;">&nbsp;</td></tr>
+<tr><td bgcolor="${T.rule}" height="4" style="background-color:${T.rule};height:4px;line-height:4px;font-size:4px;">&nbsp;</td></tr>
 
 <tr><td class="db-px" bgcolor="#ffffff" style="background-color:#ffffff;padding:36px 32px 8px 32px;font-family:${FONT};">
-<div style="font-size:12px;line-height:16px;letter-spacing:2px;font-weight:bold;color:${C.brand};padding-bottom:10px;">${e(eyebrow)}</div>
+<div style="font-size:12px;line-height:16px;letter-spacing:2px;font-weight:bold;color:${T.accent};padding-bottom:10px;">${e(eyebrow)}</div>
 <h1 class="db-h1" style="margin:0 0 18px 0;font-family:${FONT};font-size:26px;line-height:32px;font-weight:bold;color:${C.text};">${e(heading)}</h1>
 <p style="margin:0 0 12px 0;font-size:16px;line-height:25px;color:${C.text};">${e(greeting)}</p>
 <p style="margin:0 0 26px 0;font-size:16px;line-height:25px;color:${C.soft};">${e(intro)}</p>
 <table class="db-button-wrap" role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td class="db-button" align="center" bgcolor="${C.graphite}" style="background-color:${C.graphite};border-radius:8px;">
-<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${e(url)}" style="height:48px;v-text-anchor:middle;width:240px;" arcsize="17%" fillcolor="${C.graphite}" stroke="f"><center style="color:${C.cream};font-family:Arial,sans-serif;font-size:16px;font-weight:bold;">Activar mi cuenta</center></v:roundrect><![endif]-->
-<!--[if !mso]><!--><a href="${e(url)}" target="_blank" style="display:inline-block;padding:14px 32px;font-family:${FONT};font-size:16px;line-height:20px;font-weight:bold;color:${C.cream};text-decoration:none;border-radius:8px;background-color:${C.graphite};">Activar mi cuenta&nbsp;&rarr;</a><!--<![endif]-->
+<td class="db-button" align="center" bgcolor="${T.buttonBg}" style="background-color:${T.buttonBg};border-radius:${T.buttonRadius}px;">
+<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${e(url)}" style="height:48px;v-text-anchor:middle;width:240px;" arcsize="${T.arc}" fillcolor="${T.buttonBg}" stroke="f"><center style="color:${T.buttonText};font-family:Arial,sans-serif;font-size:16px;font-weight:bold;">Activar mi cuenta</center></v:roundrect><![endif]-->
+<!--[if !mso]><!--><a href="${e(url)}" target="_blank" style="display:inline-block;padding:14px 32px;font-family:${FONT};font-size:16px;line-height:20px;font-weight:bold;color:${T.buttonText};text-decoration:none;border-radius:${T.buttonRadius}px;background-color:${T.buttonBg};">Activar mi cuenta&nbsp;&rarr;</a><!--<![endif]-->
 </td>
 </tr></table>
 </td></tr>
@@ -256,7 +324,7 @@ ${detail('Después entra en', host, site)}
 </td></tr>
 
 <tr><td class="db-px" bgcolor="#ffffff" style="background-color:#ffffff;padding:28px 32px 8px 32px;">
-<div style="font-family:${FONT};font-size:12px;line-height:16px;letter-spacing:2px;font-weight:bold;color:${C.brand};padding-bottom:14px;">CÓMO EMPEZAR</div>
+<div style="font-family:${FONT};font-size:12px;line-height:16px;letter-spacing:2px;font-weight:bold;color:${T.accent};padding-bottom:14px;">CÓMO EMPEZAR</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${stepRows}</table>
 </td></tr>
 
@@ -268,15 +336,15 @@ ${detail('Después entra en', host, site)}
 
 <tr><td class="db-px" bgcolor="#ffffff" style="background-color:#ffffff;padding:22px 32px 0 32px;font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};">
 ¿El botón no funciona? Copia este enlace en tu navegador:<br>
-<a href="${e(url)}" style="color:${C.brand};word-break:break-all;">${e(url)}</a>
+<a href="${e(url)}" style="color:${T.accent};word-break:break-all;">${e(url)}</a>
 </td></tr>
 
-<tr><td class="db-px" bgcolor="#ffffff" style="background-color:#ffffff;padding:24px 32px 32px 32px;font-family:${FONT};font-size:15px;line-height:23px;color:${C.text};border-radius:0 0 12px 12px;">
+<tr><td class="db-px" bgcolor="#ffffff" style="background-color:#ffffff;padding:24px 32px 32px 32px;font-family:${FONT};font-size:15px;line-height:23px;color:${C.text};border-radius:0 0 ${T.radius}px ${T.radius}px;">
 <p style="margin:0 0 14px 0;">${e(renew)}</p>
 <p style="margin:0;">Saludos,<br><b>${e(signature)}</b></p>
 </td></tr>
 
-<tr><td class="db-px" align="center" style="padding:18px 32px 0 32px;font-family:${FONT};font-size:12px;line-height:18px;color:${C.muted};">${e(product.footer)}<br>Si no esperabas esta invitación, ignora este correo: sin el enlace no se crea ninguna cuenta.</td></tr>
+<tr><td class="db-px" align="center" style="padding:18px 32px 0 32px;font-family:${FONT};font-size:12px;line-height:18px;color:${C.muted};">${e(footer)}<br>Si no esperabas esta invitación, ignora este correo: sin el enlace no se crea ninguna cuenta.</td></tr>
 </table>
 </td></tr>
 </table>
@@ -306,7 +374,7 @@ ${detail('Después entra en', host, site)}
     signature,
     '',
     '--',
-    product.footer,
+    footer,
     'Si no esperabas esta invitación, ignora este correo: sin el enlace no se crea ninguna cuenta.',
   ].join('\n');
 
