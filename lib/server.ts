@@ -7,6 +7,7 @@ import type { Database } from '../db/database';
 import { z } from 'zod';
 import { getDaybookUser } from './daybook-auth';
 import { normalizeBrand } from './brand-theme';
+import { LOGO_MAX_BASE64 } from './brand-logo';
 import { DEFAULT_SETTINGS, type Settings, type Ticket, type Article } from './types';
 import { ticketAccessSql, type AccessContext } from './access';
 import { mutationOriginAllowed } from './request-origin';
@@ -160,6 +161,10 @@ export const brandSettingsSchema = z
     style: z.enum(['daybook', 'corporate']).optional(),
     bar: z.enum(['neutral', 'brand']).optional(),
     credit: z.boolean().optional(),
+    showName: z.boolean().optional(),
+    // A new logo (the PNG the browser prepared, as base64) or null to remove it; absent keeps the one stored.
+    // The route checks the picture (lib/brand-logo.ts); what the brand keeps of it is never taken from the client.
+    logoUpload: z.string().max(LOGO_MAX_BASE64).nullable().optional(),
   })
   .strict();
 export const settingsSchema = z

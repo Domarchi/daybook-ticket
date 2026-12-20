@@ -623,6 +623,67 @@ test.describe('the support desk', () => {
     expect(await menuBackground()).toBe('rgb(17, 18, 15)');
   });
 
+  // Marca por empresa, entrega 3: the logo. Uploading it is enough: the form reads its colour and suggests the
+  // brand; saved, the company's bar shows the logo instead of the initial, and it can be removed again.
+  test('an administrator uploads the logo, applies the suggested brand and the bar shows it', async ({ page }) => {
+    await page.goto('/security');
+    await page.getByLabel('Contraseña actual').fill(readRunState().password);
+    await page.getByRole('button', { name: 'Verificar contraseña' }).click();
+    await expect(page.getByText('Contraseña verificada para esta sesión.')).toBeVisible();
+
+    await page.goto('/?view=settings&section=brand');
+    const save = page.getByRole('button', { name: 'Guardar marca' });
+    const file = page.locator('input[type=file]');
+    // Something that is not a picture is refused in the form, before anything is sent.
+    await file.setInputFiles({ name: 'logo.txt', mimeType: 'text/plain', buffer: Buffer.from('no es un logo') });
+    await expect(page.getByRole('alert').filter({ hasText: 'PNG, JPG, WebP o SVG' })).toBeVisible();
+    await expect(save).toBeDisabled();
+
+    // A wide blue wordmark, as an SVG: it is redrawn as a PNG in the browser.
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="120"><rect x="20" y="30" width="440" height="60" fill="#1d4ed8"/></svg>';
+    await file.setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+    const suggestion = page.locator('.brand-suggestion');
+    await expect(suggestion).toContainText('Color de la marca: #1d4ed8');
+    await expect(suggestion).toContainText('con el color de la empresa');
+    await expect(suggestion).toContainText('oculto, porque el logo ya lo dice');
+    await expectNoSeriousViolations(page, 'Marca con sugerencia del logo');
+    await suggestion.getByRole('button', { name: 'Aplicar sugerencia' }).click();
+    await expect(page.getByLabel('Código del color')).toHaveValue('#1d4ed8');
+    await expect(page.getByRole('radio', { name: /^Corporativo/ })).toBeChecked();
+    await save.click();
+    await expect(page.getByRole('status').filter({ hasText: 'Marca guardada' })).toBeVisible();
+
+    await page.goto('/');
+    const bar = page.locator('.company-bar');
+    const logo = bar.getByRole('img', { name: /./ });
+    await expect(logo).toBeVisible();
+    await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(480);
+    // The name is hidden (the logo says it), so the picture carries it for screen readers.
+    await expect(bar.locator('.company-name')).toHaveCount(0);
+    await expect(bar.locator('.company-mark')).toHaveCount(0);
+    await expectNoSeriousViolations(page, 'Bandeja con logo');
+    // Served as the PNG the server checked, never as the file that was uploaded.
+    const served = await page.request.get((await logo.getAttribute('src'))!);
+    expect(served.headers()['content-type']).toBe('image/png');
+    expect(served.headers()['x-content-type-options']).toBe('nosniff');
+    expect(served.headers()['cache-control']).toContain('immutable');
+    expect((await served.body()).subarray(1, 4).toString('latin1')).toBe('PNG');
+
+    // Removing it brings the initial back; then the workspace returns to the family look.
+    await page.goto('/?view=settings&section=brand');
+    await page.getByRole('button', { name: 'Quitar logo' }).click();
+    await save.click();
+    await expect(page.getByRole('status').filter({ hasText: 'Marca guardada' })).toBeVisible();
+    await expect(page.locator('.company-bar .company-mark')).toBeVisible();
+    expect((await page.request.get('/api/settings/logo')).status()).toBe(404);
+    await page.getByRole('radio', { name: /^Daybook/ }).check();
+    await page.getByRole('button', { name: 'Usar el color de Daybook' }).click();
+    await save.click();
+    await expect(page.getByRole('status').filter({ hasText: 'Marca guardada' })).toBeVisible();
+    await expect(page.locator('style[data-brand-style]')).toHaveCount(0);
+  });
+
   // Fase 5b: lo que no tiene vuelta atrás se confirma en un diálogo con el botón
   // rojo que nombra la acción y el foco en «Cancelar». («Revocar acceso» con
   // «Deshacer» no se cubre acá: gestionar personas pide verificar la contraseña
