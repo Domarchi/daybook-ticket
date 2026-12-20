@@ -1,10 +1,11 @@
 import type { Database } from '../db/database';
 import type { AccessContext } from './access';
 import { lockControlAccess, recordControlAudit } from './control-access';
-import { invitationMails } from './invitation-reminders';
+import { invitationMails, MAX_REMINDERS_PER_TICK } from './invitation-reminders';
 import { invitationReminderDecision, withinSendingHours } from './invitation-reminders-model';
 import { getSettingsInTransaction } from './settings-transaction';
 import { DEFAULT_SETTINGS, type Settings } from './types';
+import { notificationEnvironment } from './mail-templates';
 import { acquireTicketWorkLock } from './work-lock';
 
 /**
@@ -45,7 +46,9 @@ type Health = {
 const NO_HEALTH: Health = { lastStartedAt: null, lastSucceededAt: null, lastFailedAt: null, lastErrorCode: null };
 const HEALTH_COLUMNS = '"lastStartedAt","lastSucceededAt","lastFailedAt","lastErrorCode"';
 
-async function health(database: Database, table: string, ownerId: string): Promise<Health> {
+type HealthTable = 'notificationJobHealth' | 'serviceContextJobHealth' | 'automationJobHealth';
+
+async function health(database: Database, table: HealthTable, ownerId: string): Promise<Health> {
   return (
     (await database
       .prepare(`SELECT ${HEALTH_COLUMNS} FROM "${table}" WHERE "ownerId"=$1`)
@@ -65,14 +68,15 @@ async function readSettings(database: Database, ownerId: string): Promise<Settin
 async function mailCount(database: Database, ownerId: string, event: string, since: string) {
   const row = await database
     .prepare(
-      `SELECT COUNT(*)::integer AS n, MAX("createdAt") AS last FROM "mailOutbox" WHERE "ownerId"=$1 AND event=$2 AND status<>'cancelled' AND "createdAt">=$3`,
+      // One bounce alerts every administrator, so distinct event keys count events, not emails.
+      `SELECT COUNT(DISTINCT split_part("eventKey", ':', 2))::integer AS n, MAX("createdAt") AS last FROM "mailOutbox" WHERE "ownerId"=$1 AND event=$2 AND status<>'cancelled' AND "createdAt">=$3`,
     )
     .bind(ownerId, event, since)
     .first<{ n: number; last: string | null }>();
   return { n: row?.n ?? 0, last: row?.last ?? null };
 }
 
-/** How many invited people the next reminder run would write to, with the same rules as the run itself. */
+/** How many invited people the next reminder run would write to, with the same rules and cap as the run itself. */
 async function remindersDue(database: Database, ownerId: string, now: Date): Promise<number> {
   const candidates = (
     await database
@@ -81,7 +85,7 @@ async function remindersDue(database: Database, ownerId: string, now: Date): Pro
           i."expiresAt", i."createdAt" AS "invitedAt", i."acceptedAt"
         FROM members m JOIN invitations i ON i."memberId"=m.id AND i."ownerId"=m."ownerId"
         WHERE m."ownerId"=$1 AND m.status='invited' AND m."userId" IS NULL AND i."acceptedAt" IS NULL AND i."expiresAt"<=$2
-        LIMIT 200`,
+        ORDER BY i."expiresAt" LIMIT 200`,
       )
       .bind(ownerId, now.toISOString())
       .all<{
@@ -100,7 +104,7 @@ async function remindersDue(database: Database, ownerId: string, now: Date): Pro
     ownerId,
     candidates.map(c => c.id),
   );
-  return candidates.filter(
+  const due = candidates.filter(
     c =>
       invitationReminderDecision(
         {
@@ -114,6 +118,7 @@ async function remindersDue(database: Database, ownerId: string, now: Date): Pro
         now,
       ).send,
   ).length;
+  return Math.min(due, MAX_REMINDERS_PER_TICK);
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -142,11 +147,16 @@ export async function listControlJobs(
           (SELECT "localTime" FROM "automaticBackupSettings" WHERE "ownerId"=$1) AS "backupTime",
           (SELECT "lastErrorCode" FROM "automaticBackupSettings" WHERE "ownerId"=$1) AS "backupError",
           (SELECT row_to_json(r) FROM (SELECT status, "createdAt", "verifiedAt", "errorCode" FROM "automaticBackupRuns"
-             WHERE "ownerId"=$1 ORDER BY "createdAt" DESC LIMIT 1) r) AS "lastBackup",
+             WHERE "ownerId"=$1 AND environment=$2 ORDER BY "createdAt" DESC LIMIT 1) r) AS "lastBackup",
+          (SELECT MAX(COALESCE("verifiedAt","createdAt")) FROM "automaticBackupRuns" WHERE "ownerId"=$1 AND environment=$2
+             AND status='complete' AND "verifiedAt" IS NOT NULL AND "deletedAt" IS NULL) AS "lastGoodBackup",
+          (SELECT MAX("createdAt") FROM "automaticBackupRuns" WHERE "ownerId"=$1 AND environment=$2 AND status='failed') AS "lastFailedBackup",
           (SELECT COUNT(*)::integer FROM "mailOutbox" WHERE "ownerId"=$1 AND status='queued') AS "mailQueued"`,
       )
-      .bind(ownerId)
+      .bind(ownerId, notificationEnvironment())
       .first<{
+        lastGoodBackup: string | null;
+        lastFailedBackup: string | null;
         ticketReminders: boolean | null;
         automations: boolean | null;
         backups: boolean | null;
@@ -187,7 +197,8 @@ export async function listControlJobs(
     {
       id: 'ticket_notifications',
       name: 'Avisos de tickets (correo y celular)',
-      description: 'Envía los correos y avisos al celular de tickets nuevos, respuestas y cambios de estado.',
+      description:
+        'Envía los correos y avisos al celular de tickets nuevos, respuestas y cambios de estado. Comparte la vuelta de 30 minutos con los recordatorios: su estado es el de esa vuelta.',
       schedule: 'Cada 30 min y al momento',
       enabled: null,
       switchable: false,
@@ -232,8 +243,8 @@ export async function listControlJobs(
       enabled: extras?.backups ?? false,
       switchable: false,
       lastStartedAt: backup?.createdAt ?? null,
-      lastSucceededAt: backup?.status === 'complete' ? (backup.verifiedAt ?? backup.createdAt) : null,
-      lastFailedAt: backup?.status === 'failed' ? backup.createdAt : null,
+      lastSucceededAt: extras?.lastGoodBackup ?? null,
+      lastFailedAt: extras?.lastFailedBackup ?? null,
       lastErrorCode: backup?.errorCode ?? extras?.backupError ?? null,
       activity: backup ? `Último: ${backup.status}` : 'Sin respaldos registrados',
     },
