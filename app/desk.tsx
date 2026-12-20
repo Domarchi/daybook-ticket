@@ -2,7 +2,7 @@
 import { useTeamFilters } from '@/hooks/use-team-filters';
 import { WorkspaceFooterName } from './brand';
 import { BrandStyle } from './brand-style';
-import { CompanyBar, DAYBOOK_CREDIT } from './company-bar';
+import { CompanyBar, companyLogo, DAYBOOK_CREDIT } from './company-bar';
 import { normalizeBrand } from '@/lib/brand-theme';
 import { useTicketAlerts } from '@/hooks/use-ticket-alerts';
 import { type TicketFilters, useTicketConversation, useTicketSearch } from '@/hooks/use-ticket-search';
@@ -189,7 +189,9 @@ export default function Desk({
     companyName = data.workspaceName || data.settings.brandName;
   // «Mis espacios» sabe de qué espacio vienes y ofrece volver a él. Sale de la ruta, igual en el servidor y en el
   // navegador, para no descuadrar la hidratación.
-  const workspacesHref = `/workspaces?from=${encodeURIComponent(workspaceIdFromPath(usePathname() ?? '/'))}`;
+  const workspaceId = workspaceIdFromPath(usePathname() ?? '/'),
+    workspacesHref = `/workspaces?from=${encodeURIComponent(workspaceId)}`,
+    logo = companyLogo(brand, workspaceId);
   const bita = assistant && isAdmin;
   const [bitaRequest, setBitaRequest] = useState<BitaRequest>(null);
   // Bita opens from the topbar button (from 1024 px), the floating button (narrower) or Ctrl+J / ⌘J.
@@ -556,7 +558,11 @@ export default function Desk({
       <SkipLink />
       {/* El mesón del acceso, quieto, detrás del área de trabajo (app/fondo-meson.css). */}
       {/* In the corporate look the company's own bar replaces the mesón and Daybook's logo. */}
-      {corporate ? <CompanyBar name={companyName} workspacesHref={workspacesHref} /> : <CounterBackground />}
+      {corporate ? (
+        <CompanyBar name={companyName} logo={logo} showName={brand.showName} workspacesHref={workspacesHref} />
+      ) : (
+        <CounterBackground />
+      )}
       <Sidebar
         corporate={corporate}
         workspacesHref={workspacesHref}

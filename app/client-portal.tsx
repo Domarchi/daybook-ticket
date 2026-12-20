@@ -14,7 +14,7 @@ import { PunchedTicket, TicketStub } from './talon';
 import { domainResponseValidator } from '@/lib/domain-response';
 import { WorkspaceSwitcher } from './workspace-navigation';
 import { currentWorkspaceId } from '@/lib/workspace-client';
-import { workspaceHome } from '@/lib/workspace-model';
+import { workspaceHome, workspaceIdFromPath } from '@/lib/workspace-model';
 import { KnowledgePanel, KnowledgeSuggestions } from './knowledge';
 import {
   RequestOrganizationFields,
@@ -43,7 +43,7 @@ import { REQUIREMENTS } from '@/lib/ticket-category-model';
 import { equipmentLabel } from '@/lib/client-equipment-model';
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -66,7 +66,7 @@ import {
 } from 'lucide-react';
 import type { Message, Ticket, TicketPriority, Workspace } from '../lib/types';
 import Brand, { extraWorkspaceName } from './brand';
-import { CompanyIdentity, DAYBOOK_CREDIT } from './company-bar';
+import { CompanyIdentity, companyLogo, DAYBOOK_CREDIT } from './company-bar';
 import { normalizeBrand } from '@/lib/brand-theme';
 import { SecurityCenter } from './security-center';
 import { ThemeControl } from './evolution-controls';
@@ -202,7 +202,9 @@ export default function ClientPortal({
   const createAttachments = useDraftAttachments(createScope, 'request');
   const isCompanyManager = data.viewer?.companyAccess === 'manager' && Boolean(data.viewer.customerCompanyId);
   const brand = normalizeBrand(data.settings.brand),
-    corporate = brand.style === 'corporate';
+    corporate = brand.style === 'corporate',
+    // From the address, the same on the server and in the browser, so hydration matches.
+    workspaceId = workspaceIdFromPath(usePathname() ?? '/');
   const companyName = data.companies?.find(company => company.id === data.viewer?.customerCompanyId)?.name;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const feedKey = data.alertsPage?.snapshotAt;
@@ -394,7 +396,15 @@ export default function ClientPortal({
       <header className="client-header">
         <button className="client-brand" onClick={() => navigate('tickets')}>
           {/* Marca por empresa: in the corporate look the client sees the company, not Daybook. */}
-          {corporate ? <CompanyIdentity name={data.workspaceName || data.settings.brandName} /> : <Brand dark />}
+          {corporate ? (
+            <CompanyIdentity
+              name={data.workspaceName || data.settings.brandName}
+              logo={companyLogo(brand, workspaceId)}
+              showName={brand.showName}
+            />
+          ) : (
+            <Brand dark />
+          )}
         </button>
         <nav aria-label="Portal de clientes">
           <button

@@ -67,7 +67,7 @@ test('the rail brand block and the sign-in card use the shared classes', async (
   // Daybook's logo, unless the workspace chose the corporate look (marca por empresa): then, the company's identity.
   assert.match(
     portal,
-    /<button className="client-brand" onClick=\{\(\) => navigate\('tickets'\)\}>\s*\{\/\*[^]*?\*\/\}\s*\{corporate \? <CompanyIdentity [^>]*\/> : <Brand dark \/>\}/,
+    /<button className="client-brand" onClick=\{\(\) => navigate\('tickets'\)\}>\s*\{\/\*[^]*?\*\/\}\s*\{corporate \? \(\s*<CompanyIdentity\s[^>]*\/>\s*\) : \(\s*<Brand dark \/>\s*\)\}/,
   );
 });
 

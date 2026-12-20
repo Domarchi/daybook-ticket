@@ -45,6 +45,22 @@
   font-weight: var(--db-weight-bold);
   line-height: 1;
 }
+.company-logo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 34px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  background: var(--company-logo-plate);
+}
+.company-logo img {
+  display: block;
+  width: auto;
+  max-width: 180px;
+  height: 100%;
+  object-fit: contain;
+}
 .company-name {
   min-width: 0;
   overflow: hidden;

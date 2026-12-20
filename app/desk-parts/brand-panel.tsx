@@ -8,8 +8,13 @@ import {
   parseBrandColor,
   type BrandTones,
 } from '@/lib/brand-theme';
-import { Check, LayoutPanelTop, Palette } from 'lucide-react';
-import { useId, useState } from 'react';
+import { Check, ImageUp, LayoutPanelTop, Palette, Trash2, Upload } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { useId, useRef, useState } from 'react';
+import { LogoError } from '@/lib/brand-logo';
+import { workspaceIdFromPath } from '@/lib/workspace-model';
+import { companyLogo } from '../company-bar';
+import { prepareLogo, type PreparedLogo } from './brand-logo-file';
 import { type BrandSettings, type Settings } from '../../lib/types';
 import { BrandStyle } from '../brand-style';
 import '../brand-panel.css';
@@ -20,6 +25,11 @@ const DAYBOOK_TONES: { light: BrandTones; dark: BrandTones } = {
   dark: { brand: '#edc879', soft: '#292315', focus: '#edc879', rail: '#edc879' },
 };
 const DEFAULT_PICK = '#1d4ed8';
+
+/** What the form sends: the brand's choices and, only when it changed, the new logo (or null to remove it). */
+export type BrandSave = Pick<BrandSettings, 'color' | 'style' | 'bar' | 'credit' | 'showName'> & {
+  logoUpload?: string | null;
+};
 
 /**
  * Ajustes del espacio → Marca (admins only; the server checks again). The person picks any colour and this
@@ -32,7 +42,7 @@ export function BrandPanel({
 }: {
   settings: Settings;
   busy: boolean;
-  onSave: (settings: { brand: BrandSettings }) => Promise<boolean>;
+  onSave: (settings: { brand: BrandSave }) => Promise<boolean>;
 }) {
   const stored = normalizeBrand(settings.brand),
     saved = stored.color;
@@ -40,6 +50,21 @@ export function BrandPanel({
   const [style, setStyle] = useState(stored.style);
   const [bar, setBar] = useState(stored.bar);
   const [credit, setCredit] = useState(stored.credit);
+  const [showName, setShowName] = useState(stored.showName);
+  // The logo being chosen: a new one prepared in this browser, or the stored one marked to be removed.
+  const [picked, setPicked] = useState<PreparedLogo | null>(null);
+  const [removed, setRemoved] = useState(false);
+  const [logoError, setLogoError] = useState('');
+  const [reading, setReading] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  // From the address, the same on the server and in the browser, so hydration matches.
+  const storedLogo = companyLogo(stored, workspaceIdFromPath(usePathname() ?? '/'));
+  const shownLogo = picked
+    ? { src: `data:image/png;base64,${picked.base64}`, width: picked.width, height: picked.height }
+    : removed
+      ? null
+      : storedLogo;
+  const logoChanged = Boolean(picked) || (removed && Boolean(stored.logo));
   const corporate = style === 'corporate';
   const noteId = useId();
   const color = text.trim() ? parseBrandColor(text) : null;
@@ -48,17 +73,149 @@ export function BrandPanel({
   const palette = brandPalette(color ?? (corporate ? CORPORATE_NEUTRAL : ''));
   const tones = palette ?? DAYBOOK_TONES;
   const changed =
-    !invalid && (color !== saved || style !== stored.style || bar !== stored.bar || credit !== stored.credit);
+    !invalid &&
+    (color !== saved ||
+      style !== stored.style ||
+      bar !== stored.bar ||
+      credit !== stored.credit ||
+      showName !== stored.showName ||
+      logoChanged);
+  const suggestion = picked?.suggestion;
+  const chooseFile = async (file: File | undefined) => {
+    if (!file) return;
+    setLogoError('');
+    setReading(true);
+    try {
+      setPicked(await prepareLogo(file));
+      setRemoved(false);
+    } catch (failure) {
+      setLogoError(
+        failure instanceof LogoError ? failure.message : 'No pudimos leer ese archivo. Prueba con un PNG, JPG o SVG.',
+      );
+    } finally {
+      setReading(false);
+      // The same file can be chosen again after an error or a removal.
+      if (fileInput.current) fileInput.current.value = '';
+    }
+  };
   return (
     <form
       className="settings-form"
       onSubmit={event => {
         event.preventDefault();
-        if (!invalid) void onSave({ brand: { color, style, bar, credit } });
+        if (invalid) return;
+        void onSave({
+          brand: {
+            color,
+            style,
+            bar,
+            credit,
+            showName,
+            ...(picked ? { logoUpload: picked.base64 } : removed && stored.logo ? { logoUpload: null } : {}),
+          },
+        }).then(saved => {
+          // Saved: the logo on screen is now the stored one.
+          if (!saved) return;
+          setPicked(null);
+          setRemoved(false);
+        });
       }}
     >
       {/* Vista previa en vivo: the page takes the colour and the look being chosen; nothing is stored until Guardar. */}
       <BrandStyle color={color} style={style} bar={bar} />
+      <section className="panel settings-section">
+        <div>
+          <span className="setting-icon">
+            <ImageUp size={22} />
+          </span>
+          <h2>Logo</h2>
+          <p>
+            Sube el logo de tu empresa. Leemos sus colores y te sugerimos la marca completa; tú decides si aplicarla.
+          </p>
+        </div>
+        <div className="form">
+          <div className="brand-logo">
+            <div className="brand-logo-preview" data-empty={shownLogo ? undefined : ''}>
+              {shownLogo ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={shownLogo.src} alt="Logo de la empresa" width={shownLogo.width} height={shownLogo.height} />
+              ) : (
+                <span>Sin logo</span>
+              )}
+            </div>
+            <div className="brand-logo-actions">
+              <label className="brand-logo-upload">
+                <Upload size={15} aria-hidden="true" />
+                {reading ? 'Leyendo…' : shownLogo ? 'Cambiar logo' : 'Subir logo'}
+                <input
+                  ref={fileInput}
+                  className="sr-only"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                  disabled={busy || reading}
+                  onChange={event => void chooseFile(event.target.files?.[0])}
+                />
+              </label>
+              {shownLogo && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    setPicked(null);
+                    setRemoved(true);
+                    setLogoError('');
+                  }}
+                >
+                  <Trash2 size={15} aria-hidden="true" />
+                  Quitar logo
+                </button>
+              )}
+            </div>
+          </div>
+          <p className="brand-color-note" role={logoError ? 'alert' : undefined}>
+            {logoError ||
+              (logoChanged
+                ? 'El cambio de logo se guarda con «Guardar marca».'
+                : 'PNG, JPG, WebP o SVG de hasta 5 MB. Se muestra en la barra superior del estilo corporativo.')}
+          </p>
+          {suggestion && (
+            <div className="brand-suggestion">
+              <strong>Sugerencia a partir del logo</strong>
+              {suggestion.colors.length > 0 && (
+                <span className="brand-suggestion-colors" aria-hidden="true">
+                  {suggestion.colors.map(found => (
+                    <i key={found} style={{ background: found }} />
+                  ))}
+                </span>
+              )}
+              <ul>
+                <li>
+                  {suggestion.colors.length > 0
+                    ? `Color de la marca: ${suggestion.color}`
+                    : 'Tu logo no tiene un color definido: un tono neutro.'}
+                </li>
+                <li>Estilo: corporativo, con el logo en la barra superior.</li>
+                <li>Barra superior: {suggestion.bar === 'brand' ? 'con el color de la empresa' : 'blanca'}.</li>
+                <li>
+                  Nombre de la empresa: {suggestion.showName ? 'junto al logo' : 'oculto, porque el logo ya lo dice'}.
+                </li>
+              </ul>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  setText(suggestion.colors.length > 0 ? suggestion.color : '');
+                  setStyle('corporate');
+                  setBar(suggestion.bar);
+                  setShowName(suggestion.showName);
+                }}
+              >
+                Aplicar sugerencia
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
       <section className="panel settings-section">
         <div>
           <span className="setting-icon">
@@ -156,6 +313,15 @@ export function BrandPanel({
                   text="La barra completa en tu color."
                 />
               </fieldset>
+              {shownLogo && (
+                <label className="notification-recipient">
+                  <input type="checkbox" checked={showName} onChange={event => setShowName(event.target.checked)} />
+                  <span>
+                    <strong>Mostrar el nombre de la empresa junto al logo</strong>
+                    <small>Apágalo si tu logo ya incluye el nombre.</small>
+                  </span>
+                </label>
+              )}
               <label className="notification-recipient">
                 <input type="checkbox" checked={credit} onChange={event => setCredit(event.target.checked)} />
                 <span>
