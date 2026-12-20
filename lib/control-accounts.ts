@@ -2,12 +2,17 @@ import type { PoolClient } from 'pg';
 import type { Database } from '../db/database';
 import { checkMemberChange, type AccessContext, type MemberRecord } from './access';
 import { lockControlAccess, recordControlAudit } from './control-access';
-import { planResend, RESEND_MAX_PER_CALL, type ControlAccount, type ResendPreview } from './control-accounts-model';
+import {
+  planResend,
+  RECENT_INVITATION_MS,
+  RESEND_MAX_PER_CALL,
+  type ControlAccount,
+  type ResendPreview,
+} from './control-accounts-model';
 import { invitationMails } from './invitation-reminders';
 import { invitationAccountState, latestInvitationBounced, remindersSent } from './invitation-reminders-model';
 import { prepareInvitation } from './invitations';
 import { notificationStatements } from './mail';
-import { logEvent } from './log';
 import { ApiError } from './server';
 import { acquireTicketWorkLock } from './work-lock';
 
@@ -82,7 +87,8 @@ export async function previewResend(
   access: AccessContext,
   ids: string[] | null,
 ): Promise<ResendPreview> {
-  return planResend(await listControlAccounts(database, access, new Date(), ids), ids, access.role);
+  const now = new Date();
+  return planResend(await listControlAccounts(database, access, now, ids), ids, access.role, now);
 }
 
 /** Renews one pending invitation and queues its email, exactly as «Renovar invitación» does in the team panel. */
@@ -106,7 +112,6 @@ async function reinvite(database: Database, tx: PoolClient, access: AccessContex
 
 const EMAIL = /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/;
 /** A second click within this window does not send a second email to the same person. */
-const RECENT_INVITATION_MS = 10 * 60 * 1000;
 
 async function invitationMailsInTransaction(tx: PoolClient, access: AccessContext, memberId: string) {
   return (
@@ -148,33 +153,33 @@ export async function sendResend(
   const queued: string[] = [];
   const skipped = ids.filter(id => !eligible.has(id));
   for (const id of eligible) {
-    let sent = false;
-    try {
-      sent = await database.transaction(async tx => {
-        await acquireTicketWorkLock(tx, access.ownerId);
-        const fresh = await lockControlAccess(tx, access);
-        const member = await lockPendingMember(tx, fresh, id);
-        if (!member || member.status !== 'invited' || member.userId || member.isTest || !EMAIL.test(member.email))
-          return false;
-        // The same rule as the team panel: only the owner manages administrators.
+    // Errors about the caller (authority changed, workspace paused) abort the whole call with their status; only a
+    // refusal about this one person (checkMemberChange) is reported as skipped.
+    const sent = await database.transaction(async tx => {
+      await acquireTicketWorkLock(tx, access.ownerId);
+      const fresh = await lockControlAccess(tx, access);
+      const member = await lockPendingMember(tx, fresh, id);
+      if (!member || member.status !== 'invited' || member.userId || member.isTest || !EMAIL.test(member.email))
+        return false;
+      // The same rule as the team panel: only the owner manages administrators.
+      try {
         checkMemberChange(fresh, member, {});
-        const mails = await invitationMailsInTransaction(tx, fresh, id);
-        if (latestInvitationBounced(mails)) return false;
-        if (
-          mails.some(
-            mail => mail.status !== 'cancelled' && Date.now() - Date.parse(mail.createdAt) < RECENT_INVITATION_MS,
-          )
+      } catch (error) {
+        if (error instanceof ApiError) return false;
+        throw error;
+      }
+      const mails = await invitationMailsInTransaction(tx, fresh, id);
+      if (latestInvitationBounced(mails)) return false;
+      if (
+        mails.some(
+          mail => mail.status !== 'cancelled' && Date.now() - Date.parse(mail.createdAt) < RECENT_INVITATION_MS,
         )
-          return false;
-        await reinvite(database, tx, fresh, id);
-        await recordControlAudit(tx, fresh, 'invitations_resent', id);
-        return true;
-      });
-    } catch (error) {
-      // One person's refusal (permissions, paused workspace) never hides the others: it is reported as skipped.
-      if (!(error instanceof ApiError)) throw error;
-      logEvent('warn', 'control_resend_skipped', { status: error.status });
-    }
+      )
+        return false;
+      await reinvite(database, tx, fresh, id);
+      await recordControlAudit(tx, fresh, 'invitations_resent', id);
+      return true;
+    });
     (sent ? queued : skipped).push(id);
   }
   return { queued, skipped };
