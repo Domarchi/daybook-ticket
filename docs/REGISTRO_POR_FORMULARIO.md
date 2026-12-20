@@ -60,3 +60,7 @@ El script avisa a Daybook en el momento en que llega cada respuesta. La revisió
 - Casillas obligatorias después de «Empresa u obra»: Daybook Ticket (soporte TI), Daybook Parte Diario y Daybook Travel. Se creó con `agregarPreguntaApps()` (re-ejecutable: no la duplica).
 - Al enviar, `repartirEnPestanas` agrega a la persona (nombre, correo, celular, empresa u obra y una nota con la fecha) en la pestaña de cada app marcada: «Cuentas Daybook», «Cuentas Parte Diario» y «Cuentas Travel». No la repite si su correo ya está; usa la primera fila libre del listado o inserta una antes del «Resumen», así los conteos y gráficos la incluyen.
 - Solo quien marca Ticket se manda a Daybook Ticket; las demás quedan marcadas `sin_ticket` en las propiedades del script. Las respuestas anteriores a la pregunta siguen el camino de siempre (Ticket).
+
+## CI local (19 dic 2026)
+
+Mientras GitHub Actions no pueda correr (cuenta bloqueada por facturación), `scripts/ci-local.sh <PR>` corre en este computador los mismos trabajos del CI (check, audit, database, recuperación, e2e y mobile) sobre la cabeza del PR, en una copia aparte con contenedores `postgres:17` desechables, y publica cada resultado en el commit como estado `ci-local/<trabajo>`. Database y recuperación necesitan `127.0.0.1:5432` libre (lo exigen sus guardas); e2e usa 55491/5191/5198.
