@@ -57,8 +57,8 @@ a cuántas personas escribiría la próxima vuelta en horario de envío, con las
 
 | Ruta | Cuerpo | Respuesta |
 | --- | --- | --- |
-| `GET /api/control/campaigns` | — | `{available, sendingEnabled, campaigns:[{id,kind,subject,shortText,audience,channels,status,scheduledAt,portalUntil,recipientCount,tracking}]}` |
-| `POST /api/control/campaigns` | `{preview:true, kind, audience, channels}` | `{audience, mail, portal, excluded, sample, sendingEnabled, companies}` |
+| `GET /api/control/campaigns` | — | `{available, sendingEnabled, campaigns:[{id,kind,subject,shortText,audience,channels,status,failureCode,scheduledAt,portalUntil,recipientCount,tracking}]}`; `status` es `scheduled`, `sent`, `cancelled` o `failed` (con `failureCode`: `workspace_quota_exceeded`, `workspace_paused`, `too_many_recipients`) |
+| `POST /api/control/campaigns` | `{preview:true, kind, audience, channels}` | `{audience, mail, portal, excluded, sample, sendingEnabled, tooMany, companies}` |
 | `POST /api/control/campaigns` | `{kind, subject, body, shortText, audience, channels, scheduledAt?, portalUntil?}` | `{id}` (201) |
 | `POST /api/control/campaigns/cancel` | `{id}` | `{id, status:'cancelled'}` |
 

@@ -388,9 +388,10 @@ async function runWorkspaceNotificationTick(
     if (deadline - clock().getTime() > 3000) {
       try {
         const { dispatchDueCampaigns } = await import('./control-campaigns');
-        await dispatchDueCampaigns(database, ownerId, clock());
+        // Same time budget as the rest of this workspace's turn, so the outbox drain below still gets its share.
+        await dispatchDueCampaigns(database, ownerId, clock(), deadline);
       } catch {
-        /* Retried on the next tick; a failed campaign stays scheduled. */
+        /* Retried on the next tick; a lasting refusal is recorded as a failed campaign. */
       }
     }
     // Reuse the existing bounded, rate-limit-aware outbox; do not invent another mail sender.

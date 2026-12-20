@@ -576,7 +576,8 @@ async function processOutboxBatch(ownerId: string, limit: number, eventId?: stri
     if (row.event === 'campaign') {
       const { isCampaignMailEligible } = await import('./control-campaigns');
       if (!(await isCampaignMailEligible(db, row))) {
-        await finish(db, row, 'cancelled', 'campaign_cancelled');
+        // Cancelled campaign, opted out of informative notices, or turned into a test account since it was queued.
+        await finish(db, row, 'cancelled', 'campaign_not_eligible');
         continue;
       }
     }

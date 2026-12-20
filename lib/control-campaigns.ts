@@ -257,7 +257,7 @@ export async function dispatchDueCampaigns(
 ): Promise<number> {
   if (!campaignsSendingEnabled() || !(await campaignsAvailable(database))) return 0;
   let dispatched = 0;
-  for (let round = 0; round < 3 && Date.now() < deadline - 3000; round++) {
+  for (let round = 0; round < 3 && Date.now() < deadline - 5000; round++) {
     let current: string | null = null;
     try {
       const done = await database.transaction(async tx => {
