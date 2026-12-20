@@ -1,10 +1,10 @@
 # Operador de publicación y reversión de la evolución
 
-El operador `scripts/migrate-evolution-production.mjs` migra únicamente un prefijo explícito, contiguo y revisado de 0007 a 0020. No publica una aplicación, activa funciones, crea pilotos, exige MFA, cambia planes ni envía correo o push. No carga archivos de entorno. Las credenciales deben existir previamente como `DATABASE_URL` y `DIRECT_DATABASE_URL` en el entorno privado del proceso autorizado; nunca se pasan como argumentos ni se muestran en los informes.
+El operador `scripts/migrate-evolution-production.mjs` migra únicamente un prefijo explícito, contiguo y revisado de 0007 a 0021. No publica una aplicación, activa funciones, crea pilotos, exige MFA, cambia planes ni envía correo o push. No carga archivos de entorno. Las credenciales deben existir previamente como `DATABASE_URL` y `DIRECT_DATABASE_URL` en el entorno privado del proceso autorizado; nunca se pasan como argumentos ni se muestran en los informes.
 
 ## Estado revisado de esta entrega
 
-`REVIEWED_EVOLUTION_MIGRATIONS` contiene las migraciones `0007_collaboration` a `0020_form_access_requests`, con sus fechas de diario (`1793912000000` para 0007, +1000 por índice hasta `1793912013000` para 0020) y sus SHA-256 fijados en `scripts/migrate-evolution-production.mjs`. Los archivos 0000 hasta el prefijo solicitado con `--through` se comprueban contra esas constantes antes de consultar la base. Los hashes y fechas 0000–0006 reutilizan el operador de fiabilidad ya revisado, que sigue siendo el único que aplica 0006: este operador exige 0000–0006 ya aplicadas.
+`REVIEWED_EVOLUTION_MIGRATIONS` contiene las migraciones `0007_collaboration` a `0021_workspace_logos`, con sus fechas de diario (`1793912000000` para 0007, +1000 por índice hasta `1793912014000` para 0021) y sus SHA-256 fijados en `scripts/migrate-evolution-production.mjs`. Los archivos 0000 hasta el prefijo solicitado con `--through` se comprueban contra esas constantes antes de consultar la base. Los hashes y fechas 0000–0006 reutilizan el operador de fiabilidad ya revisado, que sigue siendo el único que aplica 0006: este operador exige 0000–0006 ya aplicadas.
 
 Un objetivo superior falla con `evolution_prefix_not_reviewed` antes de crear una conexión. Cada entrega posterior debe añadir su propia constante revisada a continuación de la anterior, después de integrar y probar su SQL en QA. No se calculan constantes nuevas automáticamente a partir de los archivos locales. La fecha de 0007 es `1793912000000`; las siguientes aumentan exactamente 1000 por índice. Una migración registrada en la base es inmutable: no se corrige su archivo ni su fecha. Una corrección necesita otra migración y revisión.
 
@@ -131,6 +131,14 @@ La gramática adicional rechaza escrituras de datos en la migración, `DO`, cons
   - con `accessRequests` creada a mano antes, el ensayo en seco y la aplicación fallaron con `partial_evolution_schema_without_journal` y el diario quedó en 20 filas;
   - con una serie repetida en un espacio, 0017 falló con `23505` y la ventana entera se revirtió: el diario quedó en 17 filas y no se creó ninguna tabla de 0020.
 - **En la ventana:** se aplica junto con 0017–0019 con `--through=0020` ([VENTANA_0017_0020.md](VENTANA_0017_0020.md)). El envoltorio privado `prod-run.sh` debe admitir ese prefijo.
+
+0021 (logo de la empresa, marca por empresa) crea una tabla nueva y vacía, sin tocar ninguna existente:
+
+- **`workspaceLogos`:** una fila por espacio que subió un logo: el PNG ya revisado por el servidor (`lib/brand-logo.ts`: firma, cabecera, peso y dimensiones) como texto base64, con su peso, tamaño, SHA-256 y quién lo cambió. Sin índices ni valores por defecto. La marca del espacio (`settings.brand.logo`) guarda solo el hash y el tamaño.
+- **Respaldos:** no entra en `BACKUP_TABLES` ni en la exportación de negocio. Tras una recuperación, el espacio conserva su color y su estilo pero el logo hay que subirlo de nuevo (la barra muestra la inicial mientras tanto).
+- **Compatibilidad del código:** el código funciona con o sin la tabla. Sin ella, leer el logo responde «sin logo» y subirlo responde 503 «Los logos todavía no están disponibles», sin afectar el resto de los ajustes. Volver a un despliegue anterior no exige revertir 0021.
+- **Ensayo local** (19 dic 2026, PostgreSQL 17 desechable y vacío, operador real, desde 0020): la auditoría mostró 0021 como única pendiente; el ensayo en seco dio `PASS` y no dejó la tabla; la aplicación dio `PASS` con el diario en 22 filas y 82 tablas preservadas; la auditoría posterior dio `already_applied_no_changes`.
+- **En la ventana:** se aplica sola con `--through=0021` ([VENTANA_0021.md](VENTANA_0021.md)). El envoltorio privado `prod-run.sh` debe admitir ese prefijo.
 
 Las tres excepciones estructurales estrechas son:
 

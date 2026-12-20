@@ -26,3 +26,19 @@
 .brand-choice-option strong{font-size:var(--db-text-body);color:var(--ink)}
 .brand-choice-option small{font-size:var(--db-text-meta);line-height:var(--db-leading-ui);color:var(--muted)}
 @media (max-width:640px){.brand-choice{grid-template-columns:1fr}}
+.brand-logo{display:flex;flex-wrap:wrap;align-items:center;gap:var(--db-space-4)}
+.brand-logo-preview{display:grid;place-items:center;width:220px;max-width:100%;height:88px;padding:var(--db-space-3);border:1px solid var(--line);border-radius:var(--db-radius-control);background:#ffffff}
+.brand-logo-preview[data-empty]{border-style:dashed;background:var(--surface);color:var(--muted);font-size:var(--db-text-meta)}
+.brand-logo-preview img{display:block;width:auto;max-width:100%;height:62px;object-fit:contain}
+.brand-logo-actions{display:flex;flex-wrap:wrap;gap:var(--db-space-2)}
+.form .brand-logo-upload{position:relative;display:inline-flex;flex-direction:row;align-items:center;gap:var(--db-space-2);min-height:44px;padding:9px 14px;border:1px solid var(--db-border-strong);border-radius:var(--db-radius-control);background:var(--surface);color:var(--ink);font-size:var(--db-text-meta);font-weight:var(--db-weight-semibold);cursor:pointer}
+.form .brand-logo-upload:hover{background:var(--db-surface-muted)}
+.form .brand-logo-upload:focus-within{outline:2px solid var(--db-focus);outline-offset:2px}
+.brand-suggestion{display:grid;gap:var(--db-space-2);justify-items:start;padding:var(--db-space-4);border:1px solid var(--db-brand);border-radius:var(--db-radius-control);background:var(--db-brand-soft);color:var(--ink)}
+.brand-suggestion strong{font-size:var(--db-text-body)}
+.brand-suggestion ul{margin:0;padding-left:var(--db-space-4);font-size:var(--db-text-meta);line-height:var(--db-leading-body)}
+.brand-suggestion-colors{display:flex;gap:var(--db-space-1)}
+.brand-suggestion-colors i{display:block;width:28px;height:28px;border:1px solid var(--line);border-radius:var(--db-radius-small)}
+/* The file input is only for the keyboard and screen readers; the form's own input rules would stretch it. */
+.form .brand-logo-upload input.sr-only{width:1px;min-width:0;height:1px;min-height:0;padding:0}
+.brand-logo-actions .secondary{min-height:44px}

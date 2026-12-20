@@ -149,7 +149,14 @@ test('only an administrator changes the brand, and the colour is validated befor
 });
 
 test('Marca is a section of every workspace and a workspace starts without a colour of its own', async () => {
-  assert.deepEqual(DEFAULT_SETTINGS.brand, { color: null, style: 'daybook', bar: 'neutral', credit: false });
+  assert.deepEqual(DEFAULT_SETTINGS.brand, {
+    color: null,
+    style: 'daybook',
+    bar: 'neutral',
+    credit: false,
+    logo: null,
+    showName: true,
+  });
   for (const businessWorkspace of [false, true])
     assert.ok(availableSettingsSections({ organization: false, backups: false, businessWorkspace }).includes('brand'));
   const desk = await read('app/desk.tsx');
@@ -172,18 +179,29 @@ function tokens(css: string, theme: 'light' | 'dark'): Record<string, string> {
 }
 
 test('a stored brand is completed on read: old rows only have the colour, unknown values fall back to Daybook', () => {
-  assert.deepEqual(normalizeBrand(undefined), { color: null, style: 'daybook', bar: 'neutral', credit: false });
+  assert.deepEqual(normalizeBrand(undefined), {
+    color: null,
+    style: 'daybook',
+    bar: 'neutral',
+    credit: false,
+    logo: null,
+    showName: true,
+  });
   assert.deepEqual(normalizeBrand({ color: '#1D4ED8' }), {
     color: '#1d4ed8',
     style: 'daybook',
     bar: 'neutral',
     credit: false,
+    logo: null,
+    showName: true,
   });
   assert.deepEqual(normalizeBrand({ color: 'red', style: 'corporate', bar: 'brand', credit: true }), {
     color: null,
     style: 'corporate',
     bar: 'brand',
     credit: true,
+    logo: null,
+    showName: true,
   });
   assert.deepEqual(normalizeBrand({ style: '}body{', bar: 7, credit: 'yes' }), normalizeBrand(null));
 });
@@ -249,13 +267,14 @@ test('whatever the colour, the corporate button, the company bar and its mark re
 
 test('the corporate rules only reach a desk or a portal that chose the look, and Daybook leaves the menu there', async () => {
   const css = (await read('app/brand-corporate.css')).replace(/\/\*[^]*?\*\//g, '');
-  // Every rule hangs from the attribute or styles the company's own parts (which only that look renders).
+  // Every rule hangs from the attribute or styles the company's own parts (which only that look renders); the bar
+  // may also answer to Bita docked beside it.
   for (const [, selectors] of css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/g))
     // Commas inside :is(…) do not separate selectors.
     for (const selector of selectors.split(/,(?![^(]*\))/))
       assert.match(
         selector.trim(),
-        /^\[data-brand-style='corporate'\]|^(?::root:root )?\.(?:app|client)-shell\[data-brand-style='corporate'\]|^\.company-/,
+        /^\[data-brand-style='corporate'\]|^(?::root:root )?\.(?:app|client)-shell\[data-brand-style='corporate'\]|^(?:html\[data-bita-docked\] )?\.company-/,
         selector,
       );
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b/i, 'colours come from tokens, never by hand');
@@ -279,8 +298,8 @@ test('the corporate rules only reach a desk or a portal that chose the look, and
   assert.match(desk, /\{corporate && brand\.credit && <span>\{DAYBOOK_CREDIT\}<\/span>\}/);
   assert.match(portal, /\{corporate && brand\.credit && <span>\{DAYBOOK_CREDIT\}<\/span>\}/);
   // The form saves the whole brand; the server takes closed lists and merges with what was stored.
-  assert.match(panel, /onSave\(\{ brand: \{ color, style, bar, credit \} \}\)/);
+  assert.match(panel, /brand: \{\s*color,\s*style,\s*bar,\s*credit,\s*showName,/);
   assert.match(server, /style: z\.enum\(\['daybook', 'corporate'\]\)\.optional\(\)/);
   assert.match(server, /bar: z\.enum\(\['neutral', 'brand'\]\)\.optional\(\)/);
-  assert.match(route, /brand: normalizeBrand\(\{ \.\.\.previous\.brand, \.\.\.data\.brand \}\)/);
+  assert.match(route, /brand = normalizeBrand\(\{ \.\.\.previous\.brand, \.\.\.patch \}\)/);
 });

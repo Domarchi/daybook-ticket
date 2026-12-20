@@ -1620,3 +1620,15 @@ export const accessRequests = pgTable(
     ),
   ],
 );
+/** The company's logo (migration 0021): one checked PNG per workspace, as base64. Rules: lib/brand-logo.ts. */
+export const workspaceLogos = pgTable('workspaceLogos', {
+  ownerId: text('ownerId').primaryKey(),
+  data: text('data').notNull(),
+  bytes: integer('bytes').notNull(),
+  width: integer('width').notNull(),
+  height: integer('height').notNull(),
+  hash: text('hash').notNull(),
+  updatedBy: text('updatedBy'),
+  createdAt: text('createdAt').notNull(),
+  updatedAt: text('updatedAt').notNull(),
+});
