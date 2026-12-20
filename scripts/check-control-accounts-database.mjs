@@ -170,6 +170,14 @@ try {
   const after = await listControlAccounts(database, access);
   assert.equal(after.find(a => a.id === bounced.id).state, 'invited');
 
+  // A change in the caller's authority aborts the call (403), it is never reported as «skipped».
+  const late = await member('tardia', 'client', 'invited');
+  await invitation(late.id, past);
+  await mail(late.id);
+  await q(`UPDATE members SET role='agent' WHERE id=$1`, [admin.id]);
+  await assert.rejects(sendResend(database, access, [late.id]), /acceso|administr|permis/i);
+  await q(`UPDATE members SET role='admin' WHERE id=$1`, [admin.id]);
+
   // Replay protection: a nonce works once.
   const nonce = `qa-control-${randomUUID().replaceAll('-', '')}`.slice(0, 40);
   nonces.push(nonce);
