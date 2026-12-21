@@ -45,7 +45,9 @@ export const ROUTE_INDEPENDENT_CASES = [
 const PENDING_FEATURE =
   'Depende de una función de evolución activa y de sus filas propias; falta sembrarlas en la prueba de dos workspaces.';
 const PENDING_TICKET_CHILD =
-  'La función propia no se ejercita aún; su lectura pasa por getTicket/lockTicket, cubiertos por tickets-by-id y ticket-mutation-gate.';
+  'Llama a su propia función de lib, que ningún caso ejecuta; que getTicket y lockTicket estén cubiertos no basta, porque cada función acota el ticket por su cuenta. Falta un caso con un ticket de B.';
+const PENDING_TICKET_CHILD_BODY =
+  'Llama a su propia función de lib, que ningún caso ejecuta, y además recibe un segundo id en el cuerpo (etiquetas o tipo, equipos o contratos, plantilla, o responsable de la tarea) que no se prueba con ids de B.';
 const PENDING_ADMIN =
   'Escritura administrativa con efectos (invitaciones, correo, seguridad); falta un caso que la ejecute con ids del otro workspace.';
 const PENDING_STORAGE =
@@ -89,11 +91,13 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   'tickets/[id]/satisfaction': workspace(['ticket-mutation-gate']),
   'tickets/[id]/followers': pending(PENDING_TICKET_CHILD),
   'tickets/[id]/progress': pending(PENDING_TICKET_CHILD),
-  'tickets/[id]/organization': pending(PENDING_TICKET_CHILD),
-  'tickets/[id]/relations': pending(PENDING_TICKET_CHILD),
-  'tickets/[id]/service-context': pending(PENDING_TICKET_CHILD),
-  'tickets/[id]/task-templates': pending(PENDING_TICKET_CHILD),
-  'tickets/[id]/tasks': pending(PENDING_TICKET_CHILD),
+  'tickets/[id]/organization': pending(PENDING_TICKET_CHILD_BODY),
+  'tickets/[id]/relations': pending(
+    'Valida el par de tickets con su propio authorizedPair (lib/ticket-relations.ts), no con getTicket ni lockTicket, y recibe un segundo id en el cuerpo (targetTicketId, o el id de la relación) que no se prueba con ids de B.',
+  ),
+  'tickets/[id]/service-context': pending(PENDING_TICKET_CHILD_BODY),
+  'tickets/[id]/task-templates': pending(PENDING_TICKET_CHILD_BODY),
+  'tickets/[id]/tasks': pending(PENDING_TICKET_CHILD_BODY),
   'tickets/[id]/equipment': pending(PENDING_TICKET_CHILD),
   'tickets/[id]/fulfillment': pending(PENDING_TICKET_CHILD),
   'tickets/[id]/fulfillment/receipt': pending(PENDING_TICKET_CHILD),
@@ -227,7 +231,8 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   },
   'account/push': {
     class: 'other',
-    justification: 'Suscripciones push de la propia cuenta, filtradas por ownerId y memberId de la sesión.',
+    justification:
+      'DELETE al cerrar sesión en todas partes: desactiva, por diseño, las suscripciones push de ese endpoint en TODOS los workspaces de la identidad (members."userId" de la sesión; no acota a un ownerId de la sesión, el JOIN solo exige que suscripción y miembro sean del mismo workspace) y cancela sus entregas pendientes. No lee ni devuelve contenido.',
   },
   'account/security': { class: 'other', justification: 'Seguridad de la identidad global de la sesión (MFA).' },
   'account/security/sessions': { class: 'other', justification: 'Sesiones de la identidad global de la sesión.' },
@@ -289,17 +294,96 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   },
 };
 
-/** Pruebas de la auditoría (sección 5) que la prueba de base todavía no cubre, con su motivo. */
+/**
+ * Pruebas de la auditoría (`.jarvis/AUDITORIA-aislamiento.md`, sección 5, numeradas 1–15). Cada número está en
+ * COVERED_ISOLATION_TESTS, en PENDING_ISOLATION_TESTS o en ambas (cubierta en parte); la prueba unitaria lo exige.
+ */
+export const COVERED_ISOLATION_TESTS: { audit: number; cases: string[]; scope: string }[] = [
+  {
+    audit: 1,
+    cases: [
+      'tickets-by-id',
+      'ticket-mutation-gate',
+      'ticket-patch-foreign-ids',
+      'messages-and-conversation',
+      'attachments-by-id',
+      'presence',
+      'saved-views',
+      'assignment-rules-and-availability',
+      'customer-companies-and-members',
+      'articles',
+      'equipment',
+      'other-workspace-unchanged',
+    ],
+    scope:
+      'Funciones de lib de las rutas cubiertas, con ids reales de B (ticket, mensaje, adjunto, equipo, regla, vista, miembro, empresa, y en el PATCH de ticket los ids del cuerpo); B intacto al final.',
+  },
+  { audit: 2, cases: ['workspace-url-membership'], scope: 'Miembro solo de A que pide la URL de B: 403.' },
+  {
+    audit: 3,
+    cases: ['client-own-scope', 'messages-and-conversation', 'attachments-by-id', 'access-rule-equivalence'],
+    scope: 'Cliente own: tickets, mensajes, notas internas y adjuntos de otro cliente de su misma empresa.',
+  },
+  {
+    audit: 4,
+    cases: ['client-manager-scope', 'customer-companies-and-members'],
+    scope: 'Cliente manager: su empresa sí, la otra empresa del mismo workspace no; tampoco la lista ajena.',
+  },
+  { audit: 5, cases: ['live-membership-change'], scope: 'Cambio de empresa de un manager durante la sesión.' },
+  { audit: 6, cases: ['attachments-by-id'], scope: 'Descarga y vista previa con id de B; sin leer almacenamiento.' },
+  {
+    audit: 7,
+    cases: ['ticket-search-and-counts', 'agent-metrics', 'business-export'],
+    scope: 'Búsqueda, conteos, contactos, métricas por agente y exportación del negocio, con el marcador de B.',
+  },
+  { audit: 10, cases: ['business-export'], scope: 'Exportación del negocio de A: 0 filas ni archivos de B.' },
+  {
+    audit: 12,
+    cases: ['workspace-url-membership'],
+    scope: 'Operador de plataforma real (DAYBOOK_PLATFORM_OPERATOR_USER_IDS) sin membresía: 403 en A y en B.',
+  },
+];
+
+/** Lo que la prueba de base todavía no cubre, con su motivo. Un número puede repetirse con varios huecos. */
 export const PENDING_ISOLATION_TESTS: { audit: number; reason: string }[] = [
   {
     audit: 1,
     reason:
-      'Matriz HTTP completa por ruta: la prueba de base ejercita funciones de lib; las rutas marcadas pending en el manifiesto siguen sin caso propio.',
+      'Matriz HTTP completa por ruta (arnés HTTP de F0b): la prueba de base ejercita funciones de lib; las rutas pending y parciales del manifiesto siguen sin caso propio, entre ellas /api/workspace con un cliente (miembros vacíos).',
+  },
+  {
+    audit: 1,
+    reason:
+      'ids de B en el cuerpo de la lógica escrita dentro de las rutas: POST tickets (requesterMemberId, assigneeMemberId, attachmentIds), POST messages (replyToMessageId, mentionMemberIds, attachmentIds) y relations (targetTicketId, id), organization (tagIds, requestTypeId), service-context (assetIds, contractIds), task-templates (templateId) y tasks (assigneeMemberId). Solo el PATCH de ticket está cubierto (ticket-patch-foreign-ids). Verificado en el código: followers (solo { following }) y tickets/[id]/equipment (solo GET) no reciben un segundo id; les falta solo el caso con un ticket de B.',
+  },
+  {
+    audit: 1,
+    reason:
+      'Un cursor de paginación emitido en A y usado en B (lista y búsqueda de tickets, conversación, contactos): no se siembran páginas suficientes ni se cruza el cursor.',
+  },
+  {
+    audit: 1,
+    reason:
+      'No se siembra el rol owner en ningún workspace: los casos usan admin, agente y clientes; un camino propio del owner queda sin probar.',
+  },
+  {
+    audit: 1,
+    reason:
+      'La clave del formulario de registro (access-requests/intake, clase tenant-key): falta probar que la clave de A solo devuelve cuentas e invitaciones de A.',
+  },
+  {
+    audit: 3,
+    reason:
+      'Cliente own frente a otro cliente de su misma empresa en equipos propios, alertas e informes: rutas pending de cliente.',
+  },
+  {
+    audit: 5,
+    reason: 'Cambio de permiso en vivo (manager → own) durante la sesión: solo se prueba cambio de empresa.',
   },
   {
     audit: 6,
     reason:
-      'Reserva, finalización y limpieza de adjuntos necesitan almacenamiento privado; solo descarga y vista previa.',
+      'Reserva, finalización y limpieza de adjuntos (UPDATE sin ownerId, hallazgo M-1) necesitan almacenamiento privado o subida en curso.',
   },
   {
     audit: 7,
@@ -311,11 +395,20 @@ export const PENDING_ISOLATION_TESTS: { audit: number; reason: string }[] = [
     reason: 'Tareas programadas con fallo forzado de un workspace: fuera de las funciones de lectura de lib.',
   },
   {
+    audit: 10,
+    reason:
+      'Respaldo de plataforma del workspace daybook (lib/workspace-backup.ts), que incluye authUser y authAccount: falta probar que el archivo de A no lleva filas ni identidades de B.',
+  },
+  {
     audit: 11,
     reason:
-      'Identidad compartida (restablecimiento y borrado): cubierta en parte por check-member-erasure-database.mjs.',
+      'Identidad compartida entre A y B (restablecimiento y borrado): cubierta en parte por check-member-erasure-database.mjs, no aquí.',
   },
-  { audit: 12, reason: 'Control API y operador: cubiertos por check-control-accounts y commercial-workspaces.' },
+  {
+    audit: 12,
+    reason:
+      'Control API (firma, nonce, reuso) y MFA del operador: cubiertos fuera de esta prueba, en check-control-accounts y check-commercial-workspaces.',
+  },
   {
     audit: 13,
     reason: 'Prueba estática de SQL sin ownerId: necesita un analizador de consultas y una lista blanca acordada.',
@@ -323,6 +416,28 @@ export const PENDING_ISOLATION_TESTS: { audit: number; reason: string }[] = [
   { audit: 14, reason: 'Esquema con RLS o FK compuestas: depende de F-01, que cambia el esquema (fuera de F0).' },
   { audit: 15, reason: 'Funciones futuras (área, cargo, categoría, matriz): se agregan con F1-F5.' },
 ];
+
+export function auditCoverageProblems(
+  covered: { audit: number; cases: string[]; scope: string }[],
+  pending: { audit: number; reason: string }[],
+  cases: Set<string>,
+): string[] {
+  const problems: string[] = [];
+  for (const item of [...covered, ...pending])
+    if (!Number.isInteger(item.audit) || item.audit < 1 || item.audit > 15)
+      problems.push(`Número de prueba de la auditoría fuera de 1–15: ${item.audit}`);
+  for (const item of covered) {
+    if (!item.cases.length || item.scope.trim().length < 20)
+      problems.push(`La prueba ${item.audit} de la auditoría figura cubierta sin casos ni alcance.`);
+    for (const name of item.cases)
+      if (!cases.has(name))
+        problems.push(`La prueba ${item.audit} de la auditoría nombra un caso inexistente: ${name}`);
+  }
+  for (let audit = 1; audit <= 15; audit++)
+    if (!covered.some(item => item.audit === audit) && !pending.some(item => item.audit === audit))
+      problems.push(`Prueba ${audit} de la auditoría sin marcar como cubierta ni pendiente.`);
+  return problems;
+}
 
 /** `ruta relativa a app/api` → patrón con que el registro la despacha, leído del texto del registro. */
 export function registeredWorkspaceRoutes(source: string): Map<string, string> {

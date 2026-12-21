@@ -8,7 +8,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import test from 'node:test';
 import {
+  COVERED_ISOLATION_TESTS,
   ISOLATION_DATABASE_CHECK,
+  auditCoverageProblems,
   PENDING_ISOLATION_TESTS,
   ROUTE_INDEPENDENT_CASES,
   TENANT_ISOLATION_MANIFEST,
@@ -242,6 +244,49 @@ test('pending isolation tests are explicit and reasoned', () => {
     assert.ok(Number.isInteger(item.audit) && item.audit >= 1 && item.audit <= 15, JSON.stringify(item));
     assert.ok(item.reason.length >= 30, `Motivo insuficiente para la prueba ${item.audit}.`);
   }
+});
+
+test('every audit test 1–15 is marked covered (with real cases) or pending', () => {
+  const cases = declaredIsolationCases(databaseSource);
+  assert.deepEqual(auditCoverageProblems(COVERED_ISOLATION_TESTS, PENDING_ISOLATION_TESTS, cases), []);
+});
+
+test('the 1–15 control bites: an unmarked audit test or a covered one without a real case fails', () => {
+  const cases = declaredIsolationCases(databaseSource);
+  const withoutThirteen = PENDING_ISOLATION_TESTS.filter(item => item.audit !== 13);
+  assert.deepEqual(auditCoverageProblems(COVERED_ISOLATION_TESTS, withoutThirteen, cases), [
+    'Prueba 13 de la auditoría sin marcar como cubierta ni pendiente.',
+  ]);
+  const ghost = [...COVERED_ISOLATION_TESTS, { audit: 2, cases: ['no-such-case'], scope: 'Un alcance cualquiera.' }];
+  assert.deepEqual(auditCoverageProblems(ghost, PENDING_ISOLATION_TESTS, cases), [
+    'La prueba 2 de la auditoría nombra un caso inexistente: no-such-case',
+  ]);
+  const outOfRange = [...PENDING_ISOLATION_TESTS, { audit: 16, reason: 'Una prueba que la auditoría no tiene.' }];
+  assert.deepEqual(auditCoverageProblems(COVERED_ISOLATION_TESTS, outOfRange, cases), [
+    'Número de prueba de la auditoría fuera de 1–15: 16',
+  ]);
+});
+
+test('the pending list names the gaps the security review found', () => {
+  const text = PENDING_ISOLATION_TESTS.map(item => item.reason).join('\n');
+  for (const gap of ['authUser', 'cursor', 'rol owner', 'ids de B en el cuerpo', 'arnés HTTP', 'clave del formulario'])
+    assert.ok(text.includes(gap), `Falta en PENDING_ISOLATION_TESTS: ${gap}`);
+});
+
+test('justifications describe what the code really does', () => {
+  const push = TENANT_ISOLATION_MANIFEST['account/push'].justification ?? '';
+  assert.ok(push.includes('userId') && !push.includes('ownerId y memberId de la sesión'), push);
+  for (const [route, entry] of Object.entries(TENANT_ISOLATION_MANIFEST))
+    if (route.startsWith('tickets/[id]/') && entry.pending)
+      assert.ok(!/pasa por getTicket\/lockTicket/.test(entry.pending), route);
+  assert.match(TENANT_ISOLATION_MANIFEST['tickets/[id]/relations'].pending ?? '', /authorizedPair/);
+  for (const route of ['relations', 'organization', 'service-context', 'task-templates', 'tasks'])
+    assert.match(TENANT_ISOLATION_MANIFEST[`tickets/[id]/${route}`].pending ?? '', /segundo id en el cuerpo/, route);
+  // Verificado en el código: followers solo recibe { following } y tickets/[id]/equipment solo tiene GET.
+  for (const route of ['followers', 'equipment'])
+    assert.doesNotMatch(TENANT_ISOLATION_MANIFEST[`tickets/[id]/${route}`].pending ?? '', /segundo id/, route);
+  const body = PENDING_ISOLATION_TESTS.find(item => item.reason.startsWith('ids de B en el cuerpo'))?.reason ?? '';
+  assert.match(body, /followers \(solo \{ following \}\) y tickets\/\[id\]\/equipment \(solo GET\) no reciben/);
 });
 
 // The net must bite. Each mutation below is applied to an in-memory copy; nothing is written to disk.
