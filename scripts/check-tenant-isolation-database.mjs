@@ -2,7 +2,7 @@
  * F0 — Aislamiento entre workspaces y entre customerCompanies, con las funciones REALES de lib.
  * SERIAL, solo coordinador: corre ÚNICAMENTE en la base desechable del CI (`databaseCheckCi()`); sin rama QA, porque la
  * fila de auditoría de la exportación es de solo agregar y dejaría rastro permanente fuera de una base desechable.
- * Siembra dos workspaces ficticios (A y B), cada uno con dos customerCompanies, admin, agente, cliente 'own',
+ * Siembra dos workspaces ficticios (A y B), cada uno con dos customerCompanies, owner, admin, agente, cliente 'own',
  * cliente 'manager', otro cliente 'own' de la segunda empresa y un cliente sin empresa. Borra todo lo que crea.
  * Cada caso declarado con la función isolationCase es referenciado por scripts/tenant-isolation-manifest.ts; la prueba unitaria
  * scripts/tenant-isolation.test.ts falla si el manifiesto nombra un caso que aquí no existe.
@@ -107,6 +107,7 @@ function scope(label) {
     };
   };
   const actors = {
+    owner: actor('owner', 'owner'),
     admin: actor('admin', 'admin'),
     agent: actor('agent', 'agent'),
     own1: actor('own1', 'client', companies[0]),
@@ -318,7 +319,7 @@ try {
       [A, B],
       [B, A],
     ])
-      for (const key of ['admin', 'agent']) {
+      for (const key of ['owner', 'admin', 'agent']) {
         const page = await getTicketPage(s.actors[key], query({}));
         assert.deepEqual(ids(page.items), allTicketsOf(s), `${s.label}.${key}`);
         assert.ok(!JSON.stringify(page).includes(other.marker));
@@ -326,7 +327,7 @@ try {
   });
 
   await isolationCase('tickets-by-id', async () => {
-    for (const key of ['admin', 'agent', 'own1', 'manager1'])
+    for (const key of ['owner', 'admin', 'agent', 'own1', 'manager1'])
       for (const ticket of Object.values(B.tickets))
         await assert.rejects(getTicket(A.actors[key], ticket), deniedWith(404), `A.${key} → B#${ticket}`);
     assert.equal((await getTicket(A.actors.agent, A.tickets.own1)).id, A.tickets.own1);
@@ -365,9 +366,9 @@ try {
       assert.equal(error.message, message);
       return true;
     };
-    const staffB = [B.actors.admin, B.actors.agent].map(actor => actor.member.id);
+    const staffB = [B.actors.owner, B.actors.admin, B.actors.agent].map(actor => actor.member.id);
     const clientsB = ['own1', 'manager1', 'own2', 'noCompany'].map(key => B.actors[key].member.id);
-    for (const actor of [A.actors.admin, A.actors.agent]) {
+    for (const actor of [A.actors.owner, A.actors.admin, A.actors.agent]) {
       for (const assigneeMemberId of staffB)
         await assert.rejects(
           patchTicket(actor, target, { assigneeMemberId, expectedVersion: before.version }),
@@ -481,7 +482,18 @@ try {
 
   await isolationCase('saved-views', async () => {
     const agentA = A.actors.agent;
-    assert.ok(!(await savedTicketViews(agentA)).some(view => view.id === B.view));
+    // Positive control: A's agent does see its own view, by id and by name; without it the negative check is empty.
+    const mine = await savedTicketViews(agentA);
+    assert.deepEqual(
+      mine.map(view => view.id),
+      [A.view],
+    );
+    assert.equal(mine[0].name, `${A.marker} vista`);
+    assert.deepEqual(
+      (await savedTicketViews(B.actors.agent)).map(view => view.id),
+      [B.view],
+    );
+    assert.ok(!mine.some(view => view.id === B.view));
     await assert.rejects(saveTicketView(agentA, { name: 'Ajena', filters: {} }, B.view, 0), deniedWith(404));
     await assert.rejects(deleteTicketView(agentA, B.view, 0), deniedWith(409));
     // Even inside A, another member's personal view is not reachable by id.
@@ -516,10 +528,11 @@ try {
       [B.actors.agent.member.id, A.ownerId, now],
     );
     try {
+      // Positive: A's whole staff (owner, admin, agent: lib/assignment-rules.ts lists all three), nobody else.
       const inA = await listAgentAvailability(adminA);
       assert.deepEqual(
         inA.map(item => item.memberId).sort(),
-        [A.actors.admin.member.id, A.actors.agent.member.id].sort(),
+        [A.actors.owner.member.id, A.actors.admin.member.id, A.actors.agent.member.id].sort(),
       );
       const inB = (await listAgentAvailability(B.actors.admin)).find(
         item => item.memberId === B.actors.agent.member.id,
@@ -536,8 +549,25 @@ try {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      // Give each workspace one open ticket assigned to its agent (rolled back below), so the report has content.
+      for (const s of [A, B])
+        await client.query('UPDATE tickets SET "assigneeMemberId"=$1,assignee=$2 WHERE id=$3 AND "ownerId"=$4', [
+          s.actors.agent.member.id,
+          s.actors.agent.member.name,
+          s.tickets.own1,
+          s.ownerId,
+        ]);
       const period = { ...parseMetricsQuery(new URLSearchParams()), includeTests: true };
       const report = await getAgentMetrics(client, A.actors.admin, period);
+      // Positive control: exactly A's staff, and A's agent carries A's open ticket (not B's as well).
+      assert.deepEqual(
+        report.agents.map(row => row.memberId).sort(),
+        [A.actors.owner.member.id, A.actors.admin.member.id, A.actors.agent.member.id].sort(),
+      );
+      const open = Object.fromEntries(report.agents.map(row => [row.memberId, row.currentOpen]));
+      assert.equal(open[A.actors.agent.member.id], 1);
+      assert.equal(open[A.actors.owner.member.id], 0);
+      assert.ok(report.agents.every(row => row.name.startsWith(A.marker)));
       const text = JSON.stringify(report);
       assert.ok(!text.includes(B.marker) && !text.includes(B.ownerId));
       await assert.rejects(
@@ -650,6 +680,105 @@ try {
     const text = JSON.stringify(exported);
     assert.ok(!text.includes(B.ownerId) && !text.includes(B.marker) && !text.includes(B.organizationId));
     assert.ok(exported.files.every(file => file.attachmentId !== B.attachments.own1));
+    // Positive control: the archive does carry A's content, table by table, and A's file with its bytes.
+    const table = name => {
+      const found = exported.tables.find(item => item.name === name);
+      assert.ok(found, `La exportación no trae la tabla ${name}.`);
+      return found.rows;
+    };
+    assert.deepEqual(sorted(table('tickets').map(row => Number(row.id))), allTicketsOf(A).map(Number));
+    assert.deepEqual(
+      table('customerCompanies')
+        .map(row => row.id)
+        .sort(),
+      [...A.companies].sort(),
+    );
+    assert.deepEqual(
+      table('members')
+        .map(row => row.id)
+        .sort(),
+      Object.values(A.actors)
+        .map(actor => actor.member.id)
+        .sort(),
+    );
+    assert.deepEqual(
+      sorted(table('messages').map(row => Number(row.id))),
+      sorted(Object.values(A.messages).map(Number)),
+    );
+    assert.deepEqual(
+      table('articles').map(row => Number(row.id)),
+      [Number(A.article)],
+    );
+    assert.deepEqual(
+      table('savedTicketViews').map(row => row.id),
+      [A.view],
+    );
+    assert.deepEqual(
+      exported.files.map(file => file.attachmentId),
+      [A.attachments.own1],
+    );
+    assert.equal(Buffer.from(exported.files[0].base64, 'base64').toString(), `${A.marker} archivo`);
+    assert.ok(text.includes(A.marker));
+  });
+
+  await isolationCase('owner-role-scope', async () => {
+    // The owner is the widest role inside a workspace; none of that reach may cross to the other one.
+    for (const [s, other] of [
+      [A, B],
+      [B, A],
+    ]) {
+      const owner = s.actors.owner;
+      const resolved = await resolveWorkspaceAccess(
+        { userId: owner.userId },
+        request(s.organizationId),
+        { allowSecuritySetup: true },
+        database,
+      );
+      assert.equal(resolved.ownerId, s.ownerId);
+      assert.equal(resolved.role, 'owner');
+      await assert.rejects(
+        resolveWorkspaceAccess(
+          { userId: owner.userId },
+          request(other.organizationId),
+          { allowSecuritySetup: true },
+          database,
+        ),
+        deniedWith(403),
+        `owner ${s.label} → URL de ${other.label}`,
+      );
+      assert.deepEqual(ids((await getTicketPage(owner, query({}))).items), allTicketsOf(s), `owner ${s.label}`);
+      for (const ticket of Object.values(other.tickets))
+        await assert.rejects(getTicket(owner, ticket), deniedWith(404), `owner ${s.label} → #${ticket}`);
+      await assert.rejects(patchTicket(owner, other.tickets.own1, { priority: 'urgent' }), deniedWith(404));
+      for (const actor of Object.values(other.actors))
+        await assert.rejects(getMember(owner, actor.member.id), deniedWith(404));
+      assert.deepEqual((await getCustomerCompanies(owner)).map(company => company.id).sort(), [...s.companies].sort());
+    }
+    const ownerA = A.actors.owner;
+    // Only owner and admin may move a ticket's company; a company of B is refused for the owner too.
+    await assert.rejects(patchTicket(ownerA, A.tickets.own1, { customerCompanyId: B.companies[0] }), deniedWith(400));
+    const exported = await createBusinessExport(ownerA, database, storage);
+    assert.equal(exported.organizationId, A.organizationId);
+    for (const table of exported.tables)
+      for (const row of table.rows)
+        if ('ownerId' in row) assert.equal(row.ownerId, A.ownerId, `owner: ${table.name} exporta otro workspace`);
+    assert.ok(!JSON.stringify(exported).includes(B.marker));
+    assert.deepEqual(
+      exported.files.map(file => file.attachmentId),
+      [A.attachments.own1],
+    );
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const period = { ...parseMetricsQuery(new URLSearchParams()), includeTests: true };
+      const report = await getAgentMetrics(client, ownerA, period);
+      assert.ok(report.agents.some(row => row.memberId === ownerA.member.id));
+      assert.ok(!JSON.stringify(report).includes(B.marker));
+      await assert.rejects(getAgentMetrics(client, ownerA, { ...period, companyId: B.companies[0] }), deniedWith(400));
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
   });
 
   await isolationCase('owner-unique-invariant', async () => {

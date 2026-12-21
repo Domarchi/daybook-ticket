@@ -269,8 +269,47 @@ test('the 1–15 control bites: an unmarked audit test or a covered one without 
 
 test('the pending list names the gaps the security review found', () => {
   const text = PENDING_ISOLATION_TESTS.map(item => item.reason).join('\n');
-  for (const gap of ['authUser', 'cursor', 'rol owner', 'ids de B en el cuerpo', 'arnés HTTP', 'clave del formulario'])
+  for (const gap of ['authUser', 'cursor', 'ids de B en el cuerpo', 'arnés HTTP', 'clave del formulario'])
     assert.ok(text.includes(gap), `Falta en PENDING_ISOLATION_TESTS: ${gap}`);
+  // m-3: el rol owner ya se siembra y tiene caso propio; no puede seguir figurando como hueco.
+  assert.ok(!text.includes('rol owner'), 'El rol owner ya está cubierto (owner-role-scope).');
+});
+
+test('an owner is seeded in both workspaces and has its own case (m-3)', () => {
+  assert.match(databaseSource, /owner: actor\('owner', 'owner'\),/);
+  assert.ok(ROUTE_INDEPENDENT_CASES.includes('owner-role-scope'));
+  assert.ok(COVERED_ISOLATION_TESTS.some(item => item.audit === 1 && item.cases.includes('owner-role-scope')));
+  const owner = caseBody('owner-role-scope');
+  for (const call of [
+    'resolveWorkspaceAccess',
+    'getTicketPage',
+    'getTicket(',
+    'patchTicket(',
+    'getMember(',
+    'createBusinessExport(',
+    'getAgentMetrics(',
+  ])
+    assert.ok(owner.includes(call), `owner-role-scope no ejercita ${call}`);
+  assert.match(owner, /deniedWith\(403\)/);
+  assert.match(owner, /deniedWith\(404\)/);
+  // The owner also joins the staff loops that already exist, as target and as actor.
+  assert.match(caseBody('staff-sees-own-workspace-only'), /\['owner', 'admin', 'agent'\]/);
+  assert.match(caseBody('tickets-by-id'), /\['owner', 'admin', 'agent', 'own1', 'manager1'\]/);
+  assert.match(caseBody('ticket-patch-foreign-ids'), /\[B\.actors\.owner, B\.actors\.admin, B\.actors\.agent\]/);
+  assert.match(caseBody('ticket-patch-foreign-ids'), /\[A\.actors\.owner, A\.actors\.admin, A\.actors\.agent\]/);
+  assert.match(caseBody('assignment-rules-and-availability'), /A\.actors\.owner\.member\.id/);
+});
+
+test('isolation cases also prove A sees its own content (m-2 positive controls)', () => {
+  const views = caseBody('saved-views');
+  assert.match(views, /\[A\.view\]/);
+  assert.ok(views.includes('`${A.marker} vista`'));
+  const metrics = caseBody('agent-metrics');
+  for (const needle of ['report.agents', 'currentOpen', 'A.actors.agent.member.id', 'A.actors.owner.member.id'])
+    assert.ok(metrics.includes(needle), `agent-metrics sin control positivo: ${needle}`);
+  const exported = caseBody('business-export');
+  for (const needle of ['allTicketsOf(A)', 'A.companies', 'A.attachments.own1', '`${A.marker} archivo`', 'A.view'])
+    assert.ok(exported.includes(needle), `business-export sin control positivo: ${needle}`);
 });
 
 test('justifications describe what the code really does', () => {

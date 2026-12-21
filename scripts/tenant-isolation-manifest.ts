@@ -39,6 +39,7 @@ export const ROUTE_INDEPENDENT_CASES = [
   'workspace-url-membership',
   'access-rule-equivalence',
   'owner-unique-invariant',
+  'owner-role-scope',
   'other-workspace-unchanged',
 ];
 
@@ -313,10 +314,11 @@ export const COVERED_ISOLATION_TESTS: { audit: number; cases: string[]; scope: s
       'customer-companies-and-members',
       'articles',
       'equipment',
+      'owner-role-scope',
       'other-workspace-unchanged',
     ],
     scope:
-      'Funciones de lib de las rutas cubiertas, con ids reales de B (ticket, mensaje, adjunto, equipo, regla, vista, miembro, empresa, y en el PATCH de ticket los ids del cuerpo); B intacto al final.',
+      'Funciones de lib de las rutas cubiertas, con ids reales de B (ticket, mensaje, adjunto, equipo, regla, vista, miembro, empresa, y en el PATCH de ticket los ids del cuerpo), con owner, admin y agente de A; B intacto al final.',
   },
   { audit: 2, cases: ['workspace-url-membership'], scope: 'Miembro solo de A que pide la URL de B: 403.' },
   {
@@ -360,11 +362,6 @@ export const PENDING_ISOLATION_TESTS: { audit: number; reason: string }[] = [
     audit: 1,
     reason:
       'Un cursor de paginación emitido en A y usado en B (lista y búsqueda de tickets, conversación, contactos): no se siembran páginas suficientes ni se cruza el cursor.',
-  },
-  {
-    audit: 1,
-    reason:
-      'No se siembra el rol owner en ningún workspace: los casos usan admin, agente y clientes; un camino propio del owner queda sin probar.',
   },
   {
     audit: 1,
