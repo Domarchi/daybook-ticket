@@ -132,6 +132,8 @@ const FROZEN: FrozenClassification = {
     'control/accounts': 'control-signed',
     'control/accounts/email': 'control-signed',
     'control/accounts/resend': 'control-signed',
+    'control/campaigns': 'control-signed',
+    'control/campaigns/cancel': 'control-signed',
     'control/jobs': 'control-signed',
     'control/ping': 'control-signed',
     demo: 'other',
@@ -183,7 +185,7 @@ test('every API route is classified, registry and manifest agree, and every case
 
 test('pending and non-workspace routes match the frozen lists exactly', () => {
   assert.equal(FROZEN.pending.length, 76);
-  assert.equal(Object.keys(FROZEN.outsideWorkspace).length, 34);
+  assert.equal(Object.keys(FROZEN.outsideWorkspace).length, 36);
   assert.deepEqual(frozenClassificationProblems(TENANT_ISOLATION_MANIFEST, FROZEN), []);
 });
 
@@ -326,6 +328,16 @@ test('justifications describe what the code really does', () => {
     assert.doesNotMatch(TENANT_ISOLATION_MANIFEST[`tickets/[id]/${route}`].pending ?? '', /segundo id/, route);
   const body = PENDING_ISOLATION_TESTS.find(item => item.reason.startsWith('ids de B en el cuerpo'))?.reason ?? '';
   assert.match(body, /followers \(solo \{ following \}\) y tickets\/\[id\]\/equipment \(solo GET\) no reciben/);
+});
+
+test('E3 control campaigns are control-signed and say where their ownerId comes from', () => {
+  for (const route of ['control/campaigns', 'control/campaigns/cancel']) {
+    const entry = TENANT_ISOLATION_MANIFEST[route];
+    assert.equal(entry.class, 'control-signed', route);
+    for (const word of ['HMAC', 'nonce', 'DAYBOOK_CONTROL_MEMBER_ID', 'ownerId', 'lib/control-campaigns.ts:'])
+      assert.ok(entry.justification?.includes(word), `${route}: ${word}`);
+  }
+  assert.match(TENANT_ISOLATION_MANIFEST['control/campaigns/cancel'].justification ?? '', /M-1/);
 });
 
 // The net must bite. Each mutation below is applied to an in-memory copy; nothing is written to disk.

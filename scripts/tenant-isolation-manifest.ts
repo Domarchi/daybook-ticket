@@ -274,6 +274,16 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
     class: 'control-signed',
     justification: 'HMAC + nonce; una sola cuenta de control fija.',
   },
+  'control/campaigns': {
+    class: 'control-signed',
+    justification:
+      'Sin sesión: HMAC + nonce + sesgo de reloj (controlRoute, lib/control-access.ts:61-68). El ownerId sale de la cuenta de control fija DAYBOOK_CONTROL_MEMBER_ID (controlMemberAccess, lib/control-access.ts:37-52), nunca del cuerpo. listCampaigns, previewCampaign y createCampaign filtran por ese ownerId (lib/control-campaigns.ts:69, 142-144, 440); la empresa del público se valida con ownerId y organizationId (checkCompany, lib/control-campaigns.ts:105-113), y createCampaign relee al administrador con lockControlAccess (lib/control-campaigns.ts:192).',
+  },
+  'control/campaigns/cancel': {
+    class: 'control-signed',
+    justification:
+      'Sin sesión: HMAC + nonce (controlRoute, lib/control-access.ts:61-68); el ownerId es el de la cuenta fija DAYBOOK_CONTROL_MEMBER_ID (lib/control-access.ts:37-52). cancelCampaign bloquea el comunicado por id y ownerId y responde 404 si no es suyo (lib/control-campaigns.ts:489-494); cancela solo correos de ese ownerId (lib/control-campaigns.ts:497-501). El UPDATE final de controlCampaigns va solo por id (lib/control-campaigns.ts:503): excepción heredada M-1 tras el SELECT … FOR UPDATE acotado, no una fuga.',
+  },
   'internal/automation-tick': {
     class: 'other',
     justification: 'Tarea interna con secreto Bearer; recorre workspaces activos pasando su ownerId.',
