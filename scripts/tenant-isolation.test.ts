@@ -200,6 +200,25 @@ test('the database check is wired into CI and declares route-independent cases t
   assert.ok(databaseSource.includes('databaseCheckCi()'), 'La prueba de base solo corre detrás de la guarda.');
 });
 
+/** Text of one `isolationCase('name', …)` up to the next case (or the end of the try block). */
+function caseBody(name: string): string {
+  const start = databaseSource.indexOf(`isolationCase('${name}'`);
+  assert.ok(start >= 0, `No existe el caso ${name}.`);
+  const next = databaseSource.indexOf('isolationCase(', start + 1);
+  return databaseSource.slice(start, next < 0 ? undefined : next);
+}
+
+test('the operator case runs with a real platform operator and restores the setting', () => {
+  const body = caseBody('workspace-url-membership');
+  assert.match(body, /process\.env\.DAYBOOK_PLATFORM_OPERATOR_USER_IDS = operator;/);
+  assert.match(body, /assert\.ok\(operatorGranted\(\{ userId: operator \}\)/);
+  assert.match(body, /resolveWorkspaceAccess\(\{ userId: operator \}/);
+  assert.match(
+    body,
+    /finally \{[\s\S]*delete process\.env\.DAYBOOK_PLATFORM_OPERATOR_USER_IDS[\s\S]*= previousOperators/,
+  );
+});
+
 test('pending isolation tests are explicit and reasoned', () => {
   for (const item of PENDING_ISOLATION_TESTS) {
     assert.ok(Number.isInteger(item.audit) && item.audit >= 1 && item.audit <= 15, JSON.stringify(item));

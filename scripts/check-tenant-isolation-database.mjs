@@ -41,6 +41,7 @@ import { parseMetricsQuery } from '../lib/agent-metrics-model.ts';
 import { listLegacyKnowledge, getLegacyKnowledge } from '../lib/knowledge.ts';
 import { listEquipment, equipmentHistory } from '../lib/equipment-inventory.ts';
 import { createBusinessExport } from '../lib/business-export.ts';
+import { operatorGranted } from '../lib/workspace-model.ts';
 import { databaseCheckCi } from './database-check-target.mjs';
 import { seedQaWorkspaceProfiles } from './qa-workspace-profile.mjs';
 
@@ -296,12 +297,24 @@ try {
       ),
       deniedWith(403),
     );
-    // A platform operator without membership has no content access to either workspace.
-    for (const s of [A, B])
-      await assert.rejects(
-        resolveWorkspaceAccess({ userId: `qa-iso-operator-${run}` }, request(s.organizationId), {}, database),
-        deniedWith(403),
-      );
+    // A REAL platform operator (granted through DAYBOOK_PLATFORM_OPERATOR_USER_IDS, read on every call) without
+    // membership has no content access to either workspace. The setting is restored even if the case fails.
+    const operator = `qa-iso-operator-${run}`,
+      previousOperators = process.env.DAYBOOK_PLATFORM_OPERATOR_USER_IDS;
+    process.env.DAYBOOK_PLATFORM_OPERATOR_USER_IDS = operator;
+    try {
+      assert.ok(operatorGranted({ userId: operator }), 'La identidad de la prueba sí es operador de plataforma.');
+      for (const s of [A, B])
+        for (const options of [{}, { allowSecuritySetup: true }])
+          await assert.rejects(
+            resolveWorkspaceAccess({ userId: operator }, request(s.organizationId), options, database),
+            deniedWith(403),
+            `operador → ${s.label}`,
+          );
+    } finally {
+      if (previousOperators === undefined) delete process.env.DAYBOOK_PLATFORM_OPERATOR_USER_IDS;
+      else process.env.DAYBOOK_PLATFORM_OPERATOR_USER_IDS = previousOperators;
+    }
   });
 
   await isolationCase('staff-sees-own-workspace-only', async () => {
