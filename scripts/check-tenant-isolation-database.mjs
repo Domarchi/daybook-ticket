@@ -637,10 +637,16 @@ try {
     'members',
     'customerCompanies',
     'workspaceProfiles',
-    'organizations',
   ])
     await pool.query(`DELETE FROM "${table}" WHERE "ownerId"=ANY($1::text[])`, [owners]);
-  for (const table of ['organizations', 'members', 'tickets', 'messages', 'attachments'])
+  // securityAudit is append-only (0012 trigger) and references organizations: a workspace whose export left an audit
+  // row keeps its bare organization row, like the other database checks do. Everything else is removed.
+  await pool.query(
+    `DELETE FROM organizations o WHERE o."ownerId"=ANY($1::text[])
+       AND NOT EXISTS (SELECT 1 FROM "securityAudit" a WHERE a."ownerId"=o."ownerId")`,
+    [owners],
+  );
+  for (const table of ['members', 'tickets', 'messages', 'attachments'])
     assert.equal(
       (await pool.query(`SELECT count(*)::int AS n FROM "${table}" WHERE "ownerId"=ANY($1::text[])`, [owners])).rows[0]
         .n,
