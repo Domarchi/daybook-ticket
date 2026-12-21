@@ -1,6 +1,7 @@
 /**
  * F0 — Aislamiento entre workspaces y entre customerCompanies, con las funciones REALES de lib.
- * SERIAL, solo coordinador: corre en el CI de base (`databaseCheckCi()`) o en la rama QA aislada.
+ * SERIAL, solo coordinador: corre ÚNICAMENTE en la base desechable del CI (`databaseCheckCi()`); sin rama QA, porque la
+ * fila de auditoría de la exportación es de solo agregar y dejaría rastro permanente fuera de una base desechable.
  * Siembra dos workspaces ficticios (A y B), cada uno con dos customerCompanies, admin, agente, cliente 'own',
  * cliente 'manager', otro cliente 'own' de la segunda empresa y un cliente sin empresa. Borra todo lo que crea.
  * Cada caso declarado con la función isolationCase es referenciado por scripts/tenant-isolation-manifest.ts; la prueba unitaria
@@ -46,12 +47,7 @@ import { databaseCheckCi } from './database-check-target.mjs';
 import { seedQaWorkspaceProfiles } from './qa-workspace-profile.mjs';
 
 const databaseCi = databaseCheckCi();
-const host = 'ep-falling-water-bbfa4ijl-pooler.c-15.us-east-1.aws.neon.tech';
-if (!databaseCi) {
-  assert.equal(process.env.DAYBOOK_QA_ALLOW_TEST_DATABASE, '1');
-  assert.equal(new URL(process.env.DATABASE_URL).hostname, host);
-  assert.equal(new URL(process.env.DATABASE_URL).pathname, '/daybook_ticket');
-}
+assert.ok(databaseCi, 'Esta prueba solo corre en la base desechable del CI (DAYBOOK_DATABASE_CI=1); nunca en QA.');
 for (const name of ['RESEND_API_KEY', 'RESEND_INBOUND_API_KEY', 'DAYBOOK_EMAIL_FROM', 'VAPID_PRIVATE_KEY'])
   assert.ok(!process.env[name], `${name} debe estar vacío.`);
 

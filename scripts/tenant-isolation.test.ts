@@ -200,6 +200,12 @@ test('the database check is wired into CI and declares route-independent cases t
   assert.ok(databaseSource.includes('databaseCheckCi()'), 'La prueba de base solo corre detrás de la guarda.');
 });
 
+test('the database check runs only in the disposable CI database, with no QA branch', () => {
+  assert.match(databaseSource, /^const databaseCi = databaseCheckCi\(\);\nassert\.ok\(databaseCi, /m);
+  for (const qa of ['DAYBOOK_QA_ALLOW_TEST_DATABASE', 'ep-falling-water', 'neon', 'if (!databaseCi)'])
+    assert.ok(!databaseSource.includes(qa), `Sin rama QA: ${qa}`);
+});
+
 test('a per-tenant credential route is tenant-key, never public, and says what the key reveals', () => {
   const tenantKey = Object.entries(TENANT_ISOLATION_MANIFEST).filter(([, entry]) => entry.class === 'tenant-key');
   assert.deepEqual(
