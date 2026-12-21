@@ -41,3 +41,14 @@ Quedan fuera del reenvío: propietario, cuentas de prueba, activas, revocadas, r
 ya recibió una invitación hace menos de 10 minutos y, si el administrador a cargo no es el propietario, las
 invitaciones de administrador (la misma regla que el panel de equipo). La corrección de correo solo vale para una
 invitación cuyo último correo rebotó y nunca para cuentas de prueba.
+
+## Rutas (E2)
+
+| Ruta | Cuerpo | Respuesta |
+| --- | --- | --- |
+| `GET /api/control/jobs` | — | `{jobs:[{id,name,description,schedule,enabled,switchable,lastStartedAt,lastSucceededAt,lastFailedAt,lastErrorCode,activity,dueNow?,withinSendingHours?}]}` |
+| `POST /api/control/jobs` | `{id:'invitation_reminders', enabled}` | `{id, enabled}` |
+
+Solo el interruptor de recordatorios de activación (la misma casilla de Configuración › Notificaciones) se cambia
+desde el Centro; las demás tareas se muestran y siguen cambiándose en Ticket, con sus propias reglas. `dueNow` cuenta
+a cuántas personas escribiría la próxima vuelta en horario de envío, con las mismas reglas, sin enviar nada.

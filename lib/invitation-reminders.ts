@@ -13,7 +13,7 @@ import {
 } from './invitation-reminders-model';
 
 /** At most this many reminders per workspace and tick: a forgotten list never floods the mail quota at once. */
-const MAX_REMINDERS_PER_TICK = 10;
+export const MAX_REMINDERS_PER_TICK = 10;
 
 type MailRow = InvitationMailRecord & { recipientMemberId: string };
 

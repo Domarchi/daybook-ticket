@@ -23,6 +23,7 @@ process.env.DAYBOOK_SITE_URL ||= 'http://127.0.0.1:5176';
 const { listControlAccounts, previewResend, sendResend, correctInvitationEmail } =
   await import('../lib/control-accounts.ts');
 const { consumeControlNonce, controlMemberAccess } = await import('../lib/control-access.ts');
+const { listControlJobs, setControlJob } = await import('../lib/control-jobs.ts');
 const { getDatabase, getPool } = await import('../db/index.ts');
 
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 1 });
@@ -178,17 +179,41 @@ try {
   await assert.rejects(sendResend(database, access, [late.id]), /acceso|administr|permis/i);
   await q(`UPDATE members SET role='admin' WHERE id=$1`, [admin.id]);
 
+  // Jobs (E2): the list reads the workspace's own state and only the reminders switch changes, with an audit row.
+  const jobs = await listControlJobs(database, access);
+  const reminders = jobs.find(job => job.id === 'invitation_reminders');
+  assert.equal(reminders.enabled, false);
+  assert.equal(reminders.switchable, true);
+  assert.ok(jobs.filter(job => job.id !== 'invitation_reminders').every(job => job.switchable === false));
+  assert.equal(typeof reminders.dueNow, 'number');
+  assert.equal(await setControlJob(database, access, 'invitation_reminders', true), true);
+  const settingsRow = await q('SELECT data FROM settings WHERE "ownerId"=$1', [ownerId]);
+  assert.equal(JSON.parse(settingsRow.rows[0].data).invitationReminders, true);
+  assert.equal((await listControlJobs(database, access)).find(job => job.id === 'invitation_reminders').enabled, true);
+  await setControlJob(database, access, 'invitation_reminders', true);
+  const switches = await q(
+    `SELECT "targetId" FROM "securityAudit" WHERE "ownerId"=$1 AND "targetId" LIKE 'control:setting_changed:%'`,
+    [ownerId],
+  );
+  assert.deepEqual(
+    switches.rows.map(r => r.targetId),
+    ['control:setting_changed:invitation_reminders:on'],
+  );
+
   // Replay protection: a nonce works once.
   const nonce = `qa-control-${randomUUID().replaceAll('-', '')}`.slice(0, 40);
   nonces.push(nonce);
   assert.equal(await consumeControlNonce(nonce, Date.now()), true);
   assert.equal(await consumeControlNonce(nonce, Date.now()), false);
 
-  console.log('Centro de control (cuentas): listado, vista previa, reenvío, corrección y anti-repetición correctos.');
+  console.log(
+    'Centro de control: cuentas (listado, vista previa, reenvío, corrección), tareas y anti-repetición correctos.',
+  );
 } finally {
   await q('DELETE FROM "mailOutbox" WHERE "ownerId"=$1', [ownerId]);
   await q('DELETE FROM invitations WHERE "ownerId"=$1', [ownerId]);
   await q('DELETE FROM members WHERE "ownerId"=$1', [ownerId]);
+  await q('DELETE FROM settings WHERE "ownerId"=$1', [ownerId]);
   if (users.length) await q('DELETE FROM "authUser" WHERE id=ANY($1::text[])', [users]);
   for (const nonce of nonces) await q('DELETE FROM "authRateLimit" WHERE key=$1', [`daybook-control-nonce:${nonce}`]);
   await pool.end();

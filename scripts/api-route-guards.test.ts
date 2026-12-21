@@ -67,6 +67,11 @@ const otherwiseProtected: Record<string, { marker: RegExp; reason: string }> = {
     reason:
       'Centro de control: HMAC signature, clock window and one-time nonce (lib/control-handler.ts); 404 without its key',
   },
+  'control/jobs/route.ts': {
+    marker: /controlRoute\(request/,
+    reason:
+      'Centro de control: HMAC signature, clock window and one-time nonce (lib/control-handler.ts); 404 without its key',
+  },
   'internal/automation-tick/route.ts': {
     marker: /secret:\s*process\.env\./,
     reason: 'constant-time bearer secret, disabled unless enabled',
