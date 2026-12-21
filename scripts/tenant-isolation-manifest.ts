@@ -226,6 +226,11 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
     justification:
       'Credencial por inquilino, no pública: la clave Bearer del formulario se busca por hash (findIntakeByKeyHash) y fija ownerId y organizationId; no hay sesión ni URL de workspace. Con ella responde hasta 2000 cuentas del workspace (nombre, correo, estado) y las invitaciones aprobadas con su enlace (lib/form-intake-handler.ts). Equivale a un secreto de administración de ese workspace. Falta el caso «la clave de A solo devuelve datos de A» (F0b).',
   },
+  'communications/unsubscribe': {
+    class: 'tenant-key',
+    justification:
+      'Enlace de baja de los comunicados informativos, sin sesión ni URL de workspace: el token es HMAC-SHA256 con BETTER_AUTH_SECRET (prefijo daybook-optout-v1) sobre el par (ownerId, memberId), comparado en tiempo constante (lib/control-campaigns-model.ts:139-165); la firma fija ownerId y memberId, nunca el cuerpo. Solo da de baja a esa persona: recordOptOut exige que el miembro sea de ese ownerId, inserta communicationOptOuts y cancela sus correos informativos en cola, todo con ownerId (lib/control-campaigns.ts:562-585), y no devuelve datos (303 a /baja). El token no caduca ni se revoca: quien lo tenga puede repetir la baja (idempotente) mientras no cambie el secreto.',
+  },
   preferences: {
     class: 'other',
     justification: 'Preferencias personales de la identidad global (userPreferences), sin ownerId.',

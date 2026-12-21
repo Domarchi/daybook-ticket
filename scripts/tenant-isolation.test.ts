@@ -129,6 +129,7 @@ const FROZEN: FrozenClassification = {
     backups: 'platform-operator',
     'backups/schedule': 'platform-operator',
     'backups/schedule/[id]/download': 'platform-operator',
+    'communications/unsubscribe': 'tenant-key',
     'control/accounts': 'control-signed',
     'control/accounts/email': 'control-signed',
     'control/accounts/resend': 'control-signed',
@@ -185,7 +186,7 @@ test('every API route is classified, registry and manifest agree, and every case
 
 test('pending and non-workspace routes match the frozen lists exactly', () => {
   assert.equal(FROZEN.pending.length, 76);
-  assert.equal(Object.keys(FROZEN.outsideWorkspace).length, 36);
+  assert.equal(Object.keys(FROZEN.outsideWorkspace).length, 37);
   assert.deepEqual(frozenClassificationProblems(TENANT_ISOLATION_MANIFEST, FROZEN), []);
 });
 
@@ -214,10 +215,23 @@ test('a per-tenant credential route is tenant-key, never public, and says what t
   const tenantKey = Object.entries(TENANT_ISOLATION_MANIFEST).filter(([, entry]) => entry.class === 'tenant-key');
   assert.deepEqual(
     tenantKey.map(([route]) => route),
-    ['access-requests/intake'],
+    ['access-requests/intake', 'communications/unsubscribe'],
   );
   const reason = TENANT_ISOLATION_MANIFEST['access-requests/intake'].justification ?? '';
   for (const word of ['ownerId', 'clave', 'cuentas', 'invitaciones']) assert.ok(reason.includes(word), word);
+  // E3: the opt-out link is a signed (ownerId, memberId) pair; it must say what it signs, what it does and what not.
+  const optOut = TENANT_ISOLATION_MANIFEST['communications/unsubscribe'].justification ?? '';
+  for (const word of [
+    'BETTER_AUTH_SECRET',
+    'ownerId',
+    'memberId',
+    'baja',
+    'no devuelve',
+    'no caduca',
+    'lib/control-campaigns-model.ts:',
+    'lib/control-campaigns.ts:',
+  ])
+    assert.ok(optOut.includes(word), `communications/unsubscribe: ${word}`);
   for (const [route, entry] of Object.entries(TENANT_ISOLATION_MANIFEST))
     if (entry.class === 'public') assert.ok(['auth/[...all]', 'health', 'setup'].includes(route), route);
 });
