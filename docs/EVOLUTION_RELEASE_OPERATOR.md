@@ -1,10 +1,10 @@
 # Operador de publicación y reversión de la evolución
 
-El operador `scripts/migrate-evolution-production.mjs` migra únicamente un prefijo explícito, contiguo y revisado de 0007 a 0021. No publica una aplicación, activa funciones, crea pilotos, exige MFA, cambia planes ni envía correo o push. No carga archivos de entorno. Las credenciales deben existir previamente como `DATABASE_URL` y `DIRECT_DATABASE_URL` en el entorno privado del proceso autorizado; nunca se pasan como argumentos ni se muestran en los informes.
+El operador `scripts/migrate-evolution-production.mjs` migra únicamente un prefijo explícito, contiguo y revisado de 0007 a 0022. No publica una aplicación, activa funciones, crea pilotos, exige MFA, cambia planes ni envía correo o push. No carga archivos de entorno. Las credenciales deben existir previamente como `DATABASE_URL` y `DIRECT_DATABASE_URL` en el entorno privado del proceso autorizado; nunca se pasan como argumentos ni se muestran en los informes.
 
 ## Estado revisado de esta entrega
 
-`REVIEWED_EVOLUTION_MIGRATIONS` contiene las migraciones `0007_collaboration` a `0021_workspace_logos`, con sus fechas de diario (`1793912000000` para 0007, +1000 por índice hasta `1793912014000` para 0021) y sus SHA-256 fijados en `scripts/migrate-evolution-production.mjs`. Los archivos 0000 hasta el prefijo solicitado con `--through` se comprueban contra esas constantes antes de consultar la base. Los hashes y fechas 0000–0006 reutilizan el operador de fiabilidad ya revisado, que sigue siendo el único que aplica 0006: este operador exige 0000–0006 ya aplicadas.
+`REVIEWED_EVOLUTION_MIGRATIONS` contiene las migraciones `0007_collaboration` a `0022_control_campaigns`, con sus fechas de diario (`1793912000000` para 0007, +1000 por índice hasta `1793912015000` para 0022) y sus SHA-256 fijados en `scripts/migrate-evolution-production.mjs`. Los archivos 0000 hasta el prefijo solicitado con `--through` se comprueban contra esas constantes antes de consultar la base. Los hashes y fechas 0000–0006 reutilizan el operador de fiabilidad ya revisado, que sigue siendo el único que aplica 0006: este operador exige 0000–0006 ya aplicadas.
 
 Un objetivo superior falla con `evolution_prefix_not_reviewed` antes de crear una conexión. Cada entrega posterior debe añadir su propia constante revisada a continuación de la anterior, después de integrar y probar su SQL en QA. No se calculan constantes nuevas automáticamente a partir de los archivos locales. La fecha de 0007 es `1793912000000`; las siguientes aumentan exactamente 1000 por índice. Una migración registrada en la base es inmutable: no se corrige su archivo ni su fecha. Una corrección necesita otra migración y revisión.
 
@@ -176,3 +176,20 @@ Las protecciones ya utilizadas no se desactivan para volver atrás: conservar MF
 **Frontera de compatibilidad E7:** después de aceptar membresías o invitaciones de espacios independientes, no volver a un build anterior a E7. Su antiguo enlace de invitaciones por correo puede aceptar invitaciones distintas de la presentada y omite el contexto comercial. Pausar pilotos o funciones manteniendo identidad y ACL de E7 y el índice de push por espacio/membresía. Nunca eliminar membresías, invitaciones o suscripciones para recuperar el índice global anterior.
 
 Antes del primer piloto, un despliegue anterior solo puede considerarse tras comprobar que no existen membresías múltiples, invitaciones comerciales nuevas ni datos que requieran la identidad de E7, y que conserva todas las protecciones ya activadas, incluida la publicación de artículos por empresa. No basta con que la migración haya añadido columnas nullable. Esta comprobación y la elección del despliegue compatible son pasos explícitos del responsable de publicación; el operador no los supone ni cambia los datos para satisfacerlos.
+
+0022 (comunicados del Centro de control) crea tres tablas nuevas y vacías (`controlCampaigns`,
+`controlCampaignRecipients`, `communicationOptOuts`) y dos índices, sin tocar ninguna existente:
+
+- **Valores por defecto:** solo el contador `recipientCount` (0). Ningún canal ni envío queda encendido por defecto.
+  Una campaña que no se puede enviar por un motivo que no cambia solo (cuota mensual, espacio pausado, más de 2000
+  personas) termina en `failed` con su `failureCode`.
+- **Compatibilidad del código:** funciona con o sin las tablas. Sin ellas, las rutas de comunicados responden 503 y
+  el aviso del portal no aparece. Con ellas, nada se envía mientras `DAYBOOK_CAMPAIGNS_ENABLED` no sea `1`. Volver a
+  un despliegue anterior no exige revertir 0022.
+- **Respaldos:** igual que 0020 y 0021, las tablas nuevas aún no entran en el respaldo por espacio.
+- **Ensayo local** (20 dic 2026, PostgreSQL 17 desechable, operador real, desde 0021): la auditoría mostró 0022 como
+  única pendiente; el ensayo en seco dio `PASS` sin dejar tablas (diario en 22 filas); la aplicación dio `PASS` con
+  el diario en 23 filas, 83 tablas preservadas y 86 en total; la auditoría posterior dio `already_applied_no_changes`.
+- **En la ventana:** ver [VENTANA_0022.md](VENTANA_0022.md). Si 0021 aún no está aplicada, `--through=0022` aplica
+  ambas en una transacción. El envoltorio privado `prod-run.sh` debe admitir ese prefijo.
+

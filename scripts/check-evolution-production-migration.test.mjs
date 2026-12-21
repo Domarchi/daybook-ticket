@@ -354,13 +354,17 @@ test('evolution requires a single explicit reviewed prefix, exact confirmation a
     mode: 'audit',
     through: '0021',
   });
+  assert.deepEqual(validateEvolutionCliArguments(['--audit', '--through=0022'], {}), {
+    mode: 'audit',
+    through: '0022',
+  });
   for (const args of [
     [],
     ['--audit'],
     ['--apply', '--audit'],
     ['--apply', '--through=0007', 'secret'],
     ['--audit', '--through=0006'],
-    ['--audit', '--through=0022'],
+    ['--audit', '--through=0023'],
     ['--audit', '--through=7'],
     ['--audit', '--through=0007,0009'],
     ['--audit', '--through=0007;SELECT 1'],
@@ -883,7 +887,7 @@ test('0014 adds only the two reviewed ticket-queue indexes: no extension, data, 
     'CREATE INDEX CONCURRENTLY x ON tickets (id) ; INSERT INTO tickets DEFAULT VALUES;',
   ])
     assert.throws(() => analyzeEvolutionSql(14, `${sql}\n${statement}`), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(22, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
 });
 
 test('0015 adds only five nullable ticket columns: no default, backfill, constraint, index or data change', async () => {
@@ -916,7 +920,7 @@ test('0015 adds only five nullable ticket columns: no default, backfill, constra
     'DROP INDEX tickets_owner_page;',
   ])
     assert.throws(() => analyzeEvolutionSql(15, `${sql}\n${statement}`), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(22, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
 });
 
 test('0016 adds the nullable inventory ID with a unique index and one new empty table: no backfill or destructive DDL', async () => {
@@ -983,7 +987,7 @@ test('0016 adds the nullable inventory ID with a unique index and one new empty 
     'INSERT INTO "ticketFulfillment" ("ticketId") VALUES (1);',
   ])
     assert.throws(() => analyzeEvolutionSql(16, `${sql}\n${statement}`), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(22, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
 });
 
 test('0017 adds only the unique serial index on equipment: no data, column or constraint change', async () => {
@@ -1011,7 +1015,7 @@ test('0017 adds only the unique serial index on equipment: no data, column or co
     'DROP INDEX customer_assets_owner_tag;',
   ])
     assert.throws(() => analyzeEvolutionSql(17, `${sql}\n${statement}`), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(22, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
 });
 
 test('0018 only widens the security audit action list: same name, every old action kept, two added', async () => {
@@ -1050,7 +1054,7 @@ test('0018 only widens the security audit action list: same name, every old acti
   ])
     assert.throws(() => analyzeEvolutionSql(18, statement), MigrationOperatorError, statement);
   for (const index of [9, 12, 13, 17]) assert.throws(() => analyzeEvolutionSql(index, sql), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(22, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
 });
 
 test('0019 adds only two nullable text columns to members: no default, backfill, constraint, index or data change', async () => {
@@ -1086,7 +1090,7 @@ test('0019 adds only two nullable text columns to members: no default, backfill,
     'DROP INDEX members_owner_status;',
   ])
     assert.throws(() => analyzeEvolutionSql(19, `${sql}\n${statement}`), MigrationOperatorError, statement);
-  assert.throws(() => analyzeEvolutionSql(22, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
 });
 
 test('0020 creates two new empty tables for the form registration: no backfill, column change or destructive DDL', async () => {
@@ -1169,7 +1173,7 @@ test('0020 creates two new empty tables for the form registration: no backfill, 
     'DROP INDEX members_owner_status;',
   ])
     assert.throws(() => analyzeEvolutionSql(20, `${sql}\n${statement}`), MigrationOperatorError, statement);
-  assert.throws(() => analyzeEvolutionSql(22, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
 });
 
 test('0021 creates one new empty table for the company logo: no backfill, column change or destructive DDL', async () => {
@@ -1206,5 +1210,40 @@ test('0021 creates one new empty table for the company logo: no backfill, column
     'DROP TABLE "workspaceLogos";',
   ])
     assert.throws(() => analyzeEvolutionSql(21, `${sql}\n${statement}`), MigrationOperatorError, statement);
-  assert.throws(() => analyzeEvolutionSql(22, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
+});
+
+test('0022 creates three new empty tables for the Centro de control campaigns: no backfill, column change or destructive DDL', async () => {
+  const artifacts = await loadEvolutionMigrationArtifacts('0022');
+  assert.equal(artifacts.files.length, 23);
+  const last = artifacts.files[22];
+  assert.equal(last.tag, '0022_control_campaigns');
+  assert.equal(last.when, 1793912015000);
+  const sql = last.content.toString('utf8'),
+    plan = analyzeEvolutionSql(22, sql);
+  assert.deepEqual(plan.additions, []);
+  assert.deepEqual(
+    plan.tables.map(table => table.name),
+    ['controlCampaigns', 'controlCampaignRecipients', 'communicationOptOuts'],
+  );
+  // The only default is the counter; no switch or channel starts on by default.
+  assert.deepEqual(
+    plan.tables.flatMap(table =>
+      table.columns.filter(column => column.column_default !== null).map(c => c.column_name),
+    ),
+    ['recipientCount'],
+  );
+  assert.equal(plan.indexes.length, 2);
+  assert.equal(plan.replacesPushEndpoint, false);
+  assert.equal(plan.replacesAttachmentKind, false);
+  assert.equal(plan.replacesAuditAction, false);
+  for (const statement of [
+    'INSERT INTO "controlCampaigns" (id) VALUES (\'x\');',
+    "UPDATE members SET status = 'revoked';",
+    'ALTER TABLE members ADD COLUMN "optedOut" boolean NOT NULL;',
+    'ALTER TABLE "mailOutbox" DROP COLUMN "payloadJson";',
+    'DROP TABLE "controlCampaigns";',
+  ])
+    assert.throws(() => analyzeEvolutionSql(22, `${sql}\n${statement}`), MigrationOperatorError, statement);
+  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
 });
