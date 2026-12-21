@@ -354,6 +354,37 @@ test('E3 control campaigns are control-signed and say where their ownerId comes 
   assert.match(TENANT_ISOLATION_MANIFEST['control/campaigns/cancel'].justification ?? '', /M-1/);
 });
 
+test('E3 notices is a covered workspace route: real case with ids of B, positive controls and B fingerprinted', () => {
+  assert.deepEqual(TENANT_ISOLATION_MANIFEST.notices, { class: 'workspace', cases: ['campaigns-and-notices'] });
+  assert.ok(!FROZEN.pending.includes('notices') && !FROZEN.partial.includes('notices'));
+  assert.ok(COVERED_ISOLATION_TESTS.some(item => item.audit === 1 && item.cases.includes('campaigns-and-notices')));
+  const body = caseBody('campaigns-and-notices');
+  for (const needle of [
+    // /api/notices (session): read and «Entendido» with B's campaign id; a corrupted cross-owner recipient row.
+    'portalNotices(database, A.actors.own1)',
+    'dismissPortalNotice(database, A.actors[key], B.campaign)',
+    'B.campaign, A.ownerId, A.actors.own2.member.id',
+    '`${A.marker} aviso`',
+    // control/campaigns and control/campaigns/cancel, with the real control account of A.
+    'controlMemberAccess(A.actors.admin.member.id)',
+    'listCampaigns(database, control)',
+    'cancelCampaign(database, control, B.campaign)',
+    'companyId: B.companies[0]',
+    'cancelCampaign(database, control, A.campaign)',
+    // communications/unsubscribe: a (ownerId, memberId) pair that mixes workspaces finds no one.
+    'recordOptOut(database, A.ownerId, B.actors[key].member.id)',
+    'recordOptOut(database, B.ownerId, A.actors.own1.member.id)',
+    'deniedWith(404)',
+    'deniedWith(400)',
+  ])
+    assert.ok(body.includes(needle), `campaigns-and-notices no ejercita: ${needle}`);
+  for (const table of ['controlCampaigns', 'controlCampaignRecipients', 'communicationOptOuts']) {
+    const fingerprinted = new RegExp(`async function fingerprint[\\s\\S]*FROM "${table}"[\\s\\S]*^try \\{`, 'm');
+    assert.match(databaseSource, fingerprinted, `huella de B: ${table}`);
+    assert.match(databaseSource, new RegExp(`for \\(const table of \\[[^\\]]*'${table}'`), `limpieza: ${table}`);
+  }
+});
+
 // The net must bite. Each mutation below is applied to an in-memory copy; nothing is written to disk.
 test('an unclassified new route fails', () => {
   const input = { ...real(), routes: [...routes, 'reports/matrix'] };

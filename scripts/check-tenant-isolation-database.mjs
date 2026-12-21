@@ -42,6 +42,15 @@ import { parseMetricsQuery } from '../lib/agent-metrics-model.ts';
 import { listLegacyKnowledge, getLegacyKnowledge } from '../lib/knowledge.ts';
 import { listEquipment, equipmentHistory } from '../lib/equipment-inventory.ts';
 import { createBusinessExport } from '../lib/business-export.ts';
+import {
+  cancelCampaign,
+  dismissPortalNotice,
+  listCampaigns,
+  portalNotices,
+  previewCampaign,
+  recordOptOut,
+} from '../lib/control-campaigns.ts';
+import { controlMemberAccess } from '../lib/control-access.ts';
 import { operatorGranted } from '../lib/workspace-model.ts';
 import { databaseCheckCi } from './database-check-target.mjs';
 import { seedQaWorkspaceProfiles } from './qa-workspace-profile.mjs';
@@ -246,6 +255,18 @@ async function seed(s) {
     'INSERT INTO "assignmentRules"(id,"ownerId",name,"customerCompanyId",department,enabled,position,"agentMemberIdsJson",version,"createdAt","updatedAt") VALUES($1,$2,$3,$4,NULL,false,100,$5,0,$6,$6)',
     [s.rule, s.ownerId, `${s.marker} regla`, s.companies[0], JSON.stringify([s.actors.agent.member.id]), now],
   );
+  // E3 comunicados (migration 0022): one sent portal notice per workspace, addressed to own1 and agent only.
+  s.campaign = randomUUID();
+  await pool.query(
+    `INSERT INTO "controlCampaigns"(id,"ownerId",kind,subject,body,"shortText",audience,"sendMail","sendPortal","sendPush",status,"scheduledAt","createdAt","updatedAt")
+     VALUES($1,$2,'info',$3,$3,$4,'{"type":"all","companyId":null}',false,true,false,'sent',$5,$5,$5)`,
+    [s.campaign, s.ownerId, `${s.marker} comunicado`, `${s.marker} aviso`, now],
+  );
+  for (const key of ['own1', 'agent'])
+    await pool.query(
+      'INSERT INTO "controlCampaignRecipients"("campaignId","ownerId","memberId","createdAt") VALUES($1,$2,$3,$4)',
+      [s.campaign, s.ownerId, s.actors[key].member.id, now],
+    );
 }
 
 /** What A must never be able to change in B (and vice versa). */
@@ -265,6 +286,13 @@ async function fingerprint(s) {
     ),
     articles: await read('SELECT id,title,body FROM articles WHERE "ownerId"=$1 ORDER BY id'),
     assets: await read('SELECT id,name,"companyId",archived FROM "customerAssets" WHERE "ownerId"=$1 ORDER BY id'),
+    campaigns: await read(
+      'SELECT id,status,"portalUntil","updatedAt" FROM "controlCampaigns" WHERE "ownerId"=$1 ORDER BY id',
+    ),
+    noticeRecipients: await read(
+      'SELECT "campaignId","memberId","portalSeenAt","portalDismissedAt" FROM "controlCampaignRecipients" WHERE "ownerId"=$1 ORDER BY 1,2',
+    ),
+    optOuts: await read('SELECT "memberId" FROM "communicationOptOuts" WHERE "ownerId"=$1 ORDER BY 1'),
   };
 }
 
@@ -815,6 +843,91 @@ try {
     }
   });
 
+  await isolationCase('campaigns-and-notices', async () => {
+    // E3: /api/notices (the person's session), the Centro de control campaigns and the signed opt-out link.
+    const recipient = async (s, key) =>
+      (
+        await pool.query(
+          'SELECT "portalSeenAt","portalDismissedAt" FROM "controlCampaignRecipients" WHERE "campaignId"=$1 AND "ownerId"=$2 AND "memberId"=$3',
+          [s.campaign, s.ownerId, s.actors[key].member.id],
+        )
+      ).rows[0];
+    // Positive control: A's recipients see A's notice (and reading marks it seen); nobody sees B's.
+    assert.deepEqual(await portalNotices(database, A.actors.own1), [
+      { id: A.campaign, text: `${A.marker} aviso`, kind: 'info' },
+    ]);
+    assert.ok((await recipient(A, 'own1')).portalSeenAt, 'A.own1 vio su aviso.');
+    assert.deepEqual(
+      (await portalNotices(database, A.actors.agent)).map(notice => notice.id),
+      [A.campaign],
+    );
+    // The notice is per person: same company (manager1) or staff who were not addressed see nothing.
+    for (const key of ['owner', 'admin', 'manager1', 'own2', 'noCompany'])
+      assert.deepEqual(await portalNotices(database, A.actors[key]), [], `A.${key}`);
+    // «Entendido» with B's campaign id from A changes nothing in B, and A's own notice stays.
+    for (const key of ['own1', 'agent', 'admin']) await dismissPortalNotice(database, A.actors[key], B.campaign);
+    assert.deepEqual(await recipient(B, 'own1'), { portalSeenAt: null, portalDismissedAt: null });
+    assert.deepEqual(await recipient(B, 'agent'), { portalSeenAt: null, portalDismissedAt: null });
+    assert.deepEqual(
+      (await portalNotices(database, A.actors.own1)).map(notice => notice.id),
+      [A.campaign],
+    );
+    // A corrupted recipient row (ownerId of A, campaign of B) stays invisible: the read joins c."ownerId"=r."ownerId".
+    await pool.query(
+      'INSERT INTO "controlCampaignRecipients"("campaignId","ownerId","memberId","createdAt") VALUES($1,$2,$3,$4)',
+      [B.campaign, A.ownerId, A.actors.own2.member.id, now],
+    );
+    try {
+      assert.deepEqual(await portalNotices(database, A.actors.own2), []);
+    } finally {
+      await pool.query('DELETE FROM "controlCampaignRecipients" WHERE "campaignId"=$1 AND "ownerId"=$2', [
+        B.campaign,
+        A.ownerId,
+      ]);
+    }
+
+    // control/campaigns and control/campaigns/cancel act as the fixed control account; here, A's admin.
+    const control = await controlMemberAccess(A.actors.admin.member.id);
+    assert.equal(control.ownerId, A.ownerId);
+    assert.deepEqual(
+      (await listCampaigns(database, control)).map(campaign => campaign.id),
+      [A.campaign],
+    );
+    await assert.rejects(cancelCampaign(database, control, B.campaign), deniedWith(404));
+    const channels = { mail: true, portal: true, push: false };
+    await assert.rejects(
+      previewCampaign(database, control, {
+        kind: 'info',
+        audience: { type: 'company', companyId: B.companies[0] },
+        channels,
+      }),
+      deniedWith(400),
+    );
+    const preview = await previewCampaign(database, control, { kind: 'service', audience: { type: 'all' }, channels });
+    assert.equal(preview.audience, Object.keys(A.actors).length, 'Toda la gente de A, nadie de B.');
+    assert.deepEqual(preview.companies.map(company => company.id).sort(), [...A.companies].sort());
+    const previewText = JSON.stringify(preview);
+    assert.ok(previewText.includes(A.marker) && !previewText.includes(B.marker));
+
+    // communications/unsubscribe: the signed (ownerId, memberId) pair; one that mixes workspaces finds no one.
+    for (const key of ['own1', 'admin'])
+      assert.equal(await recordOptOut(database, A.ownerId, B.actors[key].member.id), false, `A + B.${key}`);
+    assert.equal(await recordOptOut(database, B.ownerId, A.actors.own1.member.id), false);
+    assert.equal(await recordOptOut(database, A.ownerId, A.actors.own2.member.id), true);
+    const optOutSql = 'SELECT "ownerId","memberId" FROM "communicationOptOuts" WHERE "ownerId"=ANY($1::text[])';
+    assert.deepEqual((await pool.query(optOutSql, [owners])).rows, [
+      { ownerId: A.ownerId, memberId: A.actors.own2.member.id },
+    ]);
+
+    // Positive controls for the writes: A dismisses and cancels its own notice, so B's refusals were not empty.
+    await dismissPortalNotice(database, A.actors.own1, A.campaign);
+    assert.ok((await recipient(A, 'own1')).portalDismissedAt);
+    assert.deepEqual(await portalNotices(database, A.actors.own1), []);
+    assert.equal(await cancelCampaign(database, control, A.campaign), 'cancelled');
+    assert.deepEqual(await portalNotices(database, A.actors.agent), []);
+    assert.deepEqual(await fingerprint(B), untouchedB, 'Ningún intento desde A cambió comunicados de B.');
+  });
+
   await isolationCase('other-workspace-unchanged', async () => {
     assert.deepEqual(await fingerprint(B), untouchedB, 'Ningún intento desde A cambió datos de B.');
   });
@@ -824,6 +937,9 @@ try {
   );
 } finally {
   for (const table of [
+    'controlCampaignRecipients',
+    'controlCampaigns',
+    'communicationOptOuts',
     'ticketPresence',
     'agentAvailability',
     'savedTicketViews',

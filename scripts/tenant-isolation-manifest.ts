@@ -174,6 +174,7 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   'service-policies/[scope]': pending(PENDING_ADMIN),
   // — Correo, avisos y configuración —
   alerts: pending('Necesita filas de mailOutbox por destinatario en ambos workspaces; aún no se siembran.'),
+  notices: workspace(['campaigns-and-notices']),
   'email-inbound': pending(PENDING_ADMIN),
   'email-inbound/[id]/retry': pending(PENDING_ADMIN),
   notifications: pending(PENDING_ADMIN),
@@ -229,7 +230,7 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   'communications/unsubscribe': {
     class: 'tenant-key',
     justification:
-      'Enlace de baja de los comunicados informativos, sin sesión ni URL de workspace: el token es HMAC-SHA256 con BETTER_AUTH_SECRET (prefijo daybook-optout-v1) sobre el par (ownerId, memberId), comparado en tiempo constante (lib/control-campaigns-model.ts:139-165); la firma fija ownerId y memberId, nunca el cuerpo. Solo da de baja a esa persona: recordOptOut exige que el miembro sea de ese ownerId, inserta communicationOptOuts y cancela sus correos informativos en cola, todo con ownerId (lib/control-campaigns.ts:562-585), y no devuelve datos (303 a /baja). El token no caduca ni se revoca: quien lo tenga puede repetir la baja (idempotente) mientras no cambie el secreto.',
+      'Enlace de baja de los comunicados informativos, sin sesión ni URL de workspace: el token es HMAC-SHA256 con BETTER_AUTH_SECRET (prefijo daybook-optout-v1) sobre el par (ownerId, memberId), comparado en tiempo constante (lib/control-campaigns-model.ts:139-165); la firma fija ownerId y memberId, nunca el cuerpo. Solo da de baja a esa persona: recordOptOut exige que el miembro sea de ese ownerId, inserta communicationOptOuts y cancela sus correos informativos en cola, todo con ownerId (lib/control-campaigns.ts:562-585), y no devuelve datos (303 a /baja). El token no caduca ni se revoca: quien lo tenga puede repetir la baja (idempotente) mientras no cambie el secreto. recordOptOut con un par que mezcla A y B lo prueba el caso campaigns-and-notices.',
   },
   preferences: {
     class: 'other',
@@ -282,12 +283,12 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   'control/campaigns': {
     class: 'control-signed',
     justification:
-      'Sin sesión: HMAC + nonce + sesgo de reloj (controlRoute, lib/control-access.ts:61-68). El ownerId sale de la cuenta de control fija DAYBOOK_CONTROL_MEMBER_ID (controlMemberAccess, lib/control-access.ts:37-52), nunca del cuerpo. listCampaigns, previewCampaign y createCampaign filtran por ese ownerId (lib/control-campaigns.ts:69, 142-144, 440); la empresa del público se valida con ownerId y organizationId (checkCompany, lib/control-campaigns.ts:105-113), y createCampaign relee al administrador con lockControlAccess (lib/control-campaigns.ts:192).',
+      'Sin sesión: HMAC + nonce + sesgo de reloj (controlRoute, lib/control-access.ts:61-68). El ownerId sale de la cuenta de control fija DAYBOOK_CONTROL_MEMBER_ID (controlMemberAccess, lib/control-access.ts:37-52), nunca del cuerpo. listCampaigns, previewCampaign y createCampaign filtran por ese ownerId (lib/control-campaigns.ts:69, 142-144, 440); la empresa del público se valida con ownerId y organizationId (checkCompany, lib/control-campaigns.ts:105-113), y createCampaign relee al administrador con lockControlAccess (lib/control-campaigns.ts:192). listCampaigns y previewCampaign con la empresa de B los prueba el caso campaigns-and-notices; createCampaign no (exige DAYBOOK_CAMPAIGNS_ENABLED).',
   },
   'control/campaigns/cancel': {
     class: 'control-signed',
     justification:
-      'Sin sesión: HMAC + nonce (controlRoute, lib/control-access.ts:61-68); el ownerId es el de la cuenta fija DAYBOOK_CONTROL_MEMBER_ID (lib/control-access.ts:37-52). cancelCampaign bloquea el comunicado por id y ownerId y responde 404 si no es suyo (lib/control-campaigns.ts:489-494); cancela solo correos de ese ownerId (lib/control-campaigns.ts:497-501). El UPDATE final de controlCampaigns va solo por id (lib/control-campaigns.ts:503): excepción heredada M-1 tras el SELECT … FOR UPDATE acotado, no una fuga.',
+      'Sin sesión: HMAC + nonce (controlRoute, lib/control-access.ts:61-68); el ownerId es el de la cuenta fija DAYBOOK_CONTROL_MEMBER_ID (lib/control-access.ts:37-52). cancelCampaign bloquea el comunicado por id y ownerId y responde 404 si no es suyo (lib/control-campaigns.ts:489-494); cancela solo correos de ese ownerId (lib/control-campaigns.ts:497-501). El UPDATE final de controlCampaigns va solo por id (lib/control-campaigns.ts:503): excepción heredada M-1 tras el SELECT … FOR UPDATE acotado, no una fuga. El 404 con el id de B lo prueba el caso campaigns-and-notices.',
   },
   'internal/automation-tick': {
     class: 'other',
@@ -329,11 +330,12 @@ export const COVERED_ISOLATION_TESTS: { audit: number; cases: string[]; scope: s
       'customer-companies-and-members',
       'articles',
       'equipment',
+      'campaigns-and-notices',
       'owner-role-scope',
       'other-workspace-unchanged',
     ],
     scope:
-      'Funciones de lib de las rutas cubiertas, con ids reales de B (ticket, mensaje, adjunto, equipo, regla, vista, miembro, empresa, y en el PATCH de ticket los ids del cuerpo), con owner, admin y agente de A; B intacto al final.',
+      'Funciones de lib de las rutas cubiertas, con ids reales de B (ticket, mensaje, adjunto, equipo, regla, vista, miembro, empresa, comunicado, y en el PATCH de ticket los ids del cuerpo), con owner, admin y agente de A; B intacto al final.',
   },
   { audit: 2, cases: ['workspace-url-membership'], scope: 'Miembro solo de A que pide la URL de B: 403.' },
   {
