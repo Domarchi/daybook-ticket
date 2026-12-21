@@ -29,6 +29,11 @@ import { DATABASE_CHECKS } from './database-check-target.mjs';
  * - `outsideWorkspace`: cada ruta fuera de la clase `workspace`, con su clase exacta.
  */
 const FROZEN: FrozenClassification = {
+  /**
+   * `partial`: tienen casos, pero una parte de su lógica (escrita dentro de la propia ruta) no se ejercita. Exacta.
+   * `tickets` y `tickets/[id]/messages` entraron aquí por la revisión I-2 (antes figuraban como cubiertas).
+   */
+  partial: ['tickets', 'tickets/[id]/messages'],
   pendingCeiling: 76,
   pending: [
     'alerts',
@@ -282,8 +287,11 @@ test('a new route classified as pending is not in the frozen list and fails', ()
 });
 
 test('a covered route that falls back to pending fails', () => {
-  const manifest = { ...TENANT_ISOLATION_MANIFEST, tickets: { class: 'workspace' as const, pending: 'Más tarde.' } };
-  assert.deepEqual(frozen(manifest), ['Ruta pending fuera de la lista congelada: tickets']);
+  const manifest = {
+    ...TENANT_ISOLATION_MANIFEST,
+    'tickets/search': { class: 'workspace' as const, pending: 'Más tarde.' },
+  };
+  assert.deepEqual(frozen(manifest), ['Ruta pending fuera de la lista congelada: tickets/search']);
 });
 
 for (const kind of ['public', 'other', 'control-signed', 'platform-operator', 'nueva'] as const)
@@ -328,6 +336,32 @@ test('a frozen non-workspace route that disappears from its class fails', () => 
   const manifest: Record<string, TenantRouteEntry> = { ...TENANT_ISOLATION_MANIFEST };
   delete manifest.health;
   assert.deepEqual(frozen(manifest), ['Ruta congelada como public que ya no lo es: health']);
+});
+
+test('PATCH tickets/[id] is defended with ids of the other workspace in the body', () => {
+  assert.ok(TENANT_ISOLATION_MANIFEST['tickets/[id]'].cases?.includes('ticket-patch-foreign-ids'));
+  assert.ok(declaredIsolationCases(databaseSource).has('ticket-patch-foreign-ids'));
+  for (const field of ['assigneeMemberId', 'requesterMemberId', 'customerCompanyId'])
+    assert.match(databaseSource, new RegExp(`patchTicket\\([^)]*\\b${field}\\b`), `ticket-patch-foreign-ids: ${field}`);
+});
+
+test('a route whose in-route logic is untested is partial, with a concrete reason', () => {
+  for (const route of FROZEN.partial) {
+    const entry = TENANT_ISOLATION_MANIFEST[route];
+    assert.ok(entry.cases?.length && (entry.pending?.length ?? 0) >= 40, route);
+  }
+});
+
+test('a new partial route, or a partial route quietly marked covered, fails', () => {
+  const manifest = {
+    ...TENANT_ISOLATION_MANIFEST,
+    'reports/matrix': { class: 'workspace' as const, cases: ['tickets-by-id'], pending: 'Falta el resto.' },
+    tickets: { class: 'workspace' as const, cases: TENANT_ISOLATION_MANIFEST.tickets.cases },
+  };
+  assert.deepEqual(frozen(manifest), [
+    'Ruta partial fuera de la lista congelada: reports/matrix',
+    'Ruta congelada como partial que ya no lo es: tickets',
+  ]);
 });
 
 test('a database case that no route or route-independent list references fails', () => {

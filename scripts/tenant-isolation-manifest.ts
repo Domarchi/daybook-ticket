@@ -46,25 +46,33 @@ const PENDING_CLIENT =
 
 const workspace = (cases: string[]): TenantRouteEntry => ({ class: 'workspace', cases });
 const pending = (reason: string): TenantRouteEntry => ({ class: 'workspace', pending: reason });
+/** Cubierta en parte: los casos ejercitan lib, pero la ruta valida por su cuenta lo que dice `reason`. */
+const partial = (cases: string[], reason: string): TenantRouteEntry => ({ class: 'workspace', cases, pending: reason });
 
 export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   // — Tickets —
-  tickets: workspace([
-    'staff-sees-own-workspace-only',
-    'client-own-scope',
-    'client-manager-scope',
-    'client-without-company',
-  ]),
+  tickets: partial(
+    ['staff-sees-own-workspace-only', 'client-own-scope', 'client-manager-scope', 'client-without-company'],
+    'Solo GET (lista). El POST valida requesterMemberId, assigneeMemberId y attachmentIds dentro de la propia ruta (app/api/tickets/route.ts) y no se ejecuta en ningún caso; necesita el arnés HTTP de F0b.',
+  ),
   'tickets/search': workspace(['ticket-search-and-counts', 'client-own-scope', 'client-manager-scope']),
   'tickets/updates': workspace(['ticket-search-and-counts']),
   'tickets/contacts': workspace(['ticket-search-and-counts']),
   'tickets/classify': pending(PENDING_FEATURE),
-  'tickets/[id]': workspace(['ticket-mutation-gate', 'tickets-by-id', 'live-membership-change']),
+  'tickets/[id]': workspace([
+    'ticket-mutation-gate',
+    'ticket-patch-foreign-ids',
+    'tickets-by-id',
+    'live-membership-change',
+  ]),
   'tickets/[id]/claim': workspace(['ticket-mutation-gate']),
   'tickets/[id]/conversation': workspace(['messages-and-conversation']),
   'tickets/[id]/events': workspace(['ticket-mutation-gate']),
   'tickets/[id]/mail-delivery': workspace(['ticket-mutation-gate']),
-  'tickets/[id]/messages': workspace(['ticket-mutation-gate']),
+  'tickets/[id]/messages': partial(
+    ['ticket-mutation-gate'],
+    'Solo la puerta del ticket (lockTicket). La ruta valida replyToMessageId, mentionMemberIds y attachmentIds por su cuenta (app/api/tickets/[id]/messages/route.ts) y eso no se ejecuta con ids de B; necesita el arnés HTTP de F0b.',
+  ),
   'tickets/[id]/messages/[messageId]': workspace(['messages-and-conversation']),
   'tickets/[id]/messages/search': workspace(['messages-and-conversation']),
   'tickets/[id]/files': workspace(['attachments-by-id']),
@@ -380,6 +388,8 @@ export function tenantIsolationProblems(input: {
 export interface FrozenClassification {
   /** Rutas `workspace` sin ningún caso. Exacta. */
   pending: readonly string[];
+  /** Rutas `workspace` con casos y además un motivo `pending` por lo que no ejercitan. Exacta. */
+  partial: readonly string[];
   /** Tope de `pending`: igual al largo de la lista; solo puede bajar. */
   pendingCeiling: number;
   /** Cada ruta fuera de la clase `workspace`, con su clase exacta. */
@@ -388,6 +398,8 @@ export interface FrozenClassification {
 
 const isPending = (entry: TenantRouteEntry) =>
   entry.class === 'workspace' && !entry.cases?.length && Boolean(entry.pending?.trim());
+const isPartial = (entry: TenantRouteEntry) =>
+  entry.class === 'workspace' && Boolean(entry.cases?.length) && Boolean(entry.pending?.trim());
 
 export function frozenClassificationProblems(
   manifest: Record<string, TenantRouteEntry>,
@@ -398,15 +410,20 @@ export function frozenClassificationProblems(
     problems.push(`La lista pending creció por encima del tope: ${frozen.pending.length} > ${frozen.pendingCeiling}`);
   else if (frozen.pending.length < frozen.pendingCeiling)
     problems.push(`El tope de pending tiene holgura: baja pendingCeiling a ${frozen.pending.length}`);
-  const pending = new Set(frozen.pending);
+  const pending = new Set(frozen.pending),
+    partial = new Set(frozen.partial);
   for (const [route, entry] of Object.entries(manifest)) {
     if (isPending(entry) && !pending.has(route)) problems.push(`Ruta pending fuera de la lista congelada: ${route}`);
+    if (isPartial(entry) && !partial.has(route)) problems.push(`Ruta partial fuera de la lista congelada: ${route}`);
     if (entry.class !== 'workspace' && frozen.outsideWorkspace[route] !== entry.class)
       problems.push(`Ruta fuera de workspace no congelada o con otra clase: ${route} (${entry.class})`);
   }
   for (const route of frozen.pending)
     if (!manifest[route] || !isPending(manifest[route]))
       problems.push(`Ruta congelada como pending que ya no lo es (quítala y baja el tope): ${route}`);
+  for (const route of frozen.partial)
+    if (!manifest[route] || !isPartial(manifest[route]))
+      problems.push(`Ruta congelada como partial que ya no lo es: ${route}`);
   for (const [route, kind] of Object.entries(frozen.outsideWorkspace))
     if (manifest[route]?.class !== kind) problems.push(`Ruta congelada como ${kind} que ya no lo es: ${route}`);
   return problems;

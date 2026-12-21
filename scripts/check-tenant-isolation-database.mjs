@@ -336,6 +336,67 @@ try {
     await assert.rejects(patchTicket(A.actors.own1, A.tickets.manager1, { status: 'resolved' }), deniedWith(403));
   });
 
+  await isolationCase('ticket-patch-foreign-ids', async () => {
+    // A real ticket of A, patched by its own staff with member and company ids of B in the body
+    // (lib/ticket-mutations.ts: assignee, requester and company lookups filtered by the context ownerId).
+    const target = A.tickets.own1;
+    const row = async () =>
+      (await pool.query('SELECT * FROM tickets WHERE id=$1 AND "ownerId"=$2', [target, A.ownerId])).rows[0];
+    const events = async () =>
+      (
+        await pool.query('SELECT count(*)::int AS n FROM "ticketEvents" WHERE "ownerId"=$1 AND "ticketId"=$2', [
+          A.ownerId,
+          target,
+        ])
+      ).rows[0].n;
+    const before = await row(),
+      eventsBefore = await events();
+    const refused = (status, message) => error => {
+      assert.equal(error?.status, status, `Se esperaba ${status} y llegó ${error?.status}: ${error?.message}`);
+      assert.equal(error.message, message);
+      return true;
+    };
+    const staffB = [B.actors.admin, B.actors.agent].map(actor => actor.member.id);
+    const clientsB = ['own1', 'manager1', 'own2', 'noCompany'].map(key => B.actors[key].member.id);
+    for (const actor of [A.actors.admin, A.actors.agent]) {
+      for (const assigneeMemberId of staffB)
+        await assert.rejects(
+          patchTicket(actor, target, { assigneeMemberId, expectedVersion: before.version }),
+          refused(400, 'Selecciona un agente activo.'),
+          `${actor.key}: responsable de B`,
+        );
+      for (const requesterMemberId of clientsB)
+        await assert.rejects(
+          patchTicket(actor, target, { requesterMemberId }),
+          refused(400, 'Selecciona una cuenta de cliente habilitada.'),
+          `${actor.key}: solicitante de B`,
+        );
+    }
+    for (const customerCompanyId of B.companies)
+      await assert.rejects(
+        patchTicket(A.actors.admin, target, { customerCompanyId }),
+        refused(400, 'Selecciona una empresa válida.'),
+        'admin: empresa de B',
+      );
+    // An agent cannot move companies at all: the role check answers before any lookup.
+    await assert.rejects(
+      patchTicket(A.actors.agent, target, { customerCompanyId: B.companies[0] }),
+      refused(403, 'Solo los administradores pueden cambiar la empresa.'),
+    );
+    // A legitimate change travelling with an id of B is refused as a whole: nothing is half-applied.
+    await assert.rejects(
+      patchTicket(A.actors.admin, target, { priority: 'urgent', requesterMemberId: B.actors.own1.member.id }),
+      refused(400, 'Selecciona una cuenta de cliente habilitada.'),
+    );
+    await assert.rejects(
+      patchTicket(A.actors.admin, target, { subject: 'Cambio colado', customerCompanyId: B.companies[1] }),
+      refused(400, 'Selecciona una empresa válida.'),
+    );
+    assert.deepEqual(await row(), before, 'El ticket de A no cambió.');
+    assert.equal(await events(), eventsBefore, 'Ningún evento quedó registrado en el ticket de A.');
+    assert.deepEqual(await fingerprint(B), untouchedB, 'Ningún intento desde A cambió datos de B.');
+  });
+
   await isolationCase('ticket-search-and-counts', async () => {
     const agentA = A.actors.agent;
     assert.equal((await getTicketPage(agentA, query({ q: B.marker }))).total, 0);
