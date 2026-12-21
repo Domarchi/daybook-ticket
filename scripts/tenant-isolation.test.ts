@@ -114,7 +114,7 @@ const FROZEN: FrozenClassification = {
     'workspace',
   ],
   outsideWorkspace: {
-    'access-requests/intake': 'public',
+    'access-requests/intake': 'tenant-key',
     'account/push': 'other',
     'account/security': 'other',
     'account/security/sessions': 'other',
@@ -198,6 +198,18 @@ test('the database check is wired into CI and declares route-independent cases t
   const cases = declaredIsolationCases(databaseSource);
   for (const name of ROUTE_INDEPENDENT_CASES) assert.ok(cases.has(name), name);
   assert.ok(databaseSource.includes('databaseCheckCi()'), 'La prueba de base solo corre detrás de la guarda.');
+});
+
+test('a per-tenant credential route is tenant-key, never public, and says what the key reveals', () => {
+  const tenantKey = Object.entries(TENANT_ISOLATION_MANIFEST).filter(([, entry]) => entry.class === 'tenant-key');
+  assert.deepEqual(
+    tenantKey.map(([route]) => route),
+    ['access-requests/intake'],
+  );
+  const reason = TENANT_ISOLATION_MANIFEST['access-requests/intake'].justification ?? '';
+  for (const word of ['ownerId', 'clave', 'cuentas', 'invitaciones']) assert.ok(reason.includes(word), word);
+  for (const [route, entry] of Object.entries(TENANT_ISOLATION_MANIFEST))
+    if (entry.class === 'public') assert.ok(['auth/[...all]', 'health', 'setup'].includes(route), route);
 });
 
 /** Text of one `isolationCase('name', …)` up to the next case (or the end of the try block). */

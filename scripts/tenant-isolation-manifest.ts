@@ -5,11 +5,20 @@
  * - `workspace`: datos de un workspace. Debe estar en `lib/workspace-route-registry.ts` (o tener `ownUrl`, si su
  *   propia URL ya lleva `[workspaceId]`) y nombrar los casos de `scripts/check-tenant-isolation-database.mjs`
  *   que la cubren, o un motivo `pending` explícito mientras no los tenga.
- * - `public`, `platform-operator`, `control-signed`, `other`: fuera del despacho por workspace, con justificación.
+ * - `public`, `tenant-key`, `platform-operator`, `control-signed`, `other`: fuera del despacho por workspace, con
+ *   justificación. `tenant-key` es una credencial de un solo workspace (no pública): su clave fija el ownerId.
  * `scripts/tenant-isolation.test.ts` falla si una ruta queda sin clasificar, sobra una entrada o falta un caso.
  */
 
-export const TENANT_ROUTE_CLASSES = ['workspace', 'public', 'platform-operator', 'control-signed', 'other'] as const;
+/** `tenant-key`: sin sesión, autenticada por una credencial propia de un solo workspace, que fija su ownerId. */
+export const TENANT_ROUTE_CLASSES = [
+  'workspace',
+  'public',
+  'tenant-key',
+  'platform-operator',
+  'control-signed',
+  'other',
+] as const;
 export type TenantRouteClass = (typeof TENANT_ROUTE_CLASSES)[number];
 export interface TenantRouteEntry {
   class: TenantRouteClass;
@@ -208,8 +217,9 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   health: { class: 'public', justification: 'Estado del servicio sin datos de inquilinos.' },
   setup: { class: 'public', justification: 'Siempre responde 403: la activación de propietarios es fuera de línea.' },
   'access-requests/intake': {
-    class: 'public',
-    justification: 'Formulario público: verifica la clave del formulario por hash antes de leer o escribir.',
+    class: 'tenant-key',
+    justification:
+      'Credencial por inquilino, no pública: la clave Bearer del formulario se busca por hash (findIntakeByKeyHash) y fija ownerId y organizationId; no hay sesión ni URL de workspace. Con ella responde hasta 2000 cuentas del workspace (nombre, correo, estado) y las invitaciones aprobadas con su enlace (lib/form-intake-handler.ts). Equivale a un secreto de administración de ese workspace. Falta el caso «la clave de A solo devuelve datos de A» (F0b).',
   },
   preferences: {
     class: 'other',
