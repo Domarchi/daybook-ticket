@@ -38,6 +38,7 @@ export const DATABASE_CHECKS = [
   'check-member-erasure-database.mjs',
   'check-equipment-import-database.mjs',
   'check-control-accounts-database.mjs',
+  'check-control-campaigns-database.mjs',
 ];
 
 /** True when the script runs against the disposable CI database (and that database is verified). */
