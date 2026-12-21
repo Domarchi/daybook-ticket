@@ -1,0 +1,653 @@
+/**
+ * F0 — Aislamiento entre workspaces y entre customerCompanies, con las funciones REALES de lib.
+ * SERIAL, solo coordinador: corre en el CI de base (`databaseCheckCi()`) o en la rama QA aislada.
+ * Siembra dos workspaces ficticios (A y B), cada uno con dos customerCompanies, admin, agente, cliente 'own',
+ * cliente 'manager', otro cliente 'own' de la segunda empresa y un cliente sin empresa. Borra todo lo que crea.
+ * Cada caso declarado con la función isolationCase es referenciado por scripts/tenant-isolation-manifest.ts; la prueba unitaria
+ * scripts/tenant-isolation.test.ts falla si el manifiesto nombra un caso que aquí no existe.
+ */
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { getPool } from '../db/index.ts';
+import { Database } from '../db/database.ts';
+import {
+  canAccessTicket,
+  getCustomerCompanies,
+  getCustomerCompany,
+  getMember,
+  resolveWorkspaceAccess,
+  ticketAccessSql,
+  validateMemberCompany,
+} from '../lib/access.ts';
+import { getTicket } from '../lib/server.ts';
+import { getTicketCounts, getTicketPage, getConversationPage, getContactPage } from '../lib/ticket-search.ts';
+import { parseTicketSearch } from '../lib/ticket-search-query.ts';
+import { getTicketFeed } from '../lib/ticket-feed.ts';
+import { getMessageContext, searchTicketMessages, getTicketFiles } from '../lib/ticket-collaboration.ts';
+import { downloadAttachment, previewAttachment } from '../lib/attachments.ts';
+import { lockTicket, patchTicket } from '../lib/ticket-mutations.ts';
+import { readTicketPresence, heartbeatTicketPresence } from '../lib/ticket-presence.ts';
+import { savedTicketViews, saveTicketView, deleteTicketView } from '../lib/work-organization.ts';
+import {
+  createAssignmentRule,
+  deleteAssignmentRule,
+  listAgentAvailability,
+  listAssignmentRules,
+  updateAssignmentRule,
+} from '../lib/assignment-rules.ts';
+import { getAgentMetrics } from '../lib/agent-metrics.ts';
+import { parseMetricsQuery } from '../lib/agent-metrics-model.ts';
+import { listLegacyKnowledge, getLegacyKnowledge } from '../lib/knowledge.ts';
+import { listEquipment, equipmentHistory } from '../lib/equipment-inventory.ts';
+import { createBusinessExport } from '../lib/business-export.ts';
+import { databaseCheckCi } from './database-check-target.mjs';
+import { seedQaWorkspaceProfiles } from './qa-workspace-profile.mjs';
+
+const databaseCi = databaseCheckCi();
+const host = 'ep-falling-water-bbfa4ijl-pooler.c-15.us-east-1.aws.neon.tech';
+if (!databaseCi) {
+  assert.equal(process.env.DAYBOOK_QA_ALLOW_TEST_DATABASE, '1');
+  assert.equal(new URL(process.env.DATABASE_URL).hostname, host);
+  assert.equal(new URL(process.env.DATABASE_URL).pathname, '/daybook_ticket');
+}
+for (const name of ['RESEND_API_KEY', 'RESEND_INBOUND_API_KEY', 'DAYBOOK_EMAIL_FROM', 'VAPID_PRIVATE_KEY'])
+  assert.ok(!process.env[name], `${name} debe estar vacío.`);
+
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 3 }),
+  database = new Database(pool);
+const run = randomUUID(),
+  now = new Date().toISOString();
+
+/** Private storage fake: counts reads so a denied file is never even opened. */
+const files = new Map();
+let storageReads = 0;
+const storage = {
+  async read(path) {
+    storageReads++;
+    const bytes = files.get(path);
+    return bytes
+      ? {
+          size: bytes.length,
+          stream: new ReadableStream({
+            start(controller) {
+              controller.enqueue(bytes);
+              controller.close();
+            },
+          }),
+        }
+      : null;
+  },
+  async remove() {},
+};
+
+function scope(label) {
+  const ownerId = randomUUID(),
+    organizationId = `qa-iso-${label}-${run}`,
+    marker = `QA_ISOLATION_${label.toUpperCase()}_${run}`,
+    companies = [randomUUID(), randomUUID()];
+  const actor = (key, role, company = null, permission = 'own') => {
+    const id = randomUUID(),
+      userId = `qa-iso-user-${id}`;
+    return {
+      key,
+      organizationId,
+      ownerId,
+      userId,
+      role,
+      member: {
+        id,
+        role,
+        name: `${marker} ${key}`,
+        email: `${id}@example.test`,
+        status: 'active',
+        hasAccount: true,
+        customerCompanyId: company,
+        companyAccess: permission,
+        createdAt: now,
+        updatedAt: now,
+      },
+    };
+  };
+  const actors = {
+    admin: actor('admin', 'admin'),
+    agent: actor('agent', 'agent'),
+    own1: actor('own1', 'client', companies[0]),
+    manager1: actor('manager1', 'client', companies[0], 'manager'),
+    own2: actor('own2', 'client', companies[1]),
+    noCompany: actor('noCompany', 'client'),
+  };
+  return { label, ownerId, organizationId, marker, companies, actors, tickets: {}, messages: {}, attachments: {} };
+}
+const A = scope('a'),
+  B = scope('b');
+const owners = [A.ownerId, B.ownerId];
+
+const query = fields => parseTicketSearch(new URLSearchParams(fields));
+const request = workspaceId => new Request(`https://qa.example.test/api/workspaces/${workspaceId}/tickets`);
+const deniedWith = status => error => {
+  assert.equal(error?.status, status, `Se esperaba ${status} y llegó ${error?.status}: ${error?.message}`);
+  return true;
+};
+const ids = items => items.map(item => item.id).sort((left, right) => left - right);
+const sorted = values => [...values].sort((left, right) => left - right);
+const passed = [];
+async function isolationCase(name, work) {
+  await work();
+  passed.push(name);
+}
+
+async function seed(s) {
+  await pool.query('INSERT INTO organizations(id,"ownerId",name,"createdAt") VALUES($1,$2,$3,$4)', [
+    s.organizationId,
+    s.ownerId,
+    `QA aislamiento ${s.label}`,
+    now,
+  ]);
+  await seedQaWorkspaceProfiles(pool, [s.ownerId]);
+  for (const [index, company] of s.companies.entries())
+    await pool.query(
+      'INSERT INTO "customerCompanies"(id,"organizationId","ownerId",name,"createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,$5)',
+      [company, s.organizationId, s.ownerId, `${s.marker} empresa ${index + 1}`, now],
+    );
+  for (const actor of Object.values(s.actors))
+    await pool.query(
+      'INSERT INTO members(id,"organizationId","ownerId","userId",email,name,role,status,"customerCompanyId","companyAccess","createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,$6,$7,\'active\',$8,$9,$10,$10)',
+      [
+        actor.member.id,
+        s.organizationId,
+        s.ownerId,
+        actor.userId,
+        actor.member.email,
+        actor.member.name,
+        actor.role,
+        actor.member.customerCompanyId,
+        actor.member.companyAccess,
+        now,
+      ],
+    );
+  // One ticket per client: own1 and manager1 share company 1, own2 is company 2, noCompany has none.
+  for (const key of ['own1', 'manager1', 'own2', 'noCompany']) {
+    const requester = s.actors[key];
+    const ticket = (
+      await pool.query(
+        'INSERT INTO tickets("ownerId","creationKey",subject,"requesterName","requesterEmail","requesterMemberId","customerCompanyId",department,status,priority,"createdAt","updatedAt","dueAt") VALUES($1,$2,$3,\'QA aislamiento\',$4,$5,$6,\'Soporte\',\'open\',\'normal\',$7,$7,$7) RETURNING id',
+        [
+          s.ownerId,
+          randomUUID(),
+          `${s.marker} ticket ${key}`,
+          requester.member.email,
+          requester.member.id,
+          requester.member.customerCompanyId,
+          now,
+        ],
+      )
+    ).rows[0].id;
+    s.tickets[key] = ticket;
+    const message = (
+      await pool.query(
+        'INSERT INTO messages("ownerId","ticketId",author,"authorMemberId","authorRole",body,kind,"createdAt") VALUES($1,$2,\'QA\',$3,\'client\',$4,\'request\',$5) RETURNING id',
+        [s.ownerId, ticket, requester.member.id, `${s.marker} mensaje ${key}`, now],
+      )
+    ).rows[0].id;
+    s.messages[key] = message;
+  }
+  const note = (
+    await pool.query(
+      'INSERT INTO messages("ownerId","ticketId",author,"authorMemberId","authorRole",body,kind,"createdAt") VALUES($1,$2,\'QA\',$3,\'agent\',$4,\'note\',$5) RETURNING id',
+      [s.ownerId, s.tickets.own1, s.actors.agent.member.id, `${s.marker} nota interna`, now],
+    )
+  ).rows[0].id;
+  s.messages.note = note;
+  const bytes = Buffer.from(`${s.marker} archivo`),
+    attachment = randomUUID(),
+    pathname = `qa-isolation/${attachment}`;
+  files.set(pathname, bytes);
+  await pool.query(
+    'INSERT INTO attachments(id,"ownerId","memberId","draftId","ticketId","messageId",kind,pathname,name,"contentType",size,status,"expiresAt","createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,$6,\'request\',$7,$8,\'text/plain\',$9,\'attached\',$10,$10,$10)',
+    [
+      attachment,
+      s.ownerId,
+      s.actors.own1.member.id,
+      randomUUID(),
+      s.tickets.own1,
+      s.messages.own1,
+      pathname,
+      `${s.marker}.txt`,
+      bytes.length,
+      now,
+    ],
+  );
+  s.attachments.own1 = attachment;
+  s.article = (
+    await pool.query(
+      'INSERT INTO articles("ownerId",title,category,body,"createdAt","updatedAt") VALUES($1,$2,\'QA\',$3,$4,$4) RETURNING id',
+      [s.ownerId, `${s.marker} artículo`, `${s.marker} cuerpo`, now],
+    )
+  ).rows[0].id;
+  s.asset = randomUUID();
+  await pool.query(
+    'INSERT INTO "customerAssets"(id,"ownerId","companyId",name,"assetTag","assignedContactMemberId","reminderBaselineAt","createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,$6,$7,$7,$7)',
+    [
+      s.asset,
+      s.ownerId,
+      s.companies[0],
+      `${s.marker} equipo`,
+      `QA-${s.label}-${run.slice(0, 8)}`,
+      s.actors.own1.member.id,
+      now,
+    ],
+  );
+  s.view = randomUUID();
+  await pool.query(
+    'INSERT INTO "savedTicketViews"(id,"ownerId","memberId",name,"filtersJson",version,"createdAt","updatedAt") VALUES($1,$2,$3,$4,\'{}\',0,$5,$5)',
+    [s.view, s.ownerId, s.actors.agent.member.id, `${s.marker} vista`, now],
+  );
+  s.rule = randomUUID();
+  await pool.query(
+    'INSERT INTO "assignmentRules"(id,"ownerId",name,"customerCompanyId",department,enabled,position,"agentMemberIdsJson",version,"createdAt","updatedAt") VALUES($1,$2,$3,$4,NULL,false,100,$5,0,$6,$6)',
+    [s.rule, s.ownerId, `${s.marker} regla`, s.companies[0], JSON.stringify([s.actors.agent.member.id]), now],
+  );
+}
+
+/** What A must never be able to change in B (and vice versa). */
+async function fingerprint(s) {
+  const read = async (sql, values = [s.ownerId]) => (await pool.query(sql, values)).rows;
+  return {
+    tickets: await read(
+      'SELECT id,subject,status,"assigneeMemberId","updatedAt",version FROM tickets WHERE "ownerId"=$1 ORDER BY id',
+    ),
+    messages: await read('SELECT id,body,kind FROM messages WHERE "ownerId"=$1 ORDER BY id'),
+    attachments: await read('SELECT id,status,"ticketId" FROM attachments WHERE "ownerId"=$1 ORDER BY id'),
+    views: await read('SELECT id,name,version FROM "savedTicketViews" WHERE "ownerId"=$1 ORDER BY id'),
+    rules: await read('SELECT id,name,enabled,version FROM "assignmentRules" WHERE "ownerId"=$1 ORDER BY id'),
+    presence: await read('SELECT "memberId","ticketId" FROM "ticketPresence" WHERE "ownerId"=$1 ORDER BY 1,2'),
+    members: await read(
+      'SELECT id,role,status,"customerCompanyId","companyAccess" FROM members WHERE "ownerId"=$1 ORDER BY id',
+    ),
+    articles: await read('SELECT id,title,body FROM articles WHERE "ownerId"=$1 ORDER BY id'),
+    assets: await read('SELECT id,name,"companyId",archived FROM "customerAssets" WHERE "ownerId"=$1 ORDER BY id'),
+  };
+}
+
+try {
+  await seed(A);
+  await seed(B);
+  const untouchedB = await fingerprint(B);
+  const allTicketsOf = s => sorted(Object.values(s.tickets));
+
+  await isolationCase('workspace-url-membership', async () => {
+    const agentA = A.actors.agent;
+    const resolved = await resolveWorkspaceAccess(
+      { userId: agentA.userId },
+      request(A.organizationId),
+      { allowSecuritySetup: true },
+      database,
+    );
+    assert.equal(resolved.ownerId, A.ownerId);
+    assert.equal(resolved.role, 'agent');
+    // The URL chooses the scope, never the identity: a member of A asking for B is refused before any read.
+    await assert.rejects(
+      resolveWorkspaceAccess(
+        { userId: agentA.userId },
+        request(B.organizationId),
+        { allowSecuritySetup: true },
+        database,
+      ),
+      deniedWith(403),
+    );
+    // A platform operator without membership has no content access to either workspace.
+    for (const s of [A, B])
+      await assert.rejects(
+        resolveWorkspaceAccess({ userId: `qa-iso-operator-${run}` }, request(s.organizationId), {}, database),
+        deniedWith(403),
+      );
+  });
+
+  await isolationCase('staff-sees-own-workspace-only', async () => {
+    for (const [s, other] of [
+      [A, B],
+      [B, A],
+    ])
+      for (const key of ['admin', 'agent']) {
+        const page = await getTicketPage(s.actors[key], query({}));
+        assert.deepEqual(ids(page.items), allTicketsOf(s), `${s.label}.${key}`);
+        assert.ok(!JSON.stringify(page).includes(other.marker));
+      }
+  });
+
+  await isolationCase('tickets-by-id', async () => {
+    for (const key of ['admin', 'agent', 'own1', 'manager1'])
+      for (const ticket of Object.values(B.tickets))
+        await assert.rejects(getTicket(A.actors[key], ticket), deniedWith(404), `A.${key} → B#${ticket}`);
+    assert.equal((await getTicket(A.actors.agent, A.tickets.own1)).id, A.tickets.own1);
+  });
+
+  await isolationCase('ticket-mutation-gate', async () => {
+    const agentA = A.actors.agent;
+    await assert.rejects(patchTicket(agentA, B.tickets.own1, { status: 'resolved' }), deniedWith(404));
+    await assert.rejects(patchTicket(A.actors.admin, B.tickets.own2, { priority: 'urgent' }), deniedWith(404));
+    await assert.rejects(patchTicket(agentA, B.tickets.manager1, { expectedVersion: 0 }, true), deniedWith(404));
+    await assert.rejects(
+      database.transaction(tx => lockTicket(tx, agentA, B.tickets.noCompany)),
+      deniedWith(404),
+    );
+    // Inside one workspace the same gate keeps a client's view: a stale role cannot patch.
+    await assert.rejects(patchTicket(A.actors.own1, A.tickets.manager1, { status: 'resolved' }), deniedWith(403));
+  });
+
+  await isolationCase('ticket-search-and-counts', async () => {
+    const agentA = A.actors.agent;
+    assert.equal((await getTicketPage(agentA, query({ q: B.marker }))).total, 0);
+    assert.equal((await getTicketPage(agentA, query({ q: A.marker }))).total, 4);
+    const counts = await getTicketCounts(agentA);
+    assert.equal(counts.all, 4);
+    const feed = await getTicketFeed(agentA);
+    assert.deepEqual(ids(feed.tickets), allTicketsOf(A));
+    assert.ok(!JSON.stringify(feed).includes(B.marker));
+    const contacts = await getContactPage(A.actors.admin, 50);
+    const emails = contacts.items.map(item => item.email);
+    for (const actor of Object.values(B.actors)) assert.ok(!emails.includes(actor.member.email));
+    assert.ok(!JSON.stringify(contacts).includes(B.marker));
+  });
+
+  await isolationCase('messages-and-conversation', async () => {
+    const agentA = A.actors.agent;
+    await assert.rejects(getConversationPage(agentA, B.tickets.own1), deniedWith(404));
+    await assert.rejects(getMessageContext(agentA, B.tickets.own1, B.messages.own1), deniedWith(404));
+    // A real ticket of A paired with a message id of B finds nothing.
+    await assert.rejects(getMessageContext(agentA, A.tickets.own1, B.messages.own1), deniedWith(404));
+    await assert.rejects(
+      searchTicketMessages(agentA, B.tickets.own1, { q: 'mensaje', cursor: null, limit: 10 }),
+      deniedWith(404),
+    );
+    assert.equal(
+      (await searchTicketMessages(agentA, A.tickets.own1, { q: B.marker, cursor: null, limit: 10 })).total,
+      0,
+    );
+    // Inside A, a client never reads another person's conversation nor an internal note.
+    await assert.rejects(getConversationPage(A.actors.own1, A.tickets.manager1), deniedWith(404));
+    await assert.rejects(getMessageContext(A.actors.own1, A.tickets.own1, A.messages.note), deniedWith(404));
+  });
+
+  await isolationCase('attachments-by-id', async () => {
+    const before = storageReads;
+    for (const key of ['admin', 'agent', 'own1', 'manager1']) {
+      await assert.rejects(downloadAttachment(A.actors[key], B.attachments.own1, database, storage), deniedWith(404));
+      await assert.rejects(previewAttachment(A.actors[key], B.attachments.own1, database, storage), deniedWith(404));
+    }
+    await assert.rejects(downloadAttachment(A.actors.own2, A.attachments.own1, database, storage), deniedWith(404));
+    assert.equal(storageReads, before, 'Un adjunto denegado nunca se lee del almacenamiento privado.');
+    await assert.rejects(getTicketFiles(A.actors.agent, B.tickets.own1, new URLSearchParams()), deniedWith(404));
+    const own = await downloadAttachment(A.actors.own1, A.attachments.own1, database, storage);
+    assert.equal(Buffer.from(await own.arrayBuffer()).toString(), `${A.marker} archivo`);
+  });
+
+  await isolationCase('presence', async () => {
+    await pool.query(
+      'INSERT INTO "ticketPresence"("ownerId","ticketId","memberId","tabId",activity,"updatedAt","expiresAt") VALUES($1,$2,$3,$4,\'viewing\',$5,$6)',
+      [
+        B.ownerId,
+        B.tickets.own1,
+        B.actors.agent.member.id,
+        randomUUID(),
+        now,
+        new Date(Date.now() + 60000).toISOString(),
+      ],
+    );
+    await assert.rejects(readTicketPresence(database, A.actors.agent, B.tickets.own1), deniedWith(404));
+    await assert.rejects(
+      heartbeatTicketPresence(database, A.actors.agent, B.tickets.own1, { tabId: randomUUID(), activity: 'viewing' }),
+      deniedWith(404),
+    );
+    const mine = await readTicketPresence(database, A.actors.agent, A.tickets.own1);
+    assert.ok(!JSON.stringify(mine).includes(B.marker));
+    assert.equal(
+      (await pool.query('SELECT count(*)::int AS n FROM "ticketPresence" WHERE "ownerId"=$1', [A.ownerId])).rows[0].n,
+      0,
+    );
+    await pool.query('DELETE FROM "ticketPresence" WHERE "ownerId"=$1', [B.ownerId]);
+  });
+
+  await isolationCase('saved-views', async () => {
+    const agentA = A.actors.agent;
+    assert.ok(!(await savedTicketViews(agentA)).some(view => view.id === B.view));
+    await assert.rejects(saveTicketView(agentA, { name: 'Ajena', filters: {} }, B.view, 0), deniedWith(404));
+    await assert.rejects(deleteTicketView(agentA, B.view, 0), deniedWith(409));
+    // Even inside A, another member's personal view is not reachable by id.
+    await assert.rejects(deleteTicketView(A.actors.admin, A.view, 0), deniedWith(409));
+  });
+
+  await isolationCase('assignment-rules-and-availability', async () => {
+    const adminA = A.actors.admin,
+      rule = { name: 'QA ajena', customerCompanyId: null, department: null, enabled: false, position: 100 };
+    assert.deepEqual(
+      (await listAssignmentRules(adminA)).map(item => item.id),
+      [A.rule],
+    );
+    await assert.rejects(
+      createAssignmentRule(adminA, { ...rule, agentMemberIds: [B.actors.agent.member.id] }),
+      deniedWith(400),
+    );
+    await assert.rejects(
+      createAssignmentRule(adminA, {
+        ...rule,
+        customerCompanyId: B.companies[0],
+        agentMemberIds: [A.actors.agent.member.id],
+      }),
+      deniedWith(400),
+    );
+    await assert.rejects(updateAssignmentRule(adminA, B.rule, { enabled: false, expectedVersion: 0 }), deniedWith(404));
+    await assert.rejects(deleteAssignmentRule(adminA, B.rule, 0), deniedWith(404));
+    // agentAvailability.memberId is a global key without ownerId: a corrupted row that points a member of B at A
+    // must stay invisible to A and must not leak its values into B (reads join a."ownerId"=m."ownerId").
+    await pool.query(
+      'INSERT INTO "agentAvailability"("memberId","ownerId",available,capacity,version,"updatedAt") VALUES($1,$2,false,7,3,$3)',
+      [B.actors.agent.member.id, A.ownerId, now],
+    );
+    try {
+      const inA = await listAgentAvailability(adminA);
+      assert.deepEqual(
+        inA.map(item => item.memberId).sort(),
+        [A.actors.admin.member.id, A.actors.agent.member.id].sort(),
+      );
+      const inB = (await listAgentAvailability(B.actors.admin)).find(
+        item => item.memberId === B.actors.agent.member.id,
+      );
+      assert.equal(inB.capacity, 20);
+      assert.equal(inB.available, true);
+      assert.equal(inB.version, 0);
+    } finally {
+      await pool.query('DELETE FROM "agentAvailability" WHERE "memberId"=$1', [B.actors.agent.member.id]);
+    }
+  });
+
+  await isolationCase('agent-metrics', async () => {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const period = { ...parseMetricsQuery(new URLSearchParams()), includeTests: true };
+      const report = await getAgentMetrics(client, A.actors.admin, period);
+      const text = JSON.stringify(report);
+      assert.ok(!text.includes(B.marker) && !text.includes(B.ownerId));
+      await assert.rejects(
+        getAgentMetrics(client, A.actors.admin, { ...period, companyId: B.companies[0] }),
+        deniedWith(400),
+      );
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
+  await isolationCase('customer-companies-and-members', async () => {
+    const adminA = A.actors.admin;
+    assert.deepEqual((await getCustomerCompanies(adminA)).map(company => company.id).sort(), [...A.companies].sort());
+    await assert.rejects(getCustomerCompany(adminA, B.companies[0]), deniedWith(400));
+    // A body that carries a company id of B inside A is refused.
+    await assert.rejects(
+      validateMemberCompany(adminA, { role: 'client', customerCompanyId: B.companies[1], companyAccess: 'own' }),
+      deniedWith(400),
+    );
+    for (const actor of Object.values(B.actors))
+      await assert.rejects(getMember(adminA, actor.member.id), deniedWith(404));
+    assert.deepEqual(
+      (await getCustomerCompanies(A.actors.own2)).map(company => company.id),
+      [A.companies[1]],
+    );
+  });
+
+  await isolationCase('articles', async () => {
+    const agentA = A.actors.agent;
+    const page = await listLegacyKnowledge(agentA, {}, database);
+    assert.ok(page.items.some(item => item.id === A.article));
+    assert.ok(!page.items.some(item => item.id === B.article));
+    assert.equal((await listLegacyKnowledge(agentA, { q: B.marker }, database)).items.length, 0);
+    await assert.rejects(getLegacyKnowledge(agentA, B.article, database), deniedWith(404));
+  });
+
+  await isolationCase('equipment', async () => {
+    const agentA = A.actors.agent;
+    const inventory = JSON.stringify(await listEquipment(agentA));
+    assert.ok(inventory.includes(A.asset));
+    assert.ok(!inventory.includes(B.asset) && !inventory.includes(B.marker));
+    await assert.rejects(equipmentHistory(agentA, B.asset), deniedWith(404));
+  });
+
+  await isolationCase('client-own-scope', async () => {
+    const own = A.actors.own1;
+    assert.deepEqual(ids((await getTicketPage(own, query({}))).items), [A.tickets.own1]);
+    // Same company, other requester: an 'own' client never sees it.
+    await assert.rejects(getTicket(own, A.tickets.manager1), deniedWith(404));
+    assert.deepEqual(ids((await getTicketPage(A.actors.own2, query({}))).items), [A.tickets.own2]);
+    assert.equal((await getTicketPage(own, query({ q: 'nota interna' }))).total, 0);
+  });
+
+  await isolationCase('client-manager-scope', async () => {
+    const manager = A.actors.manager1;
+    assert.deepEqual(
+      ids((await getTicketPage(manager, query({}))).items),
+      sorted([A.tickets.own1, A.tickets.manager1]),
+    );
+    await assert.rejects(getTicket(manager, A.tickets.own2), deniedWith(404));
+    await assert.rejects(getTicket(manager, A.tickets.noCompany), deniedWith(404));
+    assert.deepEqual(
+      (await getCustomerCompanies(manager)).map(company => company.id),
+      [A.companies[0]],
+    );
+  });
+
+  await isolationCase('client-without-company', async () => {
+    const lonely = A.actors.noCompany;
+    assert.deepEqual(ids((await getTicketPage(lonely, query({}))).items), [A.tickets.noCompany]);
+    for (const key of ['own1', 'manager1', 'own2'])
+      await assert.rejects(getTicket(lonely, A.tickets[key]), deniedWith(404));
+  });
+
+  await isolationCase('access-rule-equivalence', async () => {
+    // canAccessTicket (TypeScript) and ticketAccessSql (SQL) must agree for every actor × ticket of both workspaces.
+    const rows = (
+      await pool.query(
+        'SELECT id,"ownerId","requesterMemberId","customerCompanyId" FROM tickets WHERE "ownerId"=ANY($1::text[]) ORDER BY id',
+        [owners],
+      )
+    ).rows;
+    assert.equal(rows.length, 8);
+    for (const s of [A, B])
+      for (const actor of Object.values(s.actors)) {
+        const scoped = ticketAccessSql(actor, 't', 1);
+        const visible = (
+          await pool.query(
+            `SELECT id FROM tickets t WHERE ${scoped.sql} AND t."ownerId"=ANY($${scoped.values.length + 1}::text[]) ORDER BY id`,
+            [...scoped.values, owners],
+          )
+        ).rows.map(row => row.id);
+        const expected = rows.filter(row => canAccessTicket(actor, row)).map(row => row.id);
+        assert.deepEqual(visible, expected, `${s.label}.${actor.key}`);
+        assert.ok(
+          visible.every(id => Object.values(s.tickets).includes(id)),
+          `${s.label}.${actor.key} ve otro workspace`,
+        );
+      }
+  });
+
+  await isolationCase('business-export', async () => {
+    const exported = await createBusinessExport(A.actors.admin, database, storage);
+    assert.equal(exported.organizationId, A.organizationId);
+    for (const table of exported.tables)
+      for (const row of table.rows)
+        if ('ownerId' in row) assert.equal(row.ownerId, A.ownerId, `${table.name} exporta filas de otro workspace`);
+    const text = JSON.stringify(exported);
+    assert.ok(!text.includes(B.ownerId) && !text.includes(B.marker) && !text.includes(B.organizationId));
+    assert.ok(exported.files.every(file => file.attachmentId !== B.attachments.own1));
+  });
+
+  await isolationCase('owner-unique-invariant', async () => {
+    // Several company checks filter by ownerId alone (e.g. lib/ticket-mutations.ts); that equals filtering by
+    // organizationId only because organizations."ownerId" is unique. Keep that invariant pinned.
+    await assert.rejects(
+      pool.query('INSERT INTO organizations(id,"ownerId",name,"createdAt") VALUES($1,$2,\'QA duplicado\',$3)', [
+        `qa-iso-dup-${run}`,
+        A.ownerId,
+        now,
+      ]),
+      error => error.code === '23505',
+    );
+  });
+
+  await isolationCase('live-membership-change', async () => {
+    // A manager moved to the other company keeps an old context in memory: every read must use the live row.
+    const stale = A.actors.manager1;
+    await pool.query('UPDATE members SET "customerCompanyId"=$1 WHERE id=$2 AND "ownerId"=$3', [
+      A.companies[1],
+      stale.member.id,
+      A.ownerId,
+    ]);
+    try {
+      assert.equal((await getTicketPage(stale, query({}))).total, 0);
+      await assert.rejects(getTicket(stale, A.tickets.own1), deniedWith(404));
+      await assert.rejects(downloadAttachment(stale, A.attachments.own1, database, storage), deniedWith(404));
+    } finally {
+      await pool.query('UPDATE members SET "customerCompanyId"=$1 WHERE id=$2 AND "ownerId"=$3', [
+        A.companies[0],
+        stale.member.id,
+        A.ownerId,
+      ]);
+    }
+  });
+
+  await isolationCase('other-workspace-unchanged', async () => {
+    assert.deepEqual(await fingerprint(B), untouchedB, 'Ningún intento desde A cambió datos de B.');
+  });
+
+  console.log(
+    JSON.stringify({ result: 'PASS', workspaces: 2, companiesPerWorkspace: 2, cases: passed, externalRequests: 0 }),
+  );
+} finally {
+  for (const table of [
+    'ticketPresence',
+    'agentAvailability',
+    'savedTicketViews',
+    'assignmentRules',
+    'attachments',
+    'messages',
+    'customerAssets',
+    'articles',
+    'tickets',
+    'members',
+    'customerCompanies',
+    'workspaceProfiles',
+    'organizations',
+  ])
+    await pool.query(`DELETE FROM "${table}" WHERE "ownerId"=ANY($1::text[])`, [owners]);
+  for (const table of ['organizations', 'members', 'tickets', 'messages', 'attachments'])
+    assert.equal(
+      (await pool.query(`SELECT count(*)::int AS n FROM "${table}" WHERE "ownerId"=ANY($1::text[])`, [owners])).rows[0]
+        .n,
+      0,
+      `Limpieza incompleta en ${table}`,
+    );
+  await pool.end();
+  await getPool().end();
+  console.log('Limpieza del aislamiento F0: PASS.');
+}
