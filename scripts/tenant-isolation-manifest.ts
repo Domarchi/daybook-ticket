@@ -9,7 +9,8 @@
  * `scripts/tenant-isolation.test.ts` falla si una ruta queda sin clasificar, sobra una entrada o falta un caso.
  */
 
-export type TenantRouteClass = 'workspace' | 'public' | 'platform-operator' | 'control-signed' | 'other';
+export const TENANT_ROUTE_CLASSES = ['workspace', 'public', 'platform-operator', 'control-signed', 'other'] as const;
+export type TenantRouteClass = (typeof TENANT_ROUTE_CLASSES)[number];
 export interface TenantRouteEntry {
   class: TenantRouteClass;
   /** Casos `isolationCase('…')` de la prueba de base de datos que ejercitan las funciones que usa esta ruta. */
@@ -344,6 +345,10 @@ export function tenantIsolationProblems(input: {
       continue;
     }
     const registered = input.registry.has(route);
+    if (!(TENANT_ROUTE_CLASSES as readonly string[]).includes(entry.class)) {
+      problems.push(`Clase desconocida para ${route}: ${entry.class}`);
+      continue;
+    }
     if (entry.class === 'workspace') {
       if (!registered && !(entry.ownUrl && route.startsWith('workspaces/[workspaceId]/')))
         problems.push(`Ruta por workspace fuera del registro y sin URL propia de workspace: ${route}`);
@@ -368,5 +373,41 @@ export function tenantIsolationProblems(input: {
   }
   for (const name of input.cases)
     if (!used.has(name)) problems.push(`Caso de base de datos sin ruta ni lista independiente: ${name}`);
+  return problems;
+}
+
+/** Listas congeladas en `scripts/tenant-isolation.test.ts`: cambiar cualquiera exige editar esa prueba. */
+export interface FrozenClassification {
+  /** Rutas `workspace` sin ningún caso. Exacta. */
+  pending: readonly string[];
+  /** Tope de `pending`: igual al largo de la lista; solo puede bajar. */
+  pendingCeiling: number;
+  /** Cada ruta fuera de la clase `workspace`, con su clase exacta. */
+  outsideWorkspace: Readonly<Record<string, string>>;
+}
+
+const isPending = (entry: TenantRouteEntry) =>
+  entry.class === 'workspace' && !entry.cases?.length && Boolean(entry.pending?.trim());
+
+export function frozenClassificationProblems(
+  manifest: Record<string, TenantRouteEntry>,
+  frozen: FrozenClassification,
+): string[] {
+  const problems: string[] = [];
+  if (frozen.pending.length > frozen.pendingCeiling)
+    problems.push(`La lista pending creció por encima del tope: ${frozen.pending.length} > ${frozen.pendingCeiling}`);
+  else if (frozen.pending.length < frozen.pendingCeiling)
+    problems.push(`El tope de pending tiene holgura: baja pendingCeiling a ${frozen.pending.length}`);
+  const pending = new Set(frozen.pending);
+  for (const [route, entry] of Object.entries(manifest)) {
+    if (isPending(entry) && !pending.has(route)) problems.push(`Ruta pending fuera de la lista congelada: ${route}`);
+    if (entry.class !== 'workspace' && frozen.outsideWorkspace[route] !== entry.class)
+      problems.push(`Ruta fuera de workspace no congelada o con otra clase: ${route} (${entry.class})`);
+  }
+  for (const route of frozen.pending)
+    if (!manifest[route] || !isPending(manifest[route]))
+      problems.push(`Ruta congelada como pending que ya no lo es (quítala y baja el tope): ${route}`);
+  for (const [route, kind] of Object.entries(frozen.outsideWorkspace))
+    if (manifest[route]?.class !== kind) problems.push(`Ruta congelada como ${kind} que ya no lo es: ${route}`);
   return problems;
 }

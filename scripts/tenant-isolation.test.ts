@@ -13,10 +13,138 @@ import {
   ROUTE_INDEPENDENT_CASES,
   TENANT_ISOLATION_MANIFEST,
   declaredIsolationCases,
+  frozenClassificationProblems,
   registeredWorkspaceRoutes,
   tenantIsolationProblems,
+  type FrozenClassification,
+  type TenantRouteEntry,
 } from './tenant-isolation-manifest';
 import { DATABASE_CHECKS } from './database-check-target.mjs';
+
+/**
+ * Lista CONGELADA (I-1 de la revisión de F0). Una ruta nueva no puede entrar como `pending` ni fuera de la clase
+ * `workspace` sin editar estas listas en el mismo PR, a la vista del revisor de seguridad.
+ * - `pending`: rutas por workspace sin ningún caso. Es exacta: al cubrir una, quítala de aquí y baja el tope.
+ * - `pendingCeiling`: solo puede bajar. Subirlo exige aprobación explícita del revisor de seguridad.
+ * - `outsideWorkspace`: cada ruta fuera de la clase `workspace`, con su clase exacta.
+ */
+const FROZEN: FrozenClassification = {
+  pendingCeiling: 76,
+  pending: [
+    'alerts',
+    'attachments',
+    'attachments/[id]',
+    'attachments/[id]/complete',
+    'attachments/cleanup',
+    'attachments/reserve',
+    'attachments/upload',
+    'automation/executions',
+    'automation/rules',
+    'automation/rules/[id]/versions',
+    'automation/settings',
+    'automation/simulate',
+    'contact-phone',
+    'email-inbound',
+    'email-inbound/[id]/retry',
+    'equipment/import',
+    'equipment/mine',
+    'equipment/mine/[id]',
+    'escalations',
+    'evolution/features',
+    'fulfillments',
+    'fulfillments/mine',
+    'knowledge',
+    'knowledge/[id]',
+    'knowledge/[id]/publications',
+    'knowledge/[id]/review',
+    'knowledge/suggestions',
+    'members/[id]/erase',
+    'members/[id]/invite',
+    'members/[id]/password-reset',
+    'members/access-requests',
+    'members/access-requests/decisions',
+    'members/import',
+    'members/invitations',
+    'notifications',
+    'notifications/process',
+    'notifications/settings',
+    'organization/catalog',
+    'push',
+    'push/diagnostics',
+    'push/receipt',
+    'push/test',
+    'reports/company',
+    'reports/monthly',
+    'reports/monthly/[id]',
+    'reports/monthly/[id]/download',
+    'satisfaction',
+    'saved-replies',
+    'saved-replies/[id]',
+    'security',
+    'security/audit',
+    'security/health',
+    'security/policy',
+    'security/sessions',
+    'service-context',
+    'service-context/[resource]/[id]',
+    'service-context/assets/[id]/tickets',
+    'service-context/contracts/[id]/documents',
+    'service-policies',
+    'service-policies/[scope]',
+    'settings',
+    'settings/logo',
+    'task-templates',
+    'ticket-tasks/[id]',
+    'tickets/[id]/equipment',
+    'tickets/[id]/followers',
+    'tickets/[id]/fulfillment',
+    'tickets/[id]/fulfillment/receipt',
+    'tickets/[id]/organization',
+    'tickets/[id]/progress',
+    'tickets/[id]/relations',
+    'tickets/[id]/service-context',
+    'tickets/[id]/task-templates',
+    'tickets/[id]/tasks',
+    'tickets/classify',
+    'workspace',
+  ],
+  outsideWorkspace: {
+    'access-requests/intake': 'public',
+    'account/push': 'other',
+    'account/security': 'other',
+    'account/security/sessions': 'other',
+    assistant: 'other',
+    'assistant/summary': 'other',
+    'assistant/tickets/[id]/draft': 'other',
+    'assistant/tickets/[id]/recap': 'other',
+    'assistant/tickets/[id]/suggestions': 'other',
+    'auth/[...all]': 'public',
+    backups: 'platform-operator',
+    'backups/schedule': 'platform-operator',
+    'backups/schedule/[id]/download': 'platform-operator',
+    'control/accounts': 'control-signed',
+    'control/accounts/email': 'control-signed',
+    'control/accounts/resend': 'control-signed',
+    'control/jobs': 'control-signed',
+    'control/ping': 'control-signed',
+    demo: 'other',
+    health: 'public',
+    'internal/automation-tick': 'other',
+    'internal/backup-tick': 'other',
+    'internal/inbound-tick': 'other',
+    'internal/notification-tick': 'other',
+    'internal/service-context-tick': 'other',
+    'operator/workspaces': 'platform-operator',
+    'operator/workspaces/[id]': 'platform-operator',
+    preferences: 'other',
+    setup: 'public',
+    'webhooks/resend': 'other',
+    'webhooks/resend/inbound': 'other',
+    workspaces: 'other',
+    'workspaces/[workspaceId]/[...path]': 'other',
+    'workspaces/invitations/accept': 'other',
+  },
+};
 
 const root = join(import.meta.dirname, '..');
 const apiRoot = join(root, 'app', 'api');
@@ -44,6 +172,12 @@ const real = () => ({
 test('every API route is classified, registry and manifest agree, and every case exists', () => {
   assert.ok(routes.length >= 100, `Se esperaban las rutas reales de app/api; hay ${routes.length}.`);
   assert.deepEqual(tenantIsolationProblems(real()), []);
+});
+
+test('pending and non-workspace routes match the frozen lists exactly', () => {
+  assert.equal(FROZEN.pending.length, 76);
+  assert.equal(Object.keys(FROZEN.outsideWorkspace).length, 34);
+  assert.deepEqual(frozenClassificationProblems(TENANT_ISOLATION_MANIFEST, FROZEN), []);
 });
 
 test('the registry parser sees every reviewed import and its dispatch pattern', () => {
@@ -136,6 +270,64 @@ test('a registry pattern that does not dispatch its own import fails', () => {
 test('a non-workspace route without justification fails', () => {
   const manifest = { ...TENANT_ISOLATION_MANIFEST, health: { class: 'public' as const, justification: ' ' } };
   assert.deepEqual(tenantIsolationProblems({ ...real(), manifest }), ['Ruta health (public) sin justificación.']);
+});
+
+// The frozen lists must bite too (in memory only): a new route cannot slip in as pending, public, other or a new class.
+const frozen = (manifest: Record<string, TenantRouteEntry>, lists: FrozenClassification = FROZEN) =>
+  frozenClassificationProblems(manifest, lists);
+
+test('a new route classified as pending is not in the frozen list and fails', () => {
+  const manifest = { ...TENANT_ISOLATION_MANIFEST, 'reports/matrix': { class: 'workspace' as const, pending: 'x' } };
+  assert.deepEqual(frozen(manifest), ['Ruta pending fuera de la lista congelada: reports/matrix']);
+});
+
+test('a covered route that falls back to pending fails', () => {
+  const manifest = { ...TENANT_ISOLATION_MANIFEST, tickets: { class: 'workspace' as const, pending: 'Más tarde.' } };
+  assert.deepEqual(frozen(manifest), ['Ruta pending fuera de la lista congelada: tickets']);
+});
+
+for (const kind of ['public', 'other', 'control-signed', 'platform-operator', 'nueva'] as const)
+  test(`a new route classified as ${kind} is not in the frozen list and fails`, () => {
+    const entry = { class: kind, justification: 'Una frase cualquiera.' } as unknown as TenantRouteEntry;
+    const manifest = { ...TENANT_ISOLATION_MANIFEST, 'reports/matrix': entry };
+    assert.deepEqual(frozen(manifest), [
+      `Ruta fuera de workspace no congelada o con otra clase: reports/matrix (${kind})`,
+    ]);
+  });
+
+test('an unknown route class fails the base check too', () => {
+  const entry = { class: 'nueva', justification: 'Una frase cualquiera.' } as unknown as TenantRouteEntry;
+  const problems = tenantIsolationProblems({ ...real(), manifest: { ...TENANT_ISOLATION_MANIFEST, health: entry } });
+  assert.deepEqual(problems, ['Clase desconocida para health: nueva']);
+});
+
+test('moving a frozen non-workspace route to another class fails', () => {
+  const manifest = {
+    ...TENANT_ISOLATION_MANIFEST,
+    preferences: { class: 'public' as const, justification: 'Ahora pública.' },
+  };
+  assert.deepEqual(frozen(manifest), [
+    'Ruta fuera de workspace no congelada o con otra clase: preferences (public)',
+    'Ruta congelada como other que ya no lo es: preferences',
+  ]);
+});
+
+test('the pending ceiling can only go down', () => {
+  const grown = { ...FROZEN, pending: [...FROZEN.pending, 'reports/matrix'] };
+  const manifest = { ...TENANT_ISOLATION_MANIFEST, 'reports/matrix': { class: 'workspace' as const, pending: 'x' } };
+  assert.deepEqual(frozen(manifest, grown), ['La lista pending creció por encima del tope: 77 > 76']);
+  // Covering a pending route must also shrink the list and lower the ceiling: no slack is left for a later one.
+  const covered = { ...TENANT_ISOLATION_MANIFEST, alerts: { class: 'workspace' as const, cases: ['tickets-by-id'] } };
+  assert.deepEqual(frozen(covered), ['Ruta congelada como pending que ya no lo es (quítala y baja el tope): alerts']);
+  const shrunk = { ...FROZEN, pending: FROZEN.pending.filter(route => route !== 'alerts') };
+  assert.deepEqual(frozen(covered, shrunk), ['El tope de pending tiene holgura: baja pendingCeiling a 75']);
+  assert.deepEqual(frozen(covered, { ...shrunk, pendingCeiling: 75 }), []);
+});
+
+test('a frozen non-workspace route that disappears from its class fails', () => {
+  const manifest: Record<string, TenantRouteEntry> = { ...TENANT_ISOLATION_MANIFEST };
+  delete manifest.health;
+  assert.deepEqual(frozen(manifest), ['Ruta congelada como public que ya no lo es: health']);
 });
 
 test('a database case that no route or route-independent list references fails', () => {

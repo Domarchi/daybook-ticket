@@ -22,6 +22,7 @@ Daybook Ticket atiende a muchas empresas en una sola base de datos. Este documen
 
 - `scripts/tenant-isolation-manifest.ts` clasifica **cada** `app/api/**/route.ts`: `workspace` (con casos o motivo `pending`), `public`, `platform-operator`, `control-signed` u `other` (con justificación).
 - `scripts/tenant-isolation.test.ts` (en `npm run test:unit`, sin base) falla si una ruta queda sin clasificar, sobra una entrada, una ruta registrada no es `workspace`, un patrón del registro no despacha su propia ruta o un caso nombrado no existe.
+- La misma prueba **congela** la lista exacta de rutas `pending` y de rutas fuera de `workspace` (con su clase). Una ruta nueva no puede entrar como `pending`, `public`, `other` ni con una clase nueva sin editar esa lista en el mismo PR. El tope `pendingCeiling` debe ser igual al largo de la lista y **solo puede bajar**: al cubrir una ruta se quita de la lista y se baja el tope. Subirlo exige aprobación explícita del revisor de seguridad.
 - `scripts/check-tenant-isolation-database.mjs` (en `DATABASE_CHECKS`, solo en el CI de base) siembra dos workspaces con dos customerCompanies cada uno y ejecuta las funciones reales de `lib` con ids cruzados.
 
 ## Cómo agregar un caso al manifiesto
