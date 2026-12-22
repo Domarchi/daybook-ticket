@@ -27,6 +27,7 @@ Con el estilo Daybook los correos siguen siendo los de la familia, y la página 
 - **El correo para restablecer la contraseña** es siempre el de Daybook: la cuenta de una persona es una sola aunque pertenezca a varios espacios.
 - **La entrada común** (`/login`, sin dirección de espacio) es siempre la de Daybook.
 - **El primer espacio** comparte su dirección (`/`) con la entrada común, así que no tiene una página de ingreso propia que marcar. Sus correos y sus invitaciones sí llevan su marca.
+- **Los comunicados del Centro de control** (#154) conservan el aspecto Daybook: los envía Daybook a sus clientes, no la empresa a los suyos, así que no toman la marca del espacio aunque esté en estilo corporativo.
 - **Los correos ya enviados** conservan el aspecto con que salieron; un reintento no los vuelve a redactar.
 - **Las invitaciones que se envían desde el formulario de registro** (el borrador que arma el Apps Script) todavía usan el correo de la familia.
 
@@ -38,6 +39,8 @@ Hay dos caminos hacia la página de ingreso de una empresa, y no son igual de pr
 2. **La dirección del espacio** (`/w/<espacio>`). Cualquiera puede escribirla. Por eso la marca aparece ahí solo si un administrador enciende **«Mostrar la marca en la página de ingreso»**. Apagada (como viene), la página es la de Daybook, igual que para una dirección que no existe: no revela que el espacio existe ni de quién es.
 
 Encendida, un visitante sin cuenta ve el nombre, el color y el logo de la empresa. Nada más: ni personas, ni tickets, ni si un correo tiene cuenta.
+
+La página decide primero si muestra la marca y solo entonces lee el logo (hasta 200 KB). Apagada, un espacio con logo cuesta lo mismo que uno sin logo o que una dirección que no existe: el tiempo de respuesta no delata el logo y nadie puede forzar lecturas del logo sin sesión. Ver `loginCompany` en `lib/brand-identity.ts` y `scripts/marca-ingreso-logo.test.ts`.
 
 ## El logo en los correos
 

@@ -25,6 +25,18 @@ Daybook Ticket atiende a muchas empresas en una sola base de datos. Este documen
 - La misma prueba **congela** la lista exacta de rutas `pending` y de rutas fuera de `workspace` (con su clase). Una ruta nueva no puede entrar como `pending`, `public`, `other` ni con una clase nueva sin editar esa lista en el mismo PR. El tope `pendingCeiling` debe ser igual al largo de la lista y **solo puede bajar**: al cubrir una ruta se quita de la lista y se baja el tope. Subirlo exige aprobación explícita del revisor de seguridad.
 - `scripts/check-tenant-isolation-database.mjs` (en `DATABASE_CHECKS`; corre **solo** en la base desechable del CI, `assert.ok(databaseCi)`, sin rama QA) siembra dos workspaces con dos customerCompanies cada uno y ejecuta las funciones reales de `lib` con ids cruzados.
 
+## Lecturas por espacio fuera del manifiesto: `/login`
+
+La página de ingreso (`app/login/page.tsx`) lee datos de un espacio **sin sesión**: `organizations` (id, `ownerId`, nombre), `settings` (la marca) y `workspaceLogos` (el logo). Es una página, no una ruta de `app/api/**`, así que el manifiesto no la clasifica y `tenant-isolation.test.ts` no la vigila. La protegen estas reglas, todas en `lib/brand-identity.ts` (`loginCompany`) y `lib/login-brand.ts` (`loginBrandShown`, `loginBrand`):
+
+- **Dos únicas puertas.** Por invitación: el espacio sale del `ownerId` de una invitación vigente (`readInvitation`: token de 64 hex, hash, no vencida, no aceptada, miembro `invited`). Por dirección: el id sale de `return_to=/w/<id>` ya saneado (`safeTicketReturnPath`, `workspaceIdFromPath`) y se valida con su patrón antes de consultar.
+- **Solo lectura y solo la identidad pública.** Se leen nombre, color, estilo, barra, crédito y logo. Nunca personas, tickets ni cuentas.
+- **Se decide antes de leer el logo.** Por dirección, la marca se muestra solo si el espacio es corporativo, un administrador encendió «Mostrar la marca en la página de ingreso» y no es la entrada común (`daybook`). Si no, la respuesta es la misma que para un espacio inexistente y `workspaceLogos` no se consulta. Así el tiempo no revela qué espacios tienen logo y un visitante no puede forzar lecturas de hasta 200 KB.
+- **Lo que queda:** la fila de `organizations`/`settings` se lee siempre por dirección (hace falta para decidir). Es una sola consulta por clave, exista o no el espacio, y su resultado no cambia la página cuando la marca está apagada.
+- **Pruebas:** `scripts/marca-ingreso-logo.test.ts` (no se consulta `workspaceLogos` cuando la marca no se muestra) y `scripts/marca-ingreso-correos.test.ts` (qué se muestra y que la página solo usa `loginCompany`).
+
+Toda lectura nueva sin sesión de datos por espacio debe pasar por esas funciones o documentarse aquí con su protección.
+
 ## Cómo agregar un caso al manifiesto
 
 1. Crea la ruta y regístrala si es por workspace. La prueba unitaria fallará: «Ruta sin clasificar».
