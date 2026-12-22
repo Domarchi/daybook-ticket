@@ -340,7 +340,7 @@ test('F0b canary: every listed lib read runs as each actor of A, never returns B
   const declared = [...body.matchAll(/canary\(\s*'([A-Za-z]+)'/g)].map(match => match[1]);
   assert.deepEqual(declared, [...CANARY_READS]);
   // m-3 (revisión F0b r1): the exact number, not a floor. Removing a read means editing this line in the same PR.
-  assert.equal(CANARY_READS.length, 83, `Lecturas del canario: ${CANARY_READS.length}`);
+  assert.equal(CANARY_READS.length, 84, `Lecturas del canario: ${CANARY_READS.length}`);
   for (const name of CANARY_READS) assert.match(body, new RegExp(`\\b${name}\\(`), `El canario no llama ${name}`);
   // What stays out is explicit, reasoned and not also claimed as covered.
   for (const [name, reason] of Object.entries(CANARY_EXCLUDED)) {
@@ -407,6 +407,7 @@ test('F0b canary: aggregates are compared by exact value, not only by text', () 
   // At least the ticket counts, the departments and the metrics and reports.
   for (const name of [
     'getTicketCounts',
+    'getElevatedTickets',
     'getTicketDepartments',
     'getTicketFeed',
     'getAgentMetrics',
@@ -432,6 +433,13 @@ test('F0b canary: aggregates are compared by exact value, not only by text', () 
   );
   assert.match(body, /assert\.deepEqual\(\s*exact\.actual\(result, A\.actors\[key\]\),\s*expected,/);
   assert.match(body, /filter\(row => canAccessTicket\(actor, row\)\)/);
+  // Dashboard 1: the elevated filter of getTicketPage is read by value, A has open high/urgent tickets that differ by
+  // actor (and a resolved urgent one), and every card of the Resumen equals the total of the list it opens.
+  assert.match(body, /const elevatedQuery = query\(\{ queue: 'open', priority: 'elevated' \}\);/);
+  assert.match(body, /elevated: await getTicketPage\(actor, elevatedQuery\)/);
+  assert.match(body, /\['urgent', A\.tickets\.own2, A\.ownerId\]/);
+  assert.match(body, /assert\.equal\(all\.total, counts\[field\]/);
+  assert.match(body, /"dueAt"=\$5,priority=\$6 WHERE id=\$7 AND "ownerId"=\$8/, 'removeCanary restaura la prioridad');
   // B is distinguishable in aggregates: its own department with its marker, other states and an assignee A lacks.
   assert.match(databaseSource, /own1: \{ department: `\$\{s\.marker\} depto`/);
   assert.match(databaseSource, /status: 'resolved' \}/);

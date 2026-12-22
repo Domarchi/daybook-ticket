@@ -2,6 +2,7 @@
 import { workspaceStorageKey } from '@/lib/workspace-client';
 import { isTicketQueue } from '@/lib/ticket-status';
 import { isCategoryFilter } from '@/lib/ticket-category-model';
+import { isTicketPriorityFilter } from '@/lib/ticket-search-query';
 import { useState } from 'react';
 export type TeamFilters = {
   company: string;
@@ -32,7 +33,7 @@ export function normalizeTeamFilters(value: unknown): TeamFilters {
     category: isCategoryFilter(text('category')) ? text('category') : 'all',
     // "open" and "pending" belonged to the old three states; "all" shows every state.
     queue: isTicketQueue(queue) && queue !== 'open' && queue !== 'pending' ? queue : 'all',
-    priority: ['all', 'low', 'normal', 'high', 'urgent'].includes(priority) ? priority : 'all',
+    priority: isTicketPriorityFilter(priority) ? priority : 'all',
   };
 }
 function read(memberId: string): TeamFilters {

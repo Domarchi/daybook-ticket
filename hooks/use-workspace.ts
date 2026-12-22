@@ -23,7 +23,15 @@ const EMPTY: Workspace = {
 export type ConnectionStatus = 'connecting' | 'live' | 'reconnecting' | 'offline';
 type Feed = Pick<
   Workspace,
-  'viewer' | 'tickets' | 'messages' | 'alerts' | 'alertsPage' | 'ticketCounts' | 'ticketDepartments' | 'ticketPage'
+  | 'viewer'
+  | 'tickets'
+  | 'messages'
+  | 'alerts'
+  | 'alertsPage'
+  | 'ticketCounts'
+  | 'ticketDepartments'
+  | 'ticketPage'
+  | 'elevatedTickets'
 >;
 
 class ReadError extends Error {
