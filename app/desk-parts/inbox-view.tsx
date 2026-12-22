@@ -16,12 +16,23 @@ import {
   Lock,
   Plus,
   Search,
+  UserRound,
+  Users,
   Zap,
 } from 'lucide-react';
-import { type CSSProperties, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { useMediaQuery } from '@/hooks/use-media-query';
+import { useOverviewScope } from '@/hooks/use-overview-scope';
+import {
+  ELEVATED_CARD,
+  OVERVIEW_CARDS,
+  OVERVIEW_SCOPES,
+  overviewCount,
+  overviewFilters,
+  type OverviewScope,
+  type OverviewTarget,
+} from '../../lib/overview-cards';
 import { type Member, type Ticket, type Workspace } from '../../lib/types';
-import { MyAvailabilityPanel } from '../operations-settings';
 import { TicketPagination } from '../ticket-pagination';
 import { SavedViewPicker } from '../work-organization';
 import {
@@ -86,6 +97,35 @@ function BulkFinishButton({
     </button>
   );
 }
+/** How each card of the Resumen looks: the icon and colour of the Stat system, and its line under the number. */
+type CardLook = { icon: ReactNode; color: string; detail: (n: number, scope: OverviewScope) => string };
+const CARD_LOOK: Record<string, CardLook> = {
+  unassigned: {
+    icon: <Clock3 size={19} />,
+    color: 'amber',
+    detail: (n, scope) => {
+      // «Mis tickets» are assigned to me: none of them is waiting for a responsible.
+      if (scope === 'mine') return 'Tus tickets siempre tienen responsable';
+      return n ? 'Esperan un responsable' : 'Todo tiene responsable';
+    },
+  },
+  inprogress: { icon: <Inbox size={19} />, color: 'blue', detail: () => 'Con alguien trabajando en ellos' },
+  resolved: { icon: <CheckCircle2 size={19} />, color: 'green', detail: () => 'Tickets solucionados' },
+  overdue: {
+    icon: <Zap size={19} />,
+    color: 'danger',
+    detail: n => (n ? 'Necesitan tu atención' : 'Todo dentro del plazo'),
+  },
+};
+const EXTRA_QUEUES: Record<string, { label: string; count: string }> = {
+  mine: { label: 'Mis tickets', count: 'mine' },
+  overdue: { label: 'SLA vencido', count: 'overdue' },
+  open: { label: 'Activos', count: 'active' },
+};
+const SCOPE_ICONS: Record<OverviewScope, ReactNode> = {
+  mine: <UserRound size={16} aria-hidden="true" />,
+  all: <Users size={16} aria-hidden="true" />,
+};
 /** Closing is the step after solving (lib/ticket-status.ts), so it is offered only when every ticket is solved. */
 function closeQuestion(selected: number) {
   const one = selected === 1;
@@ -220,6 +260,16 @@ export function InboxView({
   useEffect(() => {
     if (listFocus) ticketPanel.current?.querySelector<HTMLElement>('.queue-tabs [aria-pressed="true"]')?.focus();
   }, [listFocus]);
+  const viewerId = data.viewer?.id ?? '';
+  const { scope, choose: chooseScope } = useOverviewScope(data.viewer?.id);
+  // A card (or «Ver en la bandeja») opens the inbox on its list with nothing else narrowing it: no search, no saved
+  // priority, company, agent, department or category. So the list totals exactly the number on the card.
+  const openOverviewList = (target: Pick<OverviewTarget, 'queue' | 'priority'>) => {
+    go('inbox');
+    setSearch('');
+    updateTeamFilters(overviewFilters(target, scope, viewerId));
+    setSelected([]);
+  };
   return (
     <>
       <div className="page-heading">
@@ -239,48 +289,45 @@ export function InboxView({
       </div>
       {/* The inbox's tabs already count each queue: the cards stay in «Resumen», so the list starts near the top. */}
       {view === 'overview' && (
-        <div className="stats">
-          <Stat
-            label="Sin asignar"
-            value={counts.unassigned}
-            icon={<Clock3 size={19} />}
-            detail={counts.unassigned ? 'Esperan un responsable' : 'Todo tiene responsable'}
-            color="amber"
-          />
-          <Stat
-            label="En proceso"
-            value={counts.inProgress}
-            icon={<Inbox size={19} />}
-            detail="Con alguien trabajando en ellos"
-            color="blue"
-          />
-          <Stat
-            label="Solucionados"
-            value={counts.resolved}
-            icon={<CheckCircle2 size={19} />}
-            detail="Tickets solucionados"
-            color="green"
-          />
-          <Stat
-            label="SLA vencido"
-            value={counts.overdue}
-            icon={<Zap size={19} />}
-            detail={counts.overdue ? 'Necesitan tu atención' : 'Todo dentro del plazo'}
-            color="danger"
-            onClick={() => {
-              // The card is the shortcut to the overdue queue, as «SLA vencido» in the rail.
-              go('inbox');
-              setQueue('overdue');
-              setSelected([]);
-            }}
-          />
-        </div>
+        <>
+          <div className="overview-scope" role="group" aria-label="Alcance del Resumen">
+            {OVERVIEW_SCOPES.map(option => (
+              <button
+                type="button"
+                key={option.value}
+                aria-pressed={scope === option.value}
+                onClick={() => chooseScope(option.value)}
+              >
+                {SCOPE_ICONS[option.value]}
+                {option.label}
+              </button>
+            ))}
+          </div>
+          {/* Each card opens its queue with the same number (lib/overview-cards.ts): a real button over the card. */}
+          <div className="stats">
+            {OVERVIEW_CARDS.map(card => (
+              <Stat
+                key={card.queue}
+                label={card.label}
+                value={overviewCount(counts, card, scope)}
+                icon={CARD_LOOK[card.queue].icon}
+                detail={CARD_LOOK[card.queue].detail(overviewCount(counts, card, scope), scope)}
+                color={CARD_LOOK[card.queue].color}
+                onClick={() => openOverviewList(card)}
+              />
+            ))}
+          </div>
+        </>
       )}
       {view === 'overview' ? (
-        <>
-          <MyAvailabilityPanel key={data.viewer!.id} memberId={data.viewer!.id} />
-          <Overview data={data} now={now} onOpen={openTicket} />
-        </>
+        <Overview
+          data={data}
+          now={now}
+          scope={scope}
+          elevatedTotal={overviewCount(counts, ELEVATED_CARD, scope)}
+          onOpen={openTicket}
+          onShowAll={() => openOverviewList(ELEVATED_CARD)}
+        />
       ) : (
         <div className="inbox-grid">
           <section className="ticket-panel" ref={ticketPanel}>
@@ -330,11 +377,13 @@ export function InboxView({
                   </span>
                 </button>
               ))}
-              {['mine', 'overdue'].includes(queue) && (
+              {/* Queues without a tab of their own, reached from the rail or the Resumen («Activos» is the link of
+                  «Prioridad alta»): shown pressed while they are the list. */}
+              {Object.hasOwn(EXTRA_QUEUES, queue) && (
                 <button className="active" aria-pressed="true">
-                  {queue === 'mine' ? 'Mis tickets' : 'SLA vencido'}
+                  {EXTRA_QUEUES[queue].label}
                   <span>
-                    <Cifra value={counts[queue as 'mine' | 'overdue']} />
+                    <Cifra value={counts[EXTRA_QUEUES[queue].count] ?? 0} />
                   </span>
                 </button>
               )}
@@ -400,6 +449,7 @@ export function InboxView({
                   }}
                 >
                   <option value="all">Todas las prioridades</option>
+                  <option value="elevated">Alta o urgente</option>
                   {Object.entries(PRIORITY).map(([k, v]) => (
                     <option value={k} key={k}>
                       {v}

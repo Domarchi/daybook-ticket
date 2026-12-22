@@ -15,6 +15,7 @@ import {
   LifeBuoy,
   Settings,
   SlidersHorizontal,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -41,6 +42,7 @@ export function Sidebar({
   go,
   counts,
   setQueue,
+  onOpenAvailability,
   isAdmin,
   data,
   viewerName,
@@ -59,6 +61,8 @@ export function Sidebar({
   go: (view: View) => void;
   counts: Record<string, number>;
   setQueue: (value: string) => void;
+  /** «Mi disponibilidad»: Configuración, at the availability card. */
+  onOpenAvailability: () => void;
   isAdmin: boolean;
   data: Workspace;
   viewerName: string;
@@ -221,6 +225,11 @@ export function Sidebar({
         <nav className="db-rail-nav" aria-label="Cuenta y ayuda">
           <hr className="db-rail-divider" />
           <RailLink view="account" current={view} go={go} icon={<Settings />} label="Configuración" />
+          {/* The direct way to pause or resume automatic assignment: it lives in Configuración, not in the Resumen. */}
+          <button type="button" className="db-rail-link" onClick={onOpenAvailability}>
+            <UserCheck size={18} aria-hidden="true" />
+            <span className="db-rail-link__label">Mi disponibilidad</span>
+          </button>
           {isAdmin && (
             <RailLink view="settings" current={view} go={go} icon={<SlidersHorizontal />} label="Ajustes del espacio" />
           )}

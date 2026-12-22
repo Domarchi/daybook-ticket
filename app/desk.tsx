@@ -305,6 +305,12 @@ export default function Desk({
   const openTicket = (ticket: Ticket) => {
     navigateDesk({ ticketId: ticket.id });
   };
+  // «Mi disponibilidad» in the rail: Configuración, scrolled to the availability card with focus on its heading.
+  const [availabilityFocus, setAvailabilityFocus] = useState(0);
+  const openAvailability = () => {
+    go('account');
+    setAvailabilityFocus(count => count + 1);
+  };
   const tickets = data.tickets;
   const counts: Record<string, number> = {
     ...(data.ticketCounts ?? {
@@ -316,6 +322,11 @@ export default function Desk({
       closed: 0,
       mine: 0,
       overdue: 0,
+      elevated: 0,
+      mineInProgress: 0,
+      mineResolved: 0,
+      mineOverdue: 0,
+      mineElevated: 0,
     }),
   };
   const feedKey = data.alertsPage?.snapshotAt;
@@ -574,6 +585,7 @@ export default function Desk({
         go={go}
         counts={counts}
         setQueue={setQueue}
+        onOpenAvailability={openAvailability}
         isAdmin={isAdmin}
         data={data}
         viewerName={viewerName}
@@ -700,6 +712,7 @@ export default function Desk({
                 onChooseTheme={theme => void themePreference.choose(theme)}
                 onSignOut={askSignOut}
                 go={go}
+                focusAvailability={availabilityFocus}
               />
             ) : view === 'inbox' || view === 'overview' ? (
               <InboxView

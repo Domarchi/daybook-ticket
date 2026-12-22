@@ -1,0 +1,140 @@
+// Dashboard, parte 1 (pantallas): las 4 tarjetas del Resumen son botones que abren su cola con el mismo número,
+// el alcance «Mis tickets» / «Todo el espacio», el bloque «Prioridad alta», y la limpieza: sin «Últimos tickets» ni
+// la disponibilidad en el Resumen (queda en Configuración, con acceso directo desde el riel).
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import {
+  ELEVATED_CARD,
+  OVERVIEW_CARDS,
+  OVERVIEW_SCOPES,
+  isOverviewScope,
+  overviewCount,
+  overviewFilters,
+} from '../lib/overview-cards';
+import { isTicketQueue } from '../lib/ticket-status';
+import { isTicketPriorityFilter } from '../lib/ticket-search-query';
+
+const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const counts = {
+  all: 20,
+  active: 12,
+  unassigned: 5,
+  inProgress: 7,
+  resolved: 6,
+  closed: 2,
+  mine: 4,
+  overdue: 3,
+  elevated: 4,
+  mineInProgress: 2,
+  mineResolved: 1,
+  mineOverdue: 1,
+  mineElevated: 1,
+};
+
+test('las 4 tarjetas llevan a las colas existentes, en orden, y el número es el de su cola', () => {
+  const routes = OVERVIEW_CARDS.map(card => [card.label, card.queue]);
+  assert.deepEqual(routes, [
+    ['Sin asignar', 'unassigned'],
+    ['En proceso', 'inprogress'],
+    ['Solucionados', 'resolved'],
+    ['SLA vencido', 'overdue'],
+  ]);
+  for (const card of [...OVERVIEW_CARDS, ELEVATED_CARD]) assert.ok(isTicketQueue(card.queue), card.queue);
+  const workspace = OVERVIEW_CARDS.map(card => overviewCount(counts, card, 'all'));
+  assert.deepEqual(workspace, [5, 7, 6, 3]);
+  // «Mis tickets»: what is assigned to me. Nothing of mine is unassigned.
+  const mine = OVERVIEW_CARDS.map(card => overviewCount(counts, card, 'mine'));
+  assert.deepEqual(mine, [0, 2, 1, 1]);
+  assert.equal(overviewCount(counts, ELEVATED_CARD, 'all'), 4);
+  assert.equal(overviewCount(counts, ELEVATED_CARD, 'mine'), 1);
+  // A feed without the new fields (an older server mid-deploy) reads 0, never NaN.
+  assert.equal(overviewCount({ unassigned: 2 }, ELEVATED_CARD, 'all'), 0);
+  assert.equal(overviewCount({}, OVERVIEW_CARDS[0], 'all'), 0);
+});
+
+test('el clic deja solo los filtros de la cola: la lista no arrastra filtros guardados que cambien el número', () => {
+  for (const card of OVERVIEW_CARDS) {
+    assert.deepEqual(overviewFilters(card, 'all', 'member-1'), {
+      queue: card.queue,
+      priority: 'all',
+      department: 'all',
+      category: 'all',
+      company: 'all',
+      agent: 'all',
+    });
+    assert.equal(overviewFilters(card, 'mine', 'member-1').agent, 'member-1');
+  }
+  const elevated = overviewFilters(ELEVATED_CARD, 'all', 'member-1');
+  assert.deepEqual(elevated, {
+    queue: 'open',
+    priority: 'elevated',
+    department: 'all',
+    category: 'all',
+    company: 'all',
+    agent: 'all',
+  });
+  assert.ok(isTicketPriorityFilter(elevated.priority));
+  assert.equal(overviewFilters(ELEVATED_CARD, 'mine', 'member-1').agent, 'member-1');
+});
+
+test('el alcance tiene dos opciones; «Mi equipo» queda para F4', () => {
+  assert.deepEqual(OVERVIEW_SCOPES, [
+    { value: 'mine', label: 'Mis tickets' },
+    { value: 'all', label: 'Todo el espacio' },
+  ]);
+  assert.ok(isOverviewScope('mine') && isOverviewScope('all'));
+  for (const value of ['team', '', null, 'ALL']) assert.ok(!isOverviewScope(value));
+});
+
+test('el Resumen: tarjetas con botón real, alcance con aria-pressed y sin disponibilidad ni «Últimos tickets»', () => {
+  const inbox = read('app/desk-parts/inbox-view.tsx'),
+    overview = read('app/desk-parts/overview.tsx'),
+    shared = read('app/desk-parts/shared.tsx');
+  assert.doesNotMatch(inbox, /MyAvailabilityPanel/);
+  assert.doesNotMatch(overview, /<h2>Últimos tickets<\/h2>|className="recent-row"|data\.tickets\.slice/);
+  assert.match(overview, /Distribución por departamento/);
+  assert.doesNotMatch(overview, /Por área/, '«Por área» necesita F1/F2');
+  // Every card opens its queue: a real button in the card (shared Stat), with its number and detail described.
+  assert.match(inbox, /OVERVIEW_CARDS\.map\(card => \(\s*<Stat/);
+  assert.match(inbox, /onClick=\{\(\) => openOverviewList\(card\)\}/);
+  assert.match(
+    shared,
+    /<button type="button" className="stat-card-link" onClick=\{onClick\} aria-describedby=\{described\}>/,
+  );
+  // The scope is a pair of toggle buttons.
+  assert.match(inbox, /role="group" aria-label="Alcance del Resumen"/);
+  assert.match(inbox, /aria-pressed=\{scope === option\.value\}/);
+  // «Prioridad alta» lists real links to each ticket and a link to the filtered inbox.
+  assert.match(overview, /<h2 id="prioridad-alta">Prioridad alta<\/h2>/);
+  assert.match(overview, /<DeskLink to=\{\{ ticketId: ticket\.id \}\}/);
+  assert.match(overview, /onShowAll/);
+});
+
+test('la disponibilidad queda en Configuración y el riel tiene el acceso directo', () => {
+  const account = read('app/desk-parts/account-view.tsx'),
+    sidebar = read('app/desk-parts/sidebar.tsx'),
+    desk = read('app/desk.tsx');
+  assert.match(
+    account,
+    /<MyAvailabilityPanel key=\{viewer\.id\} memberId=\{viewer\.id\} headingId=\{AVAILABILITY_HEADING\} \/>/,
+  );
+  assert.match(account, /const AVAILABILITY_HEADING = 'configuracion-disponibilidad';/);
+  assert.match(account, /heading\?\.focus\(\{ preventScroll: true \}\)/);
+  assert.match(
+    sidebar,
+    /<button type="button" className="db-rail-link" onClick=\{onOpenAvailability\}>[\s\S]*?Mi disponibilidad<\/span>/,
+  );
+  assert.match(desk, /onOpenAvailability=\{openAvailability\}/);
+});
+
+test('estilos del Resumen con tokens del sistema (claro y oscuro), foco visible y 44 px en el alcance', () => {
+  const css = read('app/adentro.css');
+  for (const rule of ['.overview-scope', '.priority-list', '.priority-row', '.overview-more'])
+    assert.ok(css.includes(rule), rule);
+  const block = css.slice(css.indexOf('/* ---- Resumen: alcance'), css.indexOf('/* ---- Piezas comunes'));
+  assert.ok(block.length > 0);
+  assert.doesNotMatch(block, /#[0-9a-f]{3,8}\b/i, 'sin colores sueltos: todo sale de @daybook/design');
+  assert.match(block, /:focus-visible/);
+  assert.match(block, /min-height: 44px/);
+});

@@ -217,6 +217,158 @@
   }
 }
 
+/* ---- Resumen: alcance, tarjetas que abren su cola y «Prioridad alta» (Dashboard, parte 1) ----
+   El alcance es un par de botones con aria-pressed pintados como el control segmentado de Configuración (44 px). Las
+   cuatro tarjetas son enlaces: el borde toma el color de su cifra al pasar. Todo con tokens, en claro y en oscuro. */
+.overview-scope {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: var(--db-space-4);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--db-radius-control);
+  background: var(--db-surface-subtle);
+}
+.overview-scope > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--db-space-2);
+  min-height: 44px;
+  padding: 0 var(--db-space-4);
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--db-text-meta);
+  font-weight: var(--db-weight-semibold);
+  cursor: pointer;
+}
+.overview-scope > button + button {
+  border-left: 1px solid var(--line);
+}
+.overview-scope > button:hover {
+  color: var(--ink);
+}
+.overview-scope > button[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: inset 0 -2px var(--accent);
+}
+.overview-scope > button:focus-visible {
+  outline: 2px solid var(--db-focus);
+  outline-offset: -3px;
+}
+.stat-card.is-link {
+  cursor: pointer;
+}
+.stat-card.is-link:hover {
+  border-color: var(--db-border-strong);
+}
+.stat-card.is-link.tone-amber:hover {
+  border-color: var(--db-warning);
+}
+.stat-card.is-link.tone-blue:hover {
+  border-color: var(--db-info);
+}
+.stat-card.is-link.tone-green:hover {
+  border-color: var(--db-success);
+}
+.stat-card.is-link.tone-danger:hover {
+  border-color: var(--db-danger);
+}
+.overview-departments {
+  grid-column: 1 / -1;
+}
+.priority-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.priority-list > li + li {
+  border-top: 1px solid var(--line);
+}
+.priority-row {
+  display: flex;
+  align-items: center;
+  gap: var(--db-space-3);
+  min-height: 44px;
+  padding: 14px 23px;
+  color: inherit;
+  text-decoration: none;
+}
+.priority-row:hover {
+  background: var(--db-surface-subtle);
+}
+.priority-row:focus-visible {
+  outline: 2px solid var(--db-focus);
+  outline-offset: -2px;
+}
+.priority-row-main {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.priority-row-main > strong {
+  overflow: hidden;
+  font-size: var(--db-text-caption);
+  font-weight: var(--db-weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.priority-row-main > strong > .ticket-number {
+  margin-right: var(--db-space-2);
+  color: var(--muted);
+}
+.priority-row-main > small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--db-text-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.priority-row-meta {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--db-space-2);
+}
+.priority-empty {
+  display: flex;
+  align-items: center;
+  gap: var(--db-space-2);
+  margin: 0;
+  padding: 20px 23px;
+}
+.overview-more {
+  display: flex;
+  justify-content: flex-end;
+  padding: 10px 23px;
+  border-top: 1px solid var(--line);
+}
+.overview-more > .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+@media (max-width: 750px) {
+  .overview-scope {
+    display: grid;
+  }
+  .priority-row {
+    flex-wrap: wrap;
+    padding: 14px 15px;
+  }
+  .priority-row-main {
+    flex-basis: 100%;
+  }
+  .overview-more {
+    padding: 6px 15px;
+  }
+}
+
 /* ---- Piezas comunes de @daybook/design 0.11 (movimiento.css y riel.css) ----
    La raya del riel, la cascada de la primera carga y los números que cambian se pintan como manda el paquete; acá
    solo va lo que Ticket necesita para alojarlas. */

@@ -2,11 +2,15 @@
 import { currentWorkspaceId } from '@/lib/workspace-client';
 import { workspaceHome } from '@/lib/workspace-model';
 import { LifeBuoy, LogOut } from 'lucide-react';
+import { useEffect } from 'react';
 import { type Workspace } from '../../lib/types';
 import { ROLE_LABELS } from '../access-panel';
 import { ThemeChoice, type ThemePreference } from '../evolution-controls';
+import { MyAvailabilityPanel } from '../operations-settings';
 import { SecurityCenter, SecurityHealthPanel } from '../security-center';
 import { PageTitle, View } from './shared';
+
+const AVAILABILITY_HEADING = 'configuracion-disponibilidad';
 
 /**
  * Configuración de la persona, como la de Parte Diario: Apariencia, Cuenta, Sesión y Ayuda. Es para todos los
@@ -23,6 +27,7 @@ export function AccountView({
   onChooseTheme,
   onSignOut,
   go,
+  focusAvailability = 0,
 }: {
   data: Workspace;
   viewerName: string;
@@ -32,8 +37,20 @@ export function AccountView({
   onChooseTheme: (theme: ThemePreference) => void;
   onSignOut: () => void;
   go: (view: View) => void;
+  /** Grows each time «Mi disponibilidad» is chosen in the rail: scroll to the card and focus its heading. */
+  focusAvailability?: number;
 }) {
   const viewer = data.viewer!;
+  useEffect(() => {
+    if (!focusAvailability) return;
+    // One frame later: the phone drawer that was just closed returns focus to ☰ first.
+    const frame = requestAnimationFrame(() => {
+      const heading = document.getElementById(AVAILABILITY_HEADING);
+      heading?.scrollIntoView({ block: 'start' });
+      heading?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusAvailability]);
   return (
     <div className="account-view">
       <PageTitle title="Configuración" />
@@ -69,6 +86,9 @@ export function AccountView({
           </div>
         </dl>
       </section>
+      {/* La disponibilidad para el reparto automático: salió del Resumen y vive aquí. «Mi disponibilidad» del riel
+          trae hasta esta tarjeta y deja el foco en su título. */}
+      <MyAvailabilityPanel key={viewer.id} memberId={viewer.id} headingId={AVAILABILITY_HEADING} />
       {/* La seguridad de la cuenta, tal como estaba en la vista «Seguridad». */}
       <SecurityCenter
         key={`security:${viewer.id}`}
