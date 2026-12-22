@@ -97,7 +97,11 @@ export async function runOperation<T>(
       return result;
     }
     const result = await work(tx, fresh);
-    await tx.query('UPDATE operations SET "resultJson"=$1 WHERE "operationId"=$2', [JSON.stringify(result), id]);
+    await tx.query('UPDATE operations SET "resultJson"=$1 WHERE "operationId"=$2 AND "ownerId"=$3', [
+      JSON.stringify(result),
+      id,
+      access.ownerId,
+    ]);
     return result;
   });
 }

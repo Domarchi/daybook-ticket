@@ -303,8 +303,8 @@ export async function dispatchDueCampaigns(
           );
         }
         await tx.query(
-          `UPDATE "controlCampaigns" SET status='sent',"startedAt"=$2,"finishedAt"=$2,"recipientCount"=$3,"updatedAt"=$2 WHERE id=$1`,
-          [campaign.id, stamp, plan.members.length],
+          `UPDATE "controlCampaigns" SET status='sent',"startedAt"=$2,"finishedAt"=$2,"recipientCount"=$3,"updatedAt"=$2 WHERE id=$1 AND "ownerId"=$4`,
+          [campaign.id, stamp, plan.members.length, ownerId],
         );
         return true;
       });
@@ -500,8 +500,8 @@ export async function cancelCampaign(database: Database, access: AccessContext, 
       [now, fresh.ownerId, `campaign:${campaign.id}:%`],
     );
     await tx.query(
-      `UPDATE "controlCampaigns" SET status='cancelled',"portalUntil"=CASE WHEN "portalUntil" IS NULL THEN NULL ELSE $2 END,"updatedAt"=$2 WHERE id=$1`,
-      [campaign.id, now],
+      `UPDATE "controlCampaigns" SET status='cancelled',"portalUntil"=CASE WHEN "portalUntil" IS NULL THEN NULL ELSE $2 END,"updatedAt"=$2 WHERE id=$1 AND "ownerId"=$3`,
+      [campaign.id, now, fresh.ownerId],
     );
     await recordControlAudit(tx, fresh, 'setting_changed', `campaign_cancelled:${campaign.id}`);
     return 'cancelled' as const;

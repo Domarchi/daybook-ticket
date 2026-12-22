@@ -255,8 +255,8 @@ export class PgAutomaticBackupRepository implements AutomaticBackupJobRepository
         // processing state forever. Its blob remains reserved until cleanup.
         if (run.status === 'processing') {
           await tx.query(
-            `UPDATE "automaticBackupRuns" SET status='failed',"errorCode"='attempts_exhausted',"updatedAt"=$2 WHERE id=$1`,
-            [run.id, now.toISOString()],
+            `UPDATE "automaticBackupRuns" SET status='failed',"errorCode"='attempts_exhausted',"updatedAt"=$2 WHERE id=$1 AND "ownerId"=$3`,
+            [run.id, now.toISOString(), access.ownerId],
           );
           run.status = 'failed';
         }
@@ -303,8 +303,8 @@ export class PgAutomaticBackupRepository implements AutomaticBackupJobRepository
         if (run)
           run = (
             await tx.query<AutomaticBackupRun>(
-              `UPDATE "automaticBackupRuns" SET status='processing',attempts=attempts+1,"errorCode"=NULL,"updatedAt"=$2 WHERE id=$1 RETURNING *`,
-              [run.id, timestamp],
+              `UPDATE "automaticBackupRuns" SET status='processing',attempts=attempts+1,"errorCode"=NULL,"updatedAt"=$2 WHERE id=$1 AND "ownerId"=$3 RETURNING *`,
+              [run.id, timestamp, access.ownerId],
             )
           ).rows[0];
         else

@@ -214,10 +214,11 @@ export async function correctInvitationEmail(
       memberId,
     ]);
     if (taken.rowCount) throw new ApiError(409, 'Ese correo ya pertenece a otra persona de este espacio.');
-    await tx.query('UPDATE members SET email=$1,"updatedAt"=$2 WHERE id=$3', [
+    await tx.query('UPDATE members SET email=$1,"updatedAt"=$2 WHERE id=$3 AND "ownerId"=$4', [
       email,
       new Date().toISOString(),
       memberId,
+      fresh.ownerId,
     ]);
     await reinvite(database, tx, fresh, memberId);
     await recordControlAudit(tx, fresh, 'invitation_email_corrected', memberId);

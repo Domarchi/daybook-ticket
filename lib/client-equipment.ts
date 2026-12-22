@@ -80,14 +80,16 @@ export async function assignInviteEquipment(
     if (problem) throw new ApiError(409, problem);
     if (!normalizeSerial(current.serial))
       await assertSerialAvailable(tx, { ownerId: input.ownerId, serial, exceptId: current.id });
-    const before = (await tx.query('SELECT * FROM "customerAssets" WHERE id=$1', [current.id])).rows[0];
+    const before = (
+      await tx.query('SELECT * FROM "customerAssets" WHERE id=$1 AND "ownerId"=$2', [current.id, input.ownerId])
+    ).rows[0];
     const after = (
       await tx.query(
         `UPDATE "customerAssets" SET "assignedContactMemberId"=$2, version=version+1, "updatedAt"=$3,
                 serial=CASE WHEN btrim(serial)='' THEN $4 ELSE serial END,
                 model=CASE WHEN btrim(model)='' THEN $5 ELSE model END
-          WHERE id=$1 RETURNING *`,
-        [current.id, input.memberId, input.now, serial, model],
+          WHERE id=$1 AND "ownerId"=$6 RETURNING *`,
+        [current.id, input.memberId, input.now, serial, model, input.ownerId],
       )
     ).rows[0];
     await recordEquipmentEvent(tx, input, current.id, before, after);

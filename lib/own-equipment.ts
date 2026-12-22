@@ -104,8 +104,8 @@ export async function completeOwnEquipment(
       await tx.query(
         `UPDATE "customerAssets" SET serial=$2, model=CASE WHEN btrim(model)='' THEN $3 ELSE model END,
                 version=version+1, "updatedAt"=$4
-          WHERE id=$1 RETURNING *`,
-        [id, serial, model, now],
+          WHERE id=$1 AND "ownerId"=$5 RETURNING *`,
+        [id, serial, model, now, fresh.ownerId],
       )
     ).rows[0];
     await recordEquipmentEvent(

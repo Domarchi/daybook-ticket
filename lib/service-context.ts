@@ -195,9 +195,10 @@ async function operation<T>(
       throw new ApiError(409, 'Este envío ya se utilizó con otros datos.');
     if (old.resultJson !== 'null') return JSON.parse(old.resultJson) as T;
     const result = await work(tx, fresh);
-    await tx.query('UPDATE operations SET "resultJson"=$1 WHERE "operationId"=$2', [
+    await tx.query('UPDATE operations SET "resultJson"=$1 WHERE "operationId"=$2 AND "ownerId"=$3', [
       JSON.stringify(result),
       operationId,
+      access.ownerId,
     ]);
     return result;
   });

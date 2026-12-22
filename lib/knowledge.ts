@@ -114,9 +114,10 @@ async function operation<T>(
       throw new ApiError(409, 'Este envío ya se utilizó con otros datos.');
     if (old.resultJson !== 'null') return JSON.parse(old.resultJson) as T;
     const result = await work(tx, fresh);
-    await tx.query('UPDATE operations SET "resultJson"=$1 WHERE "operationId"=$2', [
+    await tx.query('UPDATE operations SET "resultJson"=$1 WHERE "operationId"=$2 AND "ownerId"=$3', [
       JSON.stringify(result),
       operationId,
+      fresh.ownerId,
     ]);
     return result;
   });
@@ -346,13 +347,14 @@ export async function reviewKnowledge(
       } else {
         if (!pending) throw new ApiError(409, 'Solicita primero la revisión de esta versión.');
         await tx.query(
-          'UPDATE "knowledgeArticleReviews" SET status=$1,note=$2,"reviewerMemberId"=$3,"decidedAt"=$4 WHERE id=$5',
+          'UPDATE "knowledgeArticleReviews" SET status=$1,note=$2,"reviewerMemberId"=$3,"decidedAt"=$4 WHERE id=$5 AND "ownerId"=$6',
           [
             input.action === 'approve' ? 'approved' : 'changes',
             input.note,
             fresh.member.id,
             new Date().toISOString(),
             pending.id,
+            fresh.ownerId,
           ],
         );
       }

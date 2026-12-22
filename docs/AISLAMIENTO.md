@@ -12,7 +12,7 @@ Daybook Ticket atiende a muchas empresas en una sola base de datos. Este documen
 ## Regla para rutas y consultas nuevas
 
 1. Obtén el contexto con `requireAccess` (y el guard de rol que corresponda); usa su `ownerId`, jamás uno recibido.
-2. Toda consulta a una tabla con `ownerId` filtra por él, **también** los `UPDATE`/`DELETE` por id, aunque antes haya un `SELECT … FOR UPDATE` acotado (el código actual aún tiene excepciones heredadas, hallazgo M-1 de la auditoría; no las copies).
+2. Toda consulta a una tabla con `ownerId` filtra por él, **también** los `UPDATE`/`DELETE` por id, aunque antes haya un `SELECT … FOR UPDATE` acotado (hallazgo M-1 de la auditoría: las 59 sentencias heredadas se corrigieron en F0b y `scripts/tenant-sql-scan.test.ts` impide que vuelvan).
 3. Toda lectura de tickets (y de lo que cuelga de ellos: mensajes, adjuntos, eventos, agregados) pasa por `ticketAccessSql`/`ticketReadScope`, `getTicket` o `lockTicket`. No inventes filtros de cliente sueltos: la regla está en un solo lugar (`canAccessTicket` ≡ `ticketAccessSql`).
 4. Un id del otro workspace responde igual que uno inexistente (404, o 400 si viene dentro de un cuerpo), sin decir «es de otro».
 5. Los ids que llegan en un cuerpo (empresa, miembro, regla) se validan contra el `ownerId` y el `organizationId` del contexto dentro de la misma transacción.
@@ -40,7 +40,7 @@ Heurística, no un parser SQL (`scripts/tenant-sql-scan.ts`):
 - **Cuadre de parámetros:** la misma prueba exige que cada sentencia con valores literales (`query(sql, [ … ])` o `.bind( … )`, sin `...`) tenga tantos valores como su `$n` más alto.
 - **Mutaciones en memoria:** quitar `AND "ownerId"=$2` de una lectura real, de una escritura real o quitar `${scope.sql}` de los conteos hace fallar la prueba con esa sentencia; también un informe nuevo sin filtro.
 
-Las excepciones que quedan son por diseño: el ámbito todavía no existe (resolver el workspace por la URL, la clave del formulario, el token de invitación, la ruta firmada del correo entrante, la cuenta fija del Centro de control), es una clave global con comprobación en el código (`operations."operationId"`, `providerId` del proveedor de correo), es la identidad global de una persona (auditoría de MFA, cierre de sesión en todas partes, derecho al olvido) o es una tarea de plataforma que elige qué workspaces atender (ticks internos, respaldo automático, consola del operador).
+Tras corregir M-1 (59 sentencias: 54 `UPDATE` por id y 5 relecturas por id, ahora con `AND "ownerId"=$n` y el `ownerId` que la función ya tenía), la lista tiene 41 excepciones y el tope es 41. Todas son por diseño: el ámbito todavía no existe (resolver el workspace por la URL, la clave del formulario, el token de invitación, la ruta firmada del correo entrante, la cuenta fija del Centro de control), es una clave global con comprobación en el código (`operations."operationId"`, `providerId` del proveedor de correo), es la identidad global de una persona (auditoría de MFA, cierre de sesión en todas partes, derecho al olvido) o es una tarea de plataforma que elige qué workspaces atender (ticks internos, respaldo automático, consola del operador).
 
 ## Lecturas por espacio fuera del manifiesto: `/login`
 

@@ -17,9 +17,6 @@ import {
 } from './tenant-sql-scan';
 
 // Motivos compartidos de la lista congelada.
-const M1 =
-  'M-1 (auditoría): escritura por id tras un SELECT … FOR UPDATE acotado por "ownerId" en la misma transacción; hoy no es explotable, pero un refactor del SELECT la volvería explotable.';
-const M1_READ = 'M-1 (auditoría): relectura por id de una fila ya verificada con "ownerId" en la misma transacción.';
 const OPERATION =
   'operations."operationId" es una clave global de idempotencia (B-1): se lee por ella y el código compara ownerId, memberId, kind y requestHash antes de devolver nada; si no coinciden responde 409.';
 const IDENTITY =
@@ -31,7 +28,7 @@ const OPERATOR =
 const PROVIDER =
   'Clave global del proveedor de correo (providerId o id del evento firmado): la fila se busca por ella y el código compara su ownerId con el de la ruta o la salida antes de actuar.';
 
-const SQL_EXCEPTIONS_CEILING = 100;
+const SQL_EXCEPTIONS_CEILING = 41;
 /**
  * Lista CONGELADA (mismo patrón que FROZEN de tenant-isolation.test.ts). Cada entrada: archivo, comienzo de la
  * sentencia normalizada (espacios colapsados; `⟦n⟧` es un `${…}`), cuántas sentencias empiezan así y el motivo.
@@ -193,39 +190,7 @@ const SQL_EXCEPTIONS: SqlException[] = [
     sql: 'SELECT m.* FROM members m JOIN organizations o ON o.id=m."organizationId" AND o."ownerId"=m."ownerId" WHERE o.id=\'daybook\'',
     reason: `Respaldo automático de la plataforma: toma como actor al propietario del espacio daybook. ${PLATFORM_JOB}`,
   },
-
-  // — M-1: se corrigen en la pieza 3 de F0b —
-  { file: 'lib/access-requests.ts', sql: 'UPDATE "accessRequests" SET ', count: 7, reason: M1 },
-  { file: 'lib/attachments.ts', sql: 'UPDATE attachments SET ', count: 9, reason: M1 },
-  { file: 'lib/automatic-backup.ts', sql: 'UPDATE "automaticBackupRuns" SET ', count: 2, reason: M1 },
-  { file: 'lib/automation-transactions.ts', sql: 'UPDATE operations SET ', reason: M1 },
-  { file: 'lib/automation.ts', sql: 'UPDATE "automationRules" SET ', reason: M1 },
-  { file: 'lib/automation.ts', sql: 'UPDATE "taskTemplates" SET ', reason: M1 },
-  { file: 'lib/automation.ts', sql: 'UPDATE "automationEvents" SET ', count: 5, reason: M1 },
-  { file: 'lib/client-equipment.ts', sql: 'SELECT * FROM "customerAssets" WHERE id=$1', reason: M1_READ },
-  { file: 'lib/client-equipment.ts', sql: 'UPDATE "customerAssets" SET ', reason: M1 },
-  { file: 'lib/control-accounts.ts', sql: 'UPDATE members SET ', reason: M1 },
-  { file: 'lib/control-campaigns.ts', sql: 'UPDATE "controlCampaigns" SET ', count: 2, reason: M1 },
-  { file: 'lib/equipment-inventory.ts', sql: 'UPDATE "customerAssets" SET ', count: 2, reason: M1 },
-  { file: 'lib/fulfillment.ts', sql: 'UPDATE "customerAssets" SET ', reason: M1 },
-  { file: 'lib/inbound-email-imports.ts', sql: 'UPDATE attachments SET ', reason: M1 },
-  { file: 'lib/inbound-email-jobs.ts', sql: 'WITH ', count: 2, reason: M1 },
-  { file: 'lib/inbound-email-jobs.ts', sql: 'UPDATE "inboundMailJobs" SET ', count: 2, reason: M1 },
-  { file: 'lib/invitations.ts', sql: 'UPDATE members SET ', reason: M1 },
-  { file: 'lib/knowledge.ts', sql: 'UPDATE operations SET ', reason: M1 },
-  { file: 'lib/knowledge.ts', sql: 'UPDATE "knowledgeArticleReviews" SET ', reason: M1 },
-  { file: 'lib/own-equipment.ts', sql: 'UPDATE "customerAssets" SET ', reason: M1 },
-  { file: 'lib/push.ts', sql: 'UPDATE "pushSubscriptions" SET ', reason: M1 },
-  { file: 'lib/service-context.ts', sql: 'UPDATE operations SET ', reason: M1 },
-  { file: 'lib/ticket-mutations.ts', sql: 'UPDATE operations SET ', reason: M1 },
-  { file: 'lib/ticket-relations.ts', sql: 'UPDATE "ticketRelations" SET ', reason: M1 },
-  { file: 'lib/work-organization.ts', sql: 'UPDATE "workOrganizationCatalog" SET ', reason: M1 },
-  { file: 'lib/work-organization.ts', sql: 'SELECT ⟦0⟧ FROM "ticketTasks" t', count: 3, reason: M1_READ },
-  { file: 'lib/work-organization.ts', sql: 'UPDATE tickets SET ', count: 2, reason: M1 },
-  { file: 'lib/work-organization.ts', sql: 'UPDATE "ticketTasks" SET ', reason: M1 },
-  { file: 'lib/work-organization.ts', sql: 'SELECT id FROM "savedTicketViews" WHERE "memberId"=$1', reason: M1_READ },
-  { file: 'lib/workspaces.ts', sql: 'UPDATE "workspaceProfiles" SET ', count: 2, reason: M1 },
-  { file: 'lib/workspaces.ts', sql: 'UPDATE members SET ', count: 2, reason: M1 },
+  // M-1 (auditoría): las 59 escrituras y relecturas por id sin "ownerId" se corrigieron en F0b y ya no están aquí.
 ];
 
 const root = join(import.meta.dirname, '..');
@@ -252,7 +217,7 @@ const problems = (override: Record<string, string> = {}) =>
   sqlExceptionProblems(scanAll(override), SQL_EXCEPTIONS, SQL_EXCEPTIONS_CEILING);
 
 test('every SQL statement on a table with ownerId filters by it, or is a frozen exception', () => {
-  assert.equal(SQL_EXCEPTIONS_CEILING, 100);
+  assert.equal(SQL_EXCEPTIONS_CEILING, 41);
   assert.deepEqual(problems(), []);
 });
 
@@ -383,11 +348,11 @@ export async function matrix(tx: PoolClient) {
 test('the exception list is exact and its ceiling can only go down', () => {
   const findings = scanAll();
   // A fixed statement leaves a stale entry; the list must shrink and the ceiling must go down with it.
-  const fixed = findings.filter(item => !(item.file === 'lib/push.ts' && item.kind === 'update'));
+  const fixed = findings.filter(item => item.file !== 'lib/member-erasure.ts');
   assert.deepEqual(sqlExceptionProblems(fixed, SQL_EXCEPTIONS, SQL_EXCEPTIONS_CEILING), [
-    'Excepción que ya no ocurre (quítala y baja el tope): lib/push.ts UPDATE "pushSubscriptions" SET  (1 de más)',
+    'Excepción que ya no ocurre (quítala y baja el tope): lib/member-erasure.ts SELECT 1 FROM members WHERE "userId"=$1 (1 de más)',
   ]);
-  const shrunk = SQL_EXCEPTIONS.filter(item => item.file !== 'lib/push.ts');
+  const shrunk = SQL_EXCEPTIONS.filter(item => item.file !== 'lib/member-erasure.ts');
   assert.deepEqual(sqlExceptionProblems(fixed, shrunk, SQL_EXCEPTIONS_CEILING), [
     `El tope de excepciones tiene holgura: baja el tope a ${SQL_EXCEPTIONS_CEILING - 1}`,
   ]);

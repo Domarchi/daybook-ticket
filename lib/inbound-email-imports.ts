@@ -207,7 +207,12 @@ export async function prepareInboundAttachments(
           row.ticketId !== ticketId
         )
           throw new InboundRejectError('attachment_changed');
-        await tx.query('UPDATE attachments SET "expiresAt"=$1,"updatedAt"=$2 WHERE id=$3', [expiry, now, row.id]);
+        await tx.query('UPDATE attachments SET "expiresAt"=$1,"updatedAt"=$2 WHERE id=$3 AND "ownerId"=$4', [
+          expiry,
+          now,
+          row.id,
+          source.ownerId,
+        ]);
       } else {
         const id = randomUUID(),
           pathname = `daybook/${attachmentStorageConfig()?.environment || config.environment}/${source.organizationId === 'daybook' ? '' : `workspaces/${createHash('sha256').update(source.ownerId).digest('hex')}/`}${randomUUID()}/${id}.bin`;

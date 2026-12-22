@@ -256,8 +256,8 @@ export async function assignEquipment(
     const now = new Date().toISOString();
     const after = (
       await tx.query(
-        'UPDATE "customerAssets" SET "assignedContactMemberId"=$2, version=version+1, "updatedAt"=$3 WHERE id=$1 RETURNING *',
-        [id, input.assignedMemberId, now],
+        'UPDATE "customerAssets" SET "assignedContactMemberId"=$2, version=version+1, "updatedAt"=$3 WHERE id=$1 AND "ownerId"=$4 RETURNING *',
+        [id, input.assignedMemberId, now, fresh.ownerId],
       )
     ).rows[0];
     await recordEquipmentEvent(
@@ -302,8 +302,8 @@ export async function setEquipmentArchived(
     const now = new Date().toISOString();
     const after = (
       await tx.query(
-        'UPDATE "customerAssets" SET archived=$2, "assignedContactMemberId"=NULL, version=version+1, "updatedAt"=$3 WHERE id=$1 RETURNING *',
-        [id, input.archived, now],
+        'UPDATE "customerAssets" SET archived=$2, "assignedContactMemberId"=NULL, version=version+1, "updatedAt"=$3 WHERE id=$1 AND "ownerId"=$4 RETURNING *',
+        [id, input.archived, now, fresh.ownerId],
       )
     ).rows[0];
     await recordEquipmentEvent(

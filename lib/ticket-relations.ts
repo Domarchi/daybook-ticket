@@ -187,11 +187,10 @@ export async function patchTicketRelation(
       if (count >= 200) throw new ApiError(409, 'Se alcanzó el límite de relaciones para estos tickets.');
     }
     const now = new Date().toISOString();
-    await tx.query('UPDATE "ticketRelations" SET archived=$1,version=version+1,"updatedAt"=$2 WHERE id=$3', [
-      input.archived,
-      now,
-      relation.id,
-    ]);
+    await tx.query(
+      'UPDATE "ticketRelations" SET archived=$1,version=version+1,"updatedAt"=$2 WHERE id=$3 AND "ownerId"=$4',
+      [input.archived, now, relation.id, fresh.ownerId],
+    );
     for (const [id, other] of [
       [relation.sourceTicketId, relation.targetTicketId],
       [relation.targetTicketId, relation.sourceTicketId],

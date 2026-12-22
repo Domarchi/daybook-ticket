@@ -499,8 +499,8 @@ export async function deliverFulfillment(
           await assertSerialAvailable(tx, { ownerId: fresh.ownerId, serial, exceptId: mine.id });
           await tx.query(
             `UPDATE "customerAssets" SET serial=$2, model=CASE WHEN btrim(model)='' THEN $3 ELSE model END,
-                    version=version+1, "updatedAt"=$4 WHERE id=$1`,
-            [mine.id, serial, normalizeModel(input.model), now],
+                    version=version+1, "updatedAt"=$4 WHERE id=$1 AND "ownerId"=$5`,
+            [mine.id, serial, normalizeModel(input.model), now, fresh.ownerId],
           );
         }
       }

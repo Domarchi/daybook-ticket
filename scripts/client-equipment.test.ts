@@ -191,7 +191,15 @@ test('a free equipment of the same company is assigned, not duplicated', async (
   assert.deepEqual(result, { id: 'asset-9', assetTag: 'NB-0042', created: false });
   assert.equal(calls.filter(call => call.sql.startsWith('INSERT INTO "customerAssets"')).length, 0);
   const update = calls.find(call => call.sql.startsWith('UPDATE "customerAssets"'))!;
-  assert.deepEqual(update.values, ['asset-9', 'member-new', '2026-11-12T16:00:00.000Z', '5CG 1234X', 'HP 440']);
+  assert.deepEqual(update.values, [
+    'asset-9',
+    'member-new',
+    '2026-11-12T16:00:00.000Z',
+    '5CG 1234X',
+    'HP 440',
+    'owner-1',
+  ]);
+  assert.match(update.sql, /WHERE id=\$1 AND "ownerId"=\$6 /, 'the update stays in the workspace');
   assert.match(update.sql, /serial=CASE WHEN btrim\(serial\)='' THEN \$4 ELSE serial END/, 'never overwrites a serial');
   const event = calls.find(call => call.sql.startsWith('INSERT INTO "serviceContextEvents"'))!;
   assert.notEqual(event.values[6], null, 'the history keeps the row before the assignment');

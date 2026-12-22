@@ -257,8 +257,8 @@ export async function patchOrganizationCatalog(access: AccessContext, input: z.o
       if (duplicate.rows.length) throw new ApiError(409, 'Ya existe una entrada activa con ese nombre.');
     }
     const updated = await tx.query(
-      `UPDATE "workOrganizationCatalog" SET name=$1,"definitionJson"=$2,archived=$3,version=version+1,"updatedAt"=$4 WHERE id=$5 RETURNING ${CATALOG_COLUMNS}`,
-      [definition.name, JSON.stringify(definition), archived, now, old.id],
+      `UPDATE "workOrganizationCatalog" SET name=$1,"definitionJson"=$2,archived=$3,version=version+1,"updatedAt"=$4 WHERE id=$5 AND "ownerId"=$6 RETURNING ${CATALOG_COLUMNS}`,
+      [definition.name, JSON.stringify(definition), archived, now, old.id, fresh.ownerId],
     );
     await tx.query(
       'INSERT INTO "workOrganizationRevisions" ("catalogId",version,"ownerId","definitionJson","createdAt") VALUES ($1,$2,$3,$4,$5)',
@@ -517,8 +517,8 @@ export async function createTicketTask(
         throw new ApiError(409, 'Esta operación ya se utilizó con otros datos.');
       return (
         await tx.query(
-          `SELECT ${TASK_COLUMNS} FROM "ticketTasks" t LEFT JOIN members m ON m.id=t."assigneeMemberId" AND m."ownerId"=t."ownerId" WHERE t.id=$1`,
-          [old.rows[0].id],
+          `SELECT ${TASK_COLUMNS} FROM "ticketTasks" t LEFT JOIN members m ON m.id=t."assigneeMemberId" AND m."ownerId"=t."ownerId" WHERE t.id=$1 AND t."ownerId"=$2`,
+          [old.rows[0].id, access.ownerId],
         )
       ).rows[0] as TicketTask;
     }
@@ -545,11 +545,15 @@ export async function createTicketTask(
       ],
     );
     await recordEvent(tx, fresh, ticketId, 'task_created', null, input.title);
-    await tx.query('UPDATE tickets SET version=version+1,"updatedAt"=$1 WHERE id=$2', [now, ticketId]);
+    await tx.query('UPDATE tickets SET version=version+1,"updatedAt"=$1 WHERE id=$2 AND "ownerId"=$3', [
+      now,
+      ticketId,
+      access.ownerId,
+    ]);
     return (
       await tx.query(
-        `SELECT ${TASK_COLUMNS} FROM "ticketTasks" t LEFT JOIN members m ON m.id=t."assigneeMemberId" AND m."ownerId"=t."ownerId" WHERE t.id=$1`,
-        [id],
+        `SELECT ${TASK_COLUMNS} FROM "ticketTasks" t LEFT JOIN members m ON m.id=t."assigneeMemberId" AND m."ownerId"=t."ownerId" WHERE t.id=$1 AND t."ownerId"=$2`,
+        [id, access.ownerId],
       )
     ).rows[0] as TicketTask;
   });
@@ -576,8 +580,8 @@ export async function patchTicketTask(access: AccessContext, id: string, input: 
       },
       now = new Date().toISOString();
     await tx.query(
-      'UPDATE "ticketTasks" SET title=$1,"assigneeMemberId"=$2,"dueAt"=$3,status=$4,version=version+1,"updatedAt"=$5 WHERE id=$6',
-      [next.title, next.assigneeMemberId, next.dueAt, next.status, now, id],
+      'UPDATE "ticketTasks" SET title=$1,"assigneeMemberId"=$2,"dueAt"=$3,status=$4,version=version+1,"updatedAt"=$5 WHERE id=$6 AND "ownerId"=$7',
+      [next.title, next.assigneeMemberId, next.dueAt, next.status, now, id, access.ownerId],
     );
     const labels: Record<string, string> = { open: 'Pendiente', done: 'Completada', cancelled: 'Cancelada' };
     await recordEvent(
@@ -588,11 +592,15 @@ export async function patchTicketTask(access: AccessContext, id: string, input: 
       `${old.title} · ${labels[old.status]}`,
       `${next.title} · ${labels[next.status]}`,
     );
-    await tx.query('UPDATE tickets SET version=version+1,"updatedAt"=$1 WHERE id=$2', [now, old.ticketId]);
+    await tx.query('UPDATE tickets SET version=version+1,"updatedAt"=$1 WHERE id=$2 AND "ownerId"=$3', [
+      now,
+      old.ticketId,
+      access.ownerId,
+    ]);
     return (
       await tx.query(
-        `SELECT ${TASK_COLUMNS} FROM "ticketTasks" t LEFT JOIN members m ON m.id=t."assigneeMemberId" AND m."ownerId"=t."ownerId" WHERE t.id=$1`,
-        [id],
+        `SELECT ${TASK_COLUMNS} FROM "ticketTasks" t LEFT JOIN members m ON m.id=t."assigneeMemberId" AND m."ownerId"=t."ownerId" WHERE t.id=$1 AND t."ownerId"=$2`,
+        [id, access.ownerId],
       )
     ).rows[0] as TicketTask;
   });
@@ -637,8 +645,8 @@ export async function saveTicketView(
     if (id && current.find(v => v.id === id)?.version !== expectedVersion)
       throw new ApiError(409, 'La vista cambió. Actualiza antes de guardar.');
     const duplicate = await tx.query(
-      'SELECT id FROM "savedTicketViews" WHERE "memberId"=$1 AND name=$2 AND ($3::text IS NULL OR id<>$3)',
-      [fresh.member.id, input.name, id ?? null],
+      'SELECT id FROM "savedTicketViews" WHERE "memberId"=$1 AND name=$2 AND ($3::text IS NULL OR id<>$3) AND "ownerId"=$4',
+      [fresh.member.id, input.name, id ?? null, fresh.ownerId],
     );
     if (duplicate.rows.length) throw new ApiError(409, 'Ya tienes una vista con ese nombre.');
     const values = id

@@ -200,7 +200,7 @@ export async function drainInboundMailJobs(
     SELECT "providerId" FROM "inboundMailJobs" WHERE "ownerId"=$2 AND environment=$3 AND status='processing' AND "leaseUntil"<=$1 AND attempts>=6
       AND ($4::text IS NULL OR "providerId"=$4) ORDER BY "createdAt" LIMIT 5 FOR UPDATE SKIP LOCKED)
     UPDATE "inboundMailJobs" j SET status='failed',"lastErrorCode"='retry_exhausted',"leaseToken"=NULL,"leaseUntil"=NULL,"updatedAt"=$1
-      FROM expired e WHERE j."providerId"=e."providerId" RETURNING j."providerId",j."memberId"`,
+      FROM expired e WHERE j."providerId"=e."providerId" AND j."ownerId"=$2 RETURNING j."providerId",j."memberId"`,
     )
     .bind(new Date().toISOString(), ownerId, config.environment, options.providerId || null)
     .all<{ providerId: string; memberId: string }>();
@@ -220,7 +220,7 @@ export async function drainInboundMailJobs(
         AND ((status IN ('pending','retry') AND ("nextAttemptAt" IS NULL OR "nextAttemptAt"<=$3)) OR (status='processing' AND "leaseUntil"<=$3))
       ORDER BY "createdAt","providerId" LIMIT 1 FOR UPDATE SKIP LOCKED)
       UPDATE "inboundMailJobs" j SET status='processing',attempts=attempts+1,"lastAttemptAt"=$3,"leaseToken"=$4,"leaseUntil"=$5,"updatedAt"=$3
-      FROM candidate c WHERE j."providerId"=c."providerId" RETURNING j.*`,
+      FROM candidate c WHERE j."providerId"=c."providerId" AND j."ownerId"=$1 RETURNING j.*`,
       )
       .bind(ownerId, config.environment, now, leaseToken, until, options.providerId || null)
       .first<InboundJob>();
@@ -400,8 +400,8 @@ export async function retryInboundMailJob(
     if (receipt?.status === 'processed') {
       const saved = (
         await tx.query<InboundJob>(
-          `UPDATE "inboundMailJobs" SET status='processed',"lastErrorCode"=NULL,"ticketId"=$1,"messageId"=$2,"updatedAt"=$3 WHERE "providerId"=$4 RETURNING *`,
-          [receipt.ticketId, receipt.messageId, new Date().toISOString(), providerId],
+          `UPDATE "inboundMailJobs" SET status='processed',"lastErrorCode"=NULL,"ticketId"=$1,"messageId"=$2,"updatedAt"=$3 WHERE "providerId"=$4 AND "ownerId"=$5 RETURNING *`,
+          [receipt.ticketId, receipt.messageId, new Date().toISOString(), providerId, access.ownerId],
         )
       ).rows[0];
       return remember(saved);
@@ -412,8 +412,8 @@ export async function retryInboundMailJob(
     const saved = (
       await tx.query<InboundJob>(
         `UPDATE "inboundMailJobs" SET status='pending',attempts=0,"nextAttemptAt"=NULL,"lastErrorCode"=NULL,
-      "leaseToken"=NULL,"leaseUntil"=NULL,"manualRetries"="manualRetries"+1,"lastRetryKey"=$1,"lastRetriedAt"=$2,"updatedAt"=$2 WHERE "providerId"=$3 RETURNING *`,
-        [retryKey, now, providerId],
+      "leaseToken"=NULL,"leaseUntil"=NULL,"manualRetries"="manualRetries"+1,"lastRetryKey"=$1,"lastRetriedAt"=$2,"updatedAt"=$2 WHERE "providerId"=$3 AND "ownerId"=$4 RETURNING *`,
+        [retryKey, now, providerId, access.ownerId],
       )
     ).rows[0];
     return remember(saved);

@@ -304,7 +304,7 @@ async function disableExpired(subscription: Subscription) {
   // A late 410 response must not disable a newer binding of this endpoint.
   await getDatabase()
     .prepare(
-      'UPDATE "pushSubscriptions" SET active = false, "updatedAt" = $1 WHERE id = $2 AND "memberId" = $3 AND "createdAt" = $4 AND p256dh = $5 AND auth = $6',
+      'UPDATE "pushSubscriptions" SET active = false, "updatedAt" = $1 WHERE id = $2 AND "memberId" = $3 AND "createdAt" = $4 AND p256dh = $5 AND auth = $6 AND "ownerId" = $7',
     )
     .bind(
       new Date().toISOString(),
@@ -313,6 +313,7 @@ async function disableExpired(subscription: Subscription) {
       subscription.createdAt,
       subscription.p256dh,
       subscription.auth,
+      subscription.ownerId,
     )
     .run();
 }

@@ -240,16 +240,16 @@ export async function pullApprovedInvitations(
     for (const row of rows) {
       const ready = row.email && row.companyId && (await companyExists(tx, access, row.companyId));
       if (!ready) {
-        await tx.query(`UPDATE "accessRequests" SET status='pending', version=version+1, "updatedAt"=$2 WHERE id=$1`, [
-          row.id,
-          stamp,
-        ]);
+        await tx.query(
+          `UPDATE "accessRequests" SET status='pending', version=version+1, "updatedAt"=$2 WHERE id=$1 AND "ownerId"=$3`,
+          [row.id, stamp, access.ownerId],
+        );
         continue;
       }
       if (await memberExists(tx, access, row.email)) {
         await tx.query(
-          `UPDATE "accessRequests" SET status='already_member', version=version+1, "updatedAt"=$2 WHERE id=$1`,
-          [row.id, stamp],
+          `UPDATE "accessRequests" SET status='already_member', version=version+1, "updatedAt"=$2 WHERE id=$1 AND "ownerId"=$3`,
+          [row.id, stamp, access.ownerId],
         );
         continue;
       }
@@ -262,8 +262,8 @@ export async function pullApprovedInvitations(
         now: stamp,
       });
       await tx.query(
-        `UPDATE "accessRequests" SET status='invited', "memberId"=$2, version=version+1, "updatedAt"=$3 WHERE id=$1`,
-        [row.id, invitation.memberId, stamp],
+        `UPDATE "accessRequests" SET status='invited', "memberId"=$2, version=version+1, "updatedAt"=$3 WHERE id=$1 AND "ownerId"=$4`,
+        [row.id, invitation.memberId, stamp, access.ownerId],
       );
       invitations.push({
         responseId: row.externalId,
@@ -416,8 +416,8 @@ export async function decideAccessRequests(
         throw new ApiError(409, `La solicitud de ${row.name} ya se resolvió. Actualiza la lista.`);
       if (input.decision === 'not_ticket') {
         await tx.query(
-          `UPDATE "accessRequests" SET status='not_ticket', "decidedBy"=$2, "decidedAt"=$3, version=version+1, "updatedAt"=$3 WHERE id=$1`,
-          [row.id, fresh.member.id, now],
+          `UPDATE "accessRequests" SET status='not_ticket', "decidedBy"=$2, "decidedAt"=$3, version=version+1, "updatedAt"=$3 WHERE id=$1 AND "ownerId"=$4`,
+          [row.id, fresh.member.id, now, fresh.ownerId],
         );
         result.notTicket++;
         continue;
@@ -432,8 +432,8 @@ export async function decideAccessRequests(
       if (await memberExists(tx, fresh, email!)) {
         if (typedEmail) throw new ApiError(409, 'Ya existe una cuenta con ese correo en este espacio.');
         await tx.query(
-          `UPDATE "accessRequests" SET status='already_member', "decidedBy"=$2, "decidedAt"=$3, version=version+1, "updatedAt"=$3 WHERE id=$1`,
-          [row.id, fresh.member.id, now],
+          `UPDATE "accessRequests" SET status='already_member', "decidedBy"=$2, "decidedAt"=$3, version=version+1, "updatedAt"=$3 WHERE id=$1 AND "ownerId"=$4`,
+          [row.id, fresh.member.id, now, fresh.ownerId],
         );
         result.alreadyMember++;
         continue;
@@ -449,8 +449,8 @@ export async function decideAccessRequests(
         });
         await tx.query(
           `UPDATE "accessRequests" SET status='invited', email=$2, "companyId"=$3, "memberId"=$4, "decidedBy"=$5, "decidedAt"=$6,
-             version=version+1, "updatedAt"=$6 WHERE id=$1`,
-          [row.id, typedEmail, companyId, invitation.memberId, fresh.member.id, now],
+             version=version+1, "updatedAt"=$6 WHERE id=$1 AND "ownerId"=$7`,
+          [row.id, typedEmail, companyId, invitation.memberId, fresh.member.id, now, fresh.ownerId],
         );
         result.invitation = {
           name: row.name,
@@ -463,8 +463,8 @@ export async function decideAccessRequests(
         continue;
       }
       await tx.query(
-        `UPDATE "accessRequests" SET status='approved', "companyId"=$2, "decidedBy"=$3, "decidedAt"=$4, version=version+1, "updatedAt"=$4 WHERE id=$1`,
-        [row.id, companyId, fresh.member.id, now],
+        `UPDATE "accessRequests" SET status='approved', "companyId"=$2, "decidedBy"=$3, "decidedAt"=$4, version=version+1, "updatedAt"=$4 WHERE id=$1 AND "ownerId"=$5`,
+        [row.id, companyId, fresh.member.id, now, fresh.ownerId],
       );
       result.approved++;
     }

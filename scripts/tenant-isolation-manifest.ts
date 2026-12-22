@@ -288,7 +288,7 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   'control/campaigns/cancel': {
     class: 'control-signed',
     justification:
-      'Sin sesión: HMAC + nonce (controlRoute, lib/control-access.ts:61-68); el ownerId es el de la cuenta fija DAYBOOK_CONTROL_MEMBER_ID (lib/control-access.ts:37-52). cancelCampaign bloquea el comunicado por id y ownerId y responde 404 si no es suyo (lib/control-campaigns.ts:489-494); cancela solo correos de ese ownerId (lib/control-campaigns.ts:497-501). El UPDATE final de controlCampaigns va solo por id (lib/control-campaigns.ts:503): excepción heredada M-1 tras el SELECT … FOR UPDATE acotado, no una fuga. El 404 con el id de B lo prueba el caso campaigns-and-notices.',
+      'Sin sesión: HMAC + nonce (controlRoute, lib/control-access.ts:61-68); el ownerId es el de la cuenta fija DAYBOOK_CONTROL_MEMBER_ID (lib/control-access.ts:37-52). cancelCampaign bloquea el comunicado por id y ownerId y responde 404 si no es suyo (lib/control-campaigns.ts:489-494); cancela solo correos de ese ownerId (lib/control-campaigns.ts:497-501). El UPDATE final de controlCampaigns filtra por id y ownerId (lib/control-campaigns.ts:503-504; era una excepción heredada M-1, corregida en F0b). El 404 con el id de B lo prueba el caso campaigns-and-notices.',
   },
   'internal/automation-tick': {
     class: 'other',
@@ -397,7 +397,7 @@ export const PENDING_ISOLATION_TESTS: { audit: number; reason: string }[] = [
   {
     audit: 6,
     reason:
-      'Reserva, finalización y limpieza de adjuntos (UPDATE sin ownerId, hallazgo M-1) necesitan almacenamiento privado o subida en curso.',
+      'Reserva, finalización y limpieza de adjuntos necesitan almacenamiento privado o subida en curso. Sus UPDATE ya filtran por ownerId (hallazgo M-1, corregido en F0b; lo vigila scripts/tenant-sql-scan.test.ts).',
   },
   {
     audit: 7,

@@ -315,9 +315,9 @@ export async function completeAttachment(
     if (error instanceof AttachmentSizeError) {
       await database
         .prepare(
-          `UPDATE attachments SET status='deleting',"updatedAt"=$1 WHERE id=$2 AND status IN ('reserved','uploaded')`,
+          `UPDATE attachments SET status='deleting',"updatedAt"=$1 WHERE id=$2 AND "ownerId"=$3 AND status IN ('reserved','uploaded')`,
         )
-        .bind(new Date().toISOString(), id)
+        .bind(new Date().toISOString(), id, access.ownerId)
         .run();
       throw new ApiError(422, 'El tamaño del archivo no coincide con la reserva. Vuelve a adjuntarlo.');
     }
@@ -326,9 +326,9 @@ export async function completeAttachment(
   if (!bytes) throw new ApiError(409, 'La carga aún no está disponible. Intenta de nuevo.');
   await database
     .prepare(
-      `UPDATE attachments SET status='uploaded',"uploadedAt"=COALESCE("uploadedAt",$1),"updatedAt"=$1 WHERE id=$2 AND status='reserved'`,
+      `UPDATE attachments SET status='uploaded',"uploadedAt"=COALESCE("uploadedAt",$1),"updatedAt"=$1 WHERE id=$2 AND "ownerId"=$3 AND status='reserved'`,
     )
-    .bind(new Date().toISOString(), id)
+    .bind(new Date().toISOString(), id, access.ownerId)
     .run();
   let validated: Awaited<ReturnType<typeof validateAttachment>>;
   try {
@@ -336,9 +336,9 @@ export async function completeAttachment(
   } catch (error) {
     await database
       .prepare(
-        `UPDATE attachments SET status='deleting',"updatedAt"=$1 WHERE id=$2 AND status IN ('reserved','uploaded')`,
+        `UPDATE attachments SET status='deleting',"updatedAt"=$1 WHERE id=$2 AND "ownerId"=$3 AND status IN ('reserved','uploaded')`,
       )
-      .bind(new Date().toISOString(), id)
+      .bind(new Date().toISOString(), id, access.ownerId)
       .run();
     return validationError(error);
   }
@@ -360,8 +360,8 @@ export async function completeAttachment(
     });
     const ready = (
       await tx.query<AttachmentRow>(
-        `UPDATE attachments SET status='ready',"contentType"=$1,"validatedAt"=$2,"updatedAt"=$2 WHERE id=$3 RETURNING *`,
-        [validated.contentType, new Date().toISOString(), id],
+        `UPDATE attachments SET status='ready',"contentType"=$1,"validatedAt"=$2,"updatedAt"=$2 WHERE id=$3 AND "ownerId"=$4 RETURNING *`,
+        [validated.contentType, new Date().toISOString(), id, access.ownerId],
       )
     ).rows[0];
     return { attachment: publicAttachment(ready) };
@@ -380,9 +380,10 @@ export async function removePendingAttachment(access: AccessContext, id: string,
     if (!row) throw new ApiError(404, 'El adjunto no existe.');
     if (row.status === 'attached') throw new ApiError(409, 'Los adjuntos enviados se conservan con el historial.');
     if (!['deleting', 'deleted'].includes(row.status))
-      await tx.query(`UPDATE attachments SET status='deleting',"updatedAt"=$1 WHERE id=$2`, [
+      await tx.query(`UPDATE attachments SET status='deleting',"updatedAt"=$1 WHERE id=$2 AND "ownerId"=$3`, [
         new Date().toISOString(),
         id,
+        access.ownerId,
       ]);
     return { removed: true };
   });
@@ -427,8 +428,8 @@ export async function linkReadyAttachments(
       throw new ApiError(409, 'El adjunto no corresponde a este borrador o aún no está listo.');
   }
   await tx.query(
-    `UPDATE attachments SET status='attached',"ticketId"=$1,"messageId"=$2,"updatedAt"=$3 WHERE id=ANY($4::text[])`,
-    [input.ticketId, input.messageId, new Date().toISOString(), input.ids],
+    `UPDATE attachments SET status='attached',"ticketId"=$1,"messageId"=$2,"updatedAt"=$3 WHERE id=ANY($4::text[]) AND "ownerId"=$5`,
+    [input.ticketId, input.messageId, new Date().toISOString(), input.ids, access.ownerId],
   );
 }
 
@@ -554,10 +555,10 @@ export async function cleanupAttachments(
     ).rows;
     // Hold a short lease before storage I/O so concurrent cleaners cannot claim the same rows.
     if (rows.length)
-      await tx.query(`UPDATE attachments SET status='deleting',"updatedAt"=$1 WHERE id=ANY($2::text[])`, [
-        now,
-        rows.map(row => row.id),
-      ]);
+      await tx.query(
+        `UPDATE attachments SET status='deleting',"updatedAt"=$1 WHERE id=ANY($2::text[]) AND "ownerId"=$3`,
+        [now, rows.map(row => row.id), ownerId],
+      );
     return rows;
   });
   let deleted = 0;
@@ -568,9 +569,9 @@ export async function cleanupAttachments(
       await store.remove(row.pathname);
       await database
         .prepare(
-          `UPDATE attachments SET status='deleted',"updatedAt"=$1 WHERE id=$2 AND status='deleting' AND "updatedAt"=$3`,
+          `UPDATE attachments SET status='deleted',"updatedAt"=$1 WHERE id=$2 AND "ownerId"=$4 AND status='deleting' AND "updatedAt"=$3`,
         )
-        .bind(new Date().toISOString(), row.id, now)
+        .bind(new Date().toISOString(), row.id, now, ownerId)
         .run();
       deleted++;
     } catch {
@@ -617,8 +618,8 @@ export async function linkContractAttachments(
     )
       throw new ApiError(409, 'Un archivo no pertenece a este borrador del contrato o aún no está listo.');
   }
-  await tx.query('UPDATE attachments SET status=\'attached\',"updatedAt"=$1 WHERE id=ANY($2::text[])', [
-    new Date().toISOString(),
-    input.ids,
-  ]);
+  await tx.query(
+    'UPDATE attachments SET status=\'attached\',"updatedAt"=$1 WHERE id=ANY($2::text[]) AND "ownerId"=$3',
+    [new Date().toISOString(), input.ids, access.ownerId],
+  );
 }
