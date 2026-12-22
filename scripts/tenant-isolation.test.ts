@@ -8,6 +8,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import test from 'node:test';
 import {
+  CANARY_EXCLUDED,
+  CANARY_READS,
   COVERED_ISOLATION_TESTS,
   ISOLATION_DATABASE_CHECK,
   auditCoverageProblems,
@@ -326,6 +328,45 @@ test('isolation cases also prove A sees its own content (m-2 positive controls)'
   const exported = caseBody('business-export');
   for (const needle of ['allTicketsOf(A)', 'A.companies', 'A.attachments.own1', '`${A.marker} archivo`', 'A.view'])
     assert.ok(exported.includes(needle), `business-export sin control positivo: ${needle}`);
+});
+
+test('F0b canary: every listed lib read runs as each actor of A, never returns B and sees A', () => {
+  assert.ok(ROUTE_INDEPENDENT_CASES.includes('canary-reads'));
+  assert.ok(COVERED_ISOLATION_TESTS.some(item => item.audit === 7 && item.cases.includes('canary-reads')));
+  const body = caseBody('canary-reads');
+  // The list in the manifest is exactly the reads the case declares, in order, and the case really calls each one.
+  const declared = [...body.matchAll(/canary\(\s*'([A-Za-z]+)'/g)].map(match => match[1]);
+  assert.deepEqual(declared, [...CANARY_READS]);
+  assert.ok(CANARY_READS.length >= 60, `Lecturas del canario: ${CANARY_READS.length}`);
+  for (const name of CANARY_READS) assert.match(body, new RegExp(`\\b${name}\\(`), `El canario no llama ${name}`);
+  // What stays out is explicit, reasoned and not also claimed as covered.
+  for (const [name, reason] of Object.entries(CANARY_EXCLUDED)) {
+    assert.ok(!CANARY_READS.includes(name), `${name} figura cubierta y excluida a la vez`);
+    assert.ok(reason.length >= 30, `Motivo insuficiente para excluir ${name}`);
+  }
+  for (const name of ['getTicketFeedVersion', 'downloadAttachment', 'workspaceOnboarding', 'listPlatformWorkspaces'])
+    assert.ok(CANARY_EXCLUDED[name], `Falta el motivo de exclusión de ${name}`);
+  // Every actor of A, the marker of B (and its ids) as forbidden text, and the positive control with A's marker.
+  assert.match(body, /const everyone = \[\.\.\.staff, \.\.\.clients\]/);
+  assert.match(body, /const staff = \['owner', 'admin', 'agent'\]/);
+  assert.match(body, /const clients = \['own1', 'manager1'\]/);
+  assert.match(body, /const forbidden = \[\s*B\.marker,\s*B\.ownerId,\s*B\.organizationId,/);
+  assert.match(body, /text\.includes\(A\.marker\)/);
+  // B carries its marker in fields the base seed does not have, and the features those reads need are on.
+  for (const table of [
+    'savedReplies',
+    'ticketTasks',
+    'ticketEvents',
+    'ticketRelations',
+    'workOrganizationCatalog',
+    'ticketOrganization',
+    'mailOutbox',
+    'evolutionFeatures',
+  ])
+    assert.ok(body.includes(`INSERT INTO "${table}"`), `El canario no siembra ${table}`);
+  assert.match(body, /createMonthlyReport\(B\.actors\.admin/);
+  // The seed of the canary is removed by the case itself, before other-workspace-unchanged compares B.
+  assert.match(body, /finally \{\s*await removeCanary\(\);/);
 });
 
 test('justifications describe what the code really does', () => {

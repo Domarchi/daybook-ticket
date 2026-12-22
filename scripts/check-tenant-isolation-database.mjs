@@ -17,19 +17,47 @@ import {
   getCustomerCompanies,
   getCustomerCompany,
   getMember,
+  notificationRecipients,
+  requireAdmin,
+  requireStaff,
   resolveWorkspaceAccess,
   ticketAccessSql,
   validateMemberCompany,
 } from '../lib/access.ts';
-import { getTicket } from '../lib/server.ts';
-import { getTicketCounts, getTicketPage, getConversationPage, getContactPage } from '../lib/ticket-search.ts';
+import { getSettings, getTicket } from '../lib/server.ts';
+import {
+  getTicketCounts,
+  getTicketDepartments,
+  getTicketPage,
+  getConversationPage,
+  getContactPage,
+} from '../lib/ticket-search.ts';
 import { parseTicketSearch } from '../lib/ticket-search-query.ts';
 import { getTicketFeed } from '../lib/ticket-feed.ts';
-import { getMessageContext, searchTicketMessages, getTicketFiles } from '../lib/ticket-collaboration.ts';
+import { getAlertsPage } from '../lib/alerts.ts';
+import {
+  getMessageContext,
+  getTicketFiles,
+  getTicketFollowers,
+  searchTicketMessages,
+} from '../lib/ticket-collaboration.ts';
 import { downloadAttachment, previewAttachment } from '../lib/attachments.ts';
-import { lockTicket, patchTicket } from '../lib/ticket-mutations.ts';
+import { lockAccess, lockTicket, patchTicket, ticketEvents } from '../lib/ticket-mutations.ts';
 import { readTicketPresence, heartbeatTicketPresence } from '../lib/ticket-presence.ts';
-import { savedTicketViews, saveTicketView, deleteTicketView } from '../lib/work-organization.ts';
+import { readPublicTicketProgress } from '../lib/ticket-presence-progress.ts';
+import { ticketMailDelivery } from '../lib/mail-delivery.ts';
+import { getSatisfactionReport, getTicketSatisfaction } from '../lib/satisfaction.ts';
+import {
+  deleteTicketView,
+  listTicketTasks,
+  parseOrganizationCatalogQuery,
+  readOrganizationCatalog,
+  readTicketOrganization,
+  savedTicketViews,
+  saveTicketView,
+} from '../lib/work-organization.ts';
+import { listTicketRelations } from '../lib/ticket-relations.ts';
+import { getSavedReplies } from '../lib/saved-replies.ts';
 import {
   createAssignmentRule,
   deleteAssignmentRule,
@@ -38,9 +66,21 @@ import {
   updateAssignmentRule,
 } from '../lib/assignment-rules.ts';
 import { getAgentMetrics } from '../lib/agent-metrics.ts';
-import { parseMetricsQuery } from '../lib/agent-metrics-model.ts';
-import { listLegacyKnowledge, getLegacyKnowledge } from '../lib/knowledge.ts';
-import { listEquipment, equipmentHistory } from '../lib/equipment-inventory.ts';
+import { metricsDate, parseMetricsQuery, shiftMetricsDate } from '../lib/agent-metrics-model.ts';
+import {
+  createMonthlyReport,
+  getCompanyOperationalReport,
+  getMonthlyReport,
+  listMonthlyReports,
+} from '../lib/company-reports.ts';
+import {
+  getKnowledge,
+  getLegacyKnowledge,
+  knowledgeWorkspaceArticles,
+  listKnowledge,
+  listLegacyKnowledge,
+} from '../lib/knowledge.ts';
+import { listEquipment, equipmentHistory, listOwnEquipment, listTicketEquipment } from '../lib/equipment-inventory.ts';
 import { createBusinessExport } from '../lib/business-export.ts';
 import {
   cancelCampaign,
@@ -51,6 +91,39 @@ import {
   recordOptOut,
 } from '../lib/control-campaigns.ts';
 import { controlMemberAccess } from '../lib/control-access.ts';
+import { listControlAccounts } from '../lib/control-accounts.ts';
+import { listControlJobs } from '../lib/control-jobs.ts';
+import { listInvitationAccounts } from '../lib/invitation-reminders.ts';
+import {
+  getAutomationSettings,
+  listAutomationExecutions,
+  listAutomationRules,
+  listAutomationRuleVersions,
+  listTaskTemplates,
+} from '../lib/automation.ts';
+import { listFulfillments, listOwnFulfillments, readFulfillment } from '../lib/fulfillment.ts';
+import {
+  assetTicketHistory,
+  getServiceReminderConfig,
+  listServiceContext,
+  listServiceReminders,
+  readTicketServiceContext,
+} from '../lib/service-context.ts';
+import { getServicePolicy, listServicePolicies } from '../lib/service-policies.ts';
+import { getEscalationPolicy } from '../lib/escalations.ts';
+import { getSecurityHealth, listSecurityAudit } from '../lib/security.ts';
+import { readAccessRequests } from '../lib/access-requests.ts';
+import { previewUnclassified } from '../lib/ticket-backfill.ts';
+import { getMailStatus, listNotifications } from '../lib/mail.ts';
+import { getNotificationConfig } from '../lib/notification-config.ts';
+import { getReminderHealth } from '../lib/reminders.ts';
+import { getEvolutionFeatures } from '../lib/evolution-features.ts';
+import { inboundMailHealth } from '../lib/inbound-email-jobs.ts';
+import { workspaceDeliveryContext } from '../lib/workspace-delivery.ts';
+import { workspaceBrandByOwner } from '../lib/brand-identity.ts';
+import { readLogo } from '../lib/brand-logo-store.ts';
+import { getPushSubscriptionStatus } from '../lib/push.ts';
+import { readDeskSummary, readRecap, readSuggestions } from '../lib/assistant-data.ts';
 import { operatorGranted } from '../lib/workspace-model.ts';
 import { databaseCheckCi } from './database-check-target.mjs';
 import { seedQaWorkspaceProfiles } from './qa-workspace-profile.mjs';
@@ -129,6 +202,23 @@ function scope(label) {
 const A = scope('a'),
   B = scope('b');
 const owners = [A.ownerId, B.ownerId];
+/** What the canary-reads case seeds (and the reads it runs may add), in an order its foreign keys allow deleting. */
+const CANARY_TABLES = [
+  'ticketFollowers',
+  'ticketAssetLinks',
+  'ticketFulfillment',
+  'ticketRelations',
+  'ticketTasks',
+  'ticketOrganization',
+  'ticketEvents',
+  'mailOutbox',
+  'savedReplies',
+  'companyMonthlyReports',
+  'operations',
+  'workOrganizationRevisions',
+  'workOrganizationCatalog',
+  'evolutionFeatures',
+];
 
 const query = fields => parseTicketSearch(new URLSearchParams(fields));
 const request = workspaceId => new Request(`https://qa.example.test/api/workspaces/${workspaceId}/tickets`);
@@ -928,6 +1018,422 @@ try {
     assert.deepEqual(await fingerprint(B), untouchedB, 'Ningún intento desde A cambió comunicados de B.');
   });
 
+  await isolationCase('canary-reads', async () => {
+    // F0b canary: every lib read behind the covered routes, plus the aggregates without an id (overview, metrics,
+    // reports, search, counts, export, alerts), runs as each actor of A. B carries its marker and ids in rows the base
+    // seed lacks; no serialized result may contain them. Ticket, message and article ids are serial integers, left out
+    // of `forbidden` because their digits appear in unrelated text: B's rows still carry B.marker in subject or body.
+    const staff = ['owner', 'admin', 'agent'];
+    const clients = ['own1', 'manager1'];
+    const everyone = [...staff, ...clients];
+    const admins = ['owner', 'admin'];
+    const notAdmins = ['agent', ...clients];
+    const removeCanary = async () => {
+      for (const table of CANARY_TABLES)
+        await pool.query(`DELETE FROM "${table}" WHERE "ownerId"=ANY($1::text[])`, [owners]);
+    };
+    const month = shiftMetricsDate(`${metricsDate(new Date()).slice(0, 7)}-01`, -1).slice(0, 7);
+    const monthly = s => ({ operationId: randomUUID(), companyId: s.companies[0], month, includeTests: true });
+    const plant = async s => {
+      const ticket = s.tickets.own1,
+        agent = s.actors.agent.member.id;
+      s.canary = {
+        reply: randomUUID(),
+        task: randomUUID(),
+        event: randomUUID(),
+        relation: randomUUID(),
+        tag: randomUUID(),
+        requestType: randomUUID(),
+        mails: everyone.map(() => randomUUID()),
+      };
+      // The functions these reads need are on (the routes check them; some lib reads check them too).
+      await pool.query(
+        'INSERT INTO "evolutionFeatures"("ownerId","featuresJson",version,"updatedAt") VALUES($1,$2,1,$3)',
+        [
+          s.ownerId,
+          JSON.stringify({
+            collaboration: true,
+            organization: true,
+            serviceContext: true,
+            automation: true,
+            knowledge: true,
+          }),
+          now,
+        ],
+      );
+      await pool.query(
+        'INSERT INTO "savedReplies"(id,"ownerId",title,category,body,"createdAt","updatedAt") VALUES($1,$2,$3,\'QA\',$4,$5,$5)',
+        [s.canary.reply, s.ownerId, `${s.marker} respuesta`, `${s.marker} texto guardado`, now],
+      );
+      await pool.query(
+        'INSERT INTO "ticketTasks"(id,"ownerId","ticketId","createdByMemberId","operationId","requestHash",title,"assigneeMemberId","createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,\'qa-canary\',$6,$4,$7,$7)',
+        [s.canary.task, s.ownerId, ticket, agent, randomUUID(), `${s.marker} tarea`, now],
+      );
+      await pool.query(
+        'INSERT INTO "ticketEvents"(id,"ownerId","ticketId","actorMemberId","actorName",action,"beforeValue","afterValue","createdAt") VALUES($1,$2,$3,$4,$5,\'organization\',NULL,$6,$7)',
+        [s.canary.event, s.ownerId, ticket, agent, `${s.marker} evento`, `${s.marker} cambio`, now],
+      );
+      await pool.query(
+        'INSERT INTO "ticketRelations"(id,"ownerId","sourceTicketId","targetTicketId",kind,"createdByMemberId","operationId","requestHash","createdAt","updatedAt") VALUES($1,$2,$3,$4,\'related\',$5,$6,\'qa-canary\',$7,$7)',
+        [s.canary.relation, s.ownerId, ticket, s.tickets.manager1, agent, randomUUID(), now],
+      );
+      for (const [id, kind, label] of [
+        [s.canary.tag, 'tag', 'etiqueta'],
+        [s.canary.requestType, 'requestType', 'tipo'],
+      ])
+        await pool.query(
+          'INSERT INTO "workOrganizationCatalog"(id,"ownerId",kind,name,"definitionJson","createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,$6,$6)',
+          [id, s.ownerId, kind, `${s.marker} ${label}`, JSON.stringify({ name: `${s.marker} ${label}` }), now],
+        );
+      await pool.query(
+        'INSERT INTO "ticketOrganization"("ticketId","ownerId","metadataJson","tagIdsJson","waitReason","updatedAt") VALUES($1,$2,$3,$4,$5,$6)',
+        [
+          ticket,
+          s.ownerId,
+          JSON.stringify({
+            requestType: { id: s.canary.requestType, name: `${s.marker} tipo`, version: 0 },
+            form: null,
+            values: {},
+          }),
+          JSON.stringify([s.canary.tag]),
+          `${s.marker} espera`,
+          now,
+        ],
+      );
+      // One alert per person of the case, on the ticket all of them can open.
+      for (const [index, key] of everyone.entries())
+        await pool.query(
+          'INSERT INTO "mailOutbox"(id,"ownerId","eventKey",event,"recipientMemberId","ticketId",status,"createdAt","updatedAt") VALUES($1,$2,$3,\'ticket_created\',$4,$5,\'accepted\',$6,$6)',
+          [s.canary.mails[index], s.ownerId, `qa-canary:${s.marker}:${key}`, s.actors[key].member.id, ticket, now],
+        );
+      await pool.query(
+        'INSERT INTO "ticketFollowers"("ownerId","ticketId","memberId","createdAt") VALUES($1,$2,$3,$4)',
+        [s.ownerId, ticket, agent, now],
+      );
+      await pool.query(
+        'INSERT INTO "ticketAssetLinks"("ticketId","assetId","ownerId","createdAt","createdBy") VALUES($1,$2,$3,$4,$5)',
+        [ticket, s.asset, s.ownerId, now, agent],
+      );
+      await pool.query(
+        'INSERT INTO "ticketFulfillment"("ticketId","ownerId",stage,"delayNote","createdAt","updatedAt") VALUES($1,$2,\'requested\',$3,$4,$4)',
+        [ticket, s.ownerId, `${s.marker} entrega`, now],
+      );
+    };
+    try {
+      await plant(A);
+      await plant(B);
+      A.report = await createMonthlyReport(A.actors.admin, monthly(A));
+      B.report = await createMonthlyReport(B.actors.admin, monthly(B));
+      const forbidden = [
+        B.marker,
+        B.ownerId,
+        B.organizationId,
+        ...B.companies,
+        ...Object.values(B.actors).flatMap(actor => [actor.member.id, actor.userId]),
+        B.asset,
+        B.view,
+        B.rule,
+        B.campaign,
+        B.attachments.own1,
+        B.report.id,
+        B.canary.reply,
+        B.canary.task,
+        B.canary.event,
+        B.canary.relation,
+        B.canary.tag,
+        B.canary.requestType,
+        ...B.canary.mails,
+      ];
+      const ran = [];
+      /** Runs `read` as each actor in `keys`: nothing of B, and A's marker for those in `sees` (positive control). */
+      const canary = async (name, keys, read, { sees = [], refused = [], status = 403, expect } = {}) => {
+        for (const key of keys) {
+          const result = await read(A.actors[key]);
+          const text = JSON.stringify(result ?? null);
+          for (const value of forbidden) assert.ok(!text.includes(value), `${name} como A.${key} devuelve ${value}`);
+          if (sees.includes(key)) assert.ok(text.includes(A.marker), `${name} como A.${key} no devuelve lo de A`);
+          expect?.(result, key);
+        }
+        for (const key of refused) await assert.rejects(read(A.actors[key]), deniedWith(status), `${name} → A.${key}`);
+        ran.push(name);
+      };
+      const inTransaction = (actor, work) => database.transaction(async tx => work(tx, await lockAccess(tx, actor)));
+      const ticket = A.tickets.own1;
+      const period = { ...parseMetricsQuery(new URLSearchParams()), includeTests: true };
+      const companyPeriod = parseMetricsQuery(new URLSearchParams({ companyId: A.companies[0], includeTests: 'true' }));
+      const channels = { mail: true, portal: true, push: false };
+
+      // Tickets, search, counts, conversation and the overview feed.
+      await canary('getTicketPage', everyone, actor => getTicketPage(actor, query({})), { sees: everyone });
+      await canary('getTicketCounts', everyone, actor => getTicketCounts(actor));
+      await canary('getTicketDepartments', everyone, actor => getTicketDepartments(actor));
+      await canary('getTicketFeed', everyone, actor => getTicketFeed(actor), { sees: everyone });
+      await canary('getContactPage', staff, actor => getContactPage(actor, 50), { sees: staff, refused: clients });
+      await canary('getTicket', everyone, actor => getTicket(actor, ticket), { sees: everyone });
+      await canary('getConversationPage', everyone, actor => getConversationPage(actor, ticket), { sees: everyone });
+      await canary('getMessageContext', everyone, actor => getMessageContext(actor, ticket, A.messages.own1), {
+        sees: everyone,
+      });
+      await canary(
+        'searchTicketMessages',
+        everyone,
+        actor => searchTicketMessages(actor, ticket, { q: 'mensaje', cursor: null, limit: 10 }),
+        { sees: everyone },
+      );
+      await canary('getTicketFiles', everyone, actor => getTicketFiles(actor, ticket, new URLSearchParams()), {
+        sees: everyone,
+      });
+      await canary('getTicketFollowers', staff, actor => getTicketFollowers(actor, ticket), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('getAlertsPage', everyone, actor => getAlertsPage(actor), { sees: everyone });
+      await canary('readTicketPresence', staff, actor => readTicketPresence(database, actor, ticket), {
+        refused: clients,
+      });
+      await canary('readPublicTicketProgress', everyone, actor => readPublicTicketProgress(database, actor, ticket));
+      await canary(
+        'ticketEvents',
+        staff,
+        actor =>
+          inTransaction(actor, async (tx, fresh) => {
+            await lockTicket(tx, requireStaff(fresh), ticket);
+            return ticketEvents(tx, fresh.ownerId, ticket);
+          }),
+        { sees: staff, refused: clients },
+      );
+      await canary(
+        'ticketMailDelivery',
+        staff,
+        actor =>
+          inTransaction(actor, async (tx, fresh) => {
+            await lockTicket(tx, requireStaff(fresh), ticket);
+            return ticketMailDelivery(tx, fresh.ownerId, ticket);
+          }),
+        { refused: clients },
+      );
+      await canary('getTicketSatisfaction', everyone, actor =>
+        inTransaction(actor, async (tx, fresh) =>
+          getTicketSatisfaction(tx, fresh, await lockTicket(tx, fresh, ticket)),
+        ),
+      );
+
+      // Work organization: ticket organization, catalog, tasks, views, relations and saved replies.
+      await canary('readTicketOrganization', everyone, actor => readTicketOrganization(actor, ticket), { sees: staff });
+      await canary(
+        'readOrganizationCatalog',
+        everyone,
+        actor => readOrganizationCatalog(actor, parseOrganizationCatalogQuery(new URLSearchParams())),
+        { sees: staff },
+      );
+      await canary('listTicketTasks', staff, actor => listTicketTasks(actor, ticket), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('savedTicketViews', everyone, actor => savedTicketViews(actor), { sees: ['agent'] });
+      await canary('listTicketRelations', staff, actor => listTicketRelations(actor, ticket), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('getSavedReplies', everyone, actor => getSavedReplies(actor), { sees: staff });
+
+      // Companies, members, team.
+      await canary('getCustomerCompanies', everyone, actor => getCustomerCompanies(actor), { sees: everyone });
+      await canary('getCustomerCompany', everyone, actor => getCustomerCompany(actor, A.companies[0]), {
+        sees: everyone,
+      });
+      await canary('getMember', everyone, actor => getMember(actor, A.actors.own1.member.id), { sees: everyone });
+      await canary('notificationRecipients', staff, actor => notificationRecipients(actor, null));
+      await canary('listAssignmentRules', admins, actor => listAssignmentRules(actor), {
+        sees: admins,
+        refused: notAdmins,
+      });
+      await canary('listAgentAvailability', staff, actor => listAgentAvailability(actor), {
+        sees: staff,
+        refused: clients,
+      });
+
+      // Agent metrics and company reports (operational and monthly).
+      await canary(
+        'getAgentMetrics',
+        admins,
+        actor => inTransaction(actor, (tx, fresh) => getAgentMetrics(tx, fresh, period)),
+        { sees: admins, refused: notAdmins },
+      );
+      await canary(
+        'getCompanyOperationalReport',
+        staff,
+        actor => getCompanyOperationalReport(actor, companyPeriod, new Date(), database),
+        { sees: staff, refused: clients },
+      );
+      await canary('listMonthlyReports', staff, actor => listMonthlyReports(actor, A.companies[0], null, database), {
+        refused: clients,
+        expect: page =>
+          assert.ok(
+            page.items.some(item => item.id === A.report.id),
+            'A ve su informe mensual',
+          ),
+      });
+      await canary('getMonthlyReport', staff, actor => getMonthlyReport(actor, A.report.id, database), {
+        sees: staff,
+        refused: clients,
+      });
+
+      // Knowledge and articles.
+      await canary('listKnowledge', everyone, actor => listKnowledge(actor, {}, database), { sees: staff });
+      await canary('getKnowledge', staff, actor => getKnowledge(actor, A.article, null, database), {
+        sees: staff,
+        refused: clients,
+        status: 404,
+      });
+      await canary('knowledgeWorkspaceArticles', everyone, actor => knowledgeWorkspaceArticles(actor, database), {
+        sees: staff,
+      });
+      await canary('listLegacyKnowledge', staff, actor => listLegacyKnowledge(actor, {}, database), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('getLegacyKnowledge', staff, actor => getLegacyKnowledge(actor, A.article, database), {
+        sees: staff,
+        refused: clients,
+      });
+
+      // Equipment.
+      await canary('listEquipment', staff, actor => listEquipment(actor), { sees: staff, refused: clients });
+      await canary('equipmentHistory', staff, actor => equipmentHistory(actor, A.asset), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('listOwnEquipment', everyone, actor => listOwnEquipment(actor), { sees: ['own1'] });
+      await canary('listTicketEquipment', everyone, actor => listTicketEquipment(actor, ticket), { sees: everyone });
+
+      // Business export, communications and the control account's reads.
+      await canary('createBusinessExport', admins, actor => createBusinessExport(actor, database, storage), {
+        sees: admins,
+        refused: notAdmins,
+      });
+      await canary('portalNotices', everyone, actor => portalNotices(database, actor));
+      await canary('listCampaigns', staff, actor => listCampaigns(database, actor), { sees: staff });
+      await canary(
+        'previewCampaign',
+        staff,
+        actor => previewCampaign(database, actor, { kind: 'service', audience: { type: 'all' }, channels }),
+        { sees: staff },
+      );
+      await canary('listControlAccounts', staff, actor => listControlAccounts(database, actor), { sees: staff });
+      await canary('listControlJobs', staff, actor => listControlJobs(database, actor));
+      await canary(
+        'listInvitationAccounts',
+        staff,
+        actor => listInvitationAccounts(database, actor.ownerId, actor.organizationId),
+        { sees: staff },
+      );
+
+      // Automation.
+      await canary('getAutomationSettings', admins, actor => getAutomationSettings(actor), { refused: notAdmins });
+      await canary('listAutomationRules', admins, actor => listAutomationRules(actor), { refused: notAdmins });
+      await canary('listAutomationRuleVersions', admins, actor => listAutomationRuleVersions(actor, randomUUID()), {
+        refused: notAdmins,
+      });
+      await canary('listTaskTemplates', staff, actor => listTaskTemplates(actor), { refused: clients });
+      await canary('listAutomationExecutions', admins, actor => listAutomationExecutions(actor), {
+        refused: notAdmins,
+      });
+
+      // Requirements (fulfillment) and satisfaction.
+      await canary('readFulfillment', everyone, actor => readFulfillment(actor, ticket), { sees: everyone });
+      await canary('listFulfillments', staff, actor => listFulfillments(actor, 'all'), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('listOwnFulfillments', everyone, actor => listOwnFulfillments(actor), { sees: everyone });
+      await canary(
+        'getSatisfactionReport',
+        admins,
+        actor => inTransaction(actor, (tx, fresh) => getSatisfactionReport(tx, fresh, period, null)),
+        { refused: notAdmins },
+      );
+
+      // Service context and policies.
+      await canary(
+        'listServiceContext',
+        staff,
+        actor => listServiceContext(actor, new URLSearchParams({ resource: 'assets', companyId: A.companies[0] })),
+        { sees: staff, refused: clients },
+      );
+      await canary('readTicketServiceContext', staff, actor => readTicketServiceContext(actor, ticket), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('assetTicketHistory', staff, actor => assetTicketHistory(actor, A.asset, null), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('getServiceReminderConfig', staff, actor => getServiceReminderConfig(actor), { refused: clients });
+      await canary('listServiceReminders', staff, actor => listServiceReminders(actor, new URLSearchParams()), {
+        refused: clients,
+      });
+      await canary('listServicePolicies', admins, actor => database.transaction(tx => listServicePolicies(tx, actor)), {
+        refused: notAdmins,
+      });
+      await canary(
+        'getServicePolicy',
+        admins,
+        actor => database.transaction(tx => getServicePolicy(tx, actor, A.companies[0])),
+        { refused: notAdmins },
+      );
+      await canary(
+        'getEscalationPolicy',
+        admins,
+        actor => inTransaction(actor, (tx, fresh) => getEscalationPolicy(tx, requireAdmin(fresh).ownerId)),
+        { refused: notAdmins },
+      );
+
+      // Security, access requests and classification.
+      await canary('listSecurityAudit', admins, actor => listSecurityAudit(actor, null, database), {
+        sees: admins,
+        refused: notAdmins,
+      });
+      await canary('getSecurityHealth', admins, actor => getSecurityHealth(actor, database), { refused: notAdmins });
+      await canary('readAccessRequests', admins, actor => readAccessRequests(actor), { refused: notAdmins });
+      await canary('previewUnclassified', admins, actor => previewUnclassified(actor), {
+        sees: admins,
+        refused: notAdmins,
+      });
+
+      // Mail, notifications, settings and brand: keyed by the actor's ownerId.
+      await canary('getMailStatus', staff, actor => getMailStatus(actor.ownerId));
+      await canary('listNotifications', staff, actor => listNotifications(actor.ownerId));
+      await canary('getNotificationConfig', staff, actor => getNotificationConfig(actor.ownerId));
+      await canary('getReminderHealth', staff, actor => getReminderHealth(actor.ownerId));
+      await canary('getEvolutionFeatures', everyone, actor => getEvolutionFeatures(actor.ownerId));
+      await canary('getSettings', everyone, actor => getSettings(actor.ownerId));
+      await canary('inboundMailHealth', staff, actor => inboundMailHealth(database, actor.ownerId));
+      await canary('workspaceDeliveryContext', everyone, actor => workspaceDeliveryContext(database, actor.ownerId));
+      await canary('workspaceBrandByOwner', everyone, actor => workspaceBrandByOwner(database, actor.ownerId));
+      await canary('readLogo', everyone, actor => readLogo(actor.ownerId));
+      await canary('getPushSubscriptionStatus', everyone, actor =>
+        getPushSubscriptionStatus(actor, 'https://push.example.test/qa-canary'),
+      );
+
+      // Bita (assistant) reads: the desk summary, suggestions and recap of a ticket.
+      await canary('readDeskSummary', staff, actor => readDeskSummary(actor));
+      await canary('readSuggestions', staff, actor => readSuggestions(actor, ticket));
+      await canary('readRecap', staff, actor => readRecap(actor, ticket));
+
+      assert.equal(new Set(ran).size, ran.length, 'Cada lectura del canario se declara una sola vez.');
+    } finally {
+      await removeCanary();
+      for (const table of CANARY_TABLES)
+        assert.equal(
+          (await pool.query(`SELECT count(*)::int AS n FROM "${table}" WHERE "ownerId"=ANY($1::text[])`, [owners]))
+            .rows[0].n,
+          0,
+          `El canario dejó filas en ${table}`,
+        );
+    }
+  });
+
   await isolationCase('other-workspace-unchanged', async () => {
     assert.deepEqual(await fingerprint(B), untouchedB, 'Ningún intento desde A cambió datos de B.');
   });
@@ -937,6 +1443,7 @@ try {
   );
 } finally {
   for (const table of [
+    ...CANARY_TABLES,
     'controlCampaignRecipients',
     'controlCampaigns',
     'communicationOptOuts',

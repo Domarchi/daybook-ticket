@@ -40,8 +40,153 @@ export const ROUTE_INDEPENDENT_CASES = [
   'access-rule-equivalence',
   'owner-unique-invariant',
   'owner-role-scope',
+  'canary-reads',
   'other-workspace-unchanged',
 ];
+
+/**
+ * F0b canario: lecturas de lib que el caso `canary-reads` ejecuta como cada actor de A (owner, admin, agente, cliente
+ * own y cliente manager), en el mismo orden en que el caso las declara con `canary('nombre', …)`. Ninguna puede
+ * devolver el marcador, el ownerId, la organización ni los ids de B; donde aplica, deben devolver el marcador de A.
+ */
+export const CANARY_READS: readonly string[] = [
+  // Tickets, búsqueda, conteos, conversación y el resumen del escritorio.
+  'getTicketPage',
+  'getTicketCounts',
+  'getTicketDepartments',
+  'getTicketFeed',
+  'getContactPage',
+  'getTicket',
+  'getConversationPage',
+  'getMessageContext',
+  'searchTicketMessages',
+  'getTicketFiles',
+  'getTicketFollowers',
+  'getAlertsPage',
+  'readTicketPresence',
+  'readPublicTicketProgress',
+  'ticketEvents',
+  'ticketMailDelivery',
+  'getTicketSatisfaction',
+  // Organización del trabajo.
+  'readTicketOrganization',
+  'readOrganizationCatalog',
+  'listTicketTasks',
+  'savedTicketViews',
+  'listTicketRelations',
+  'getSavedReplies',
+  // Empresas, miembros y equipo.
+  'getCustomerCompanies',
+  'getCustomerCompany',
+  'getMember',
+  'notificationRecipients',
+  'listAssignmentRules',
+  'listAgentAvailability',
+  // Métricas e informes.
+  'getAgentMetrics',
+  'getCompanyOperationalReport',
+  'listMonthlyReports',
+  'getMonthlyReport',
+  // Conocimiento y artículos.
+  'listKnowledge',
+  'getKnowledge',
+  'knowledgeWorkspaceArticles',
+  'listLegacyKnowledge',
+  'getLegacyKnowledge',
+  // Equipos.
+  'listEquipment',
+  'equipmentHistory',
+  'listOwnEquipment',
+  'listTicketEquipment',
+  // Exportación, comunicados y lecturas del Centro de control.
+  'createBusinessExport',
+  'portalNotices',
+  'listCampaigns',
+  'previewCampaign',
+  'listControlAccounts',
+  'listControlJobs',
+  'listInvitationAccounts',
+  // Automatización.
+  'getAutomationSettings',
+  'listAutomationRules',
+  'listAutomationRuleVersions',
+  'listTaskTemplates',
+  'listAutomationExecutions',
+  // Requerimientos y satisfacción.
+  'readFulfillment',
+  'listFulfillments',
+  'listOwnFulfillments',
+  'getSatisfactionReport',
+  // Contexto de servicio y políticas.
+  'listServiceContext',
+  'readTicketServiceContext',
+  'assetTicketHistory',
+  'getServiceReminderConfig',
+  'listServiceReminders',
+  'listServicePolicies',
+  'getServicePolicy',
+  'getEscalationPolicy',
+  // Seguridad, solicitudes de acceso y clasificación.
+  'listSecurityAudit',
+  'getSecurityHealth',
+  'readAccessRequests',
+  'previewUnclassified',
+  // Correo, avisos, configuración y marca (por ownerId).
+  'getMailStatus',
+  'listNotifications',
+  'getNotificationConfig',
+  'getReminderHealth',
+  'getEvolutionFeatures',
+  'getSettings',
+  'inboundMailHealth',
+  'workspaceDeliveryContext',
+  'workspaceBrandByOwner',
+  'readLogo',
+  'getPushSubscriptionStatus',
+  // Bita.
+  'readDeskSummary',
+  'readSuggestions',
+  'readRecap',
+];
+
+/** Lecturas de lib que el canario no ejecuta, con su motivo. */
+export const CANARY_EXCLUDED: Record<string, string> = {
+  getTicketFeedVersion:
+    'Devuelve un hash opaco: el marcador de B no puede aparecer. Su alcance (alertScope y ticketReadScope) sí se ejercita con getAlertsPage y getTicketPage.',
+  downloadAttachment:
+    'Devuelve un Response con flujo de bytes, no JSON; la descarga con ids de B la cubre attachments-by-id sin leer almacenamiento.',
+  previewAttachment:
+    'Devuelve un Response con flujo de bytes, no JSON; la vista previa con ids de B la cubre attachments-by-id.',
+  workspaceOnboarding:
+    'Lee la identidad global (authUser, securityProfiles) además de metadatos de configuración; los actores de la prueba no tienen authUser.',
+  listPlatformWorkspaces:
+    'Operador de plataforma: por diseño recorre todos los workspaces (requireOperator con MFA) y no tiene actor de A; la denegación sin membresía la cubre workspace-url-membership.',
+  listIdentityWorkspaces:
+    'Recibe un Request con sesión Better Auth y lista los workspaces de la identidad global; no hay sesión en esta prueba.',
+  getSecurityStatus:
+    'Estado MFA de la identidad global por userId (authUser y securityProfiles), que los actores de la prueba no tienen.',
+  readIdentitySecurity:
+    'Seguridad de la identidad global por userId, sin ownerId; los actores de la prueba no tienen authUser.',
+  listOwnSessions: 'Sesiones Better Auth (authSession) por userId de la identidad global, sin ownerId.',
+  getUserPreferences: 'Preferencias de la identidad global (userPreferences) por userId, sin ownerId.',
+  listContractDocuments:
+    'Requiere un contrato de servicio con adjuntos de contrato en almacenamiento privado; su 404 filtra por ownerId.',
+  listDraftAttachments: 'Requiere una reserva de adjunto en curso (borrador) con almacenamiento privado.',
+  getAutomaticBackupStatus:
+    'Respaldo de plataforma: solo el workspace daybook con assertPlatformBackupAccess; pendiente en la prueba 10.',
+  downloadAutomaticBackup:
+    'Respaldo de plataforma: solo el workspace daybook con assertPlatformBackupAccess; pendiente en la prueba 10.',
+  getEffectiveServicePolicy:
+    'Corre dentro de la transacción de creación del ticket con horas SLA ya resueltas; devuelve horas y calendario, sin textos.',
+  readCommercialWorkspace:
+    'Perfil comercial por workspaceId, no por actor; su uso en el acceso por URL lo cubre workspace-url-membership.',
+  readCompanyReport:
+    'Bita, limitada a ASSISTANT_WORKSPACE; reutiliza el agregado de getCompanyOperationalReport, que sí está en el canario.',
+  findIntakeByKeyHash:
+    'Clase tenant-key: la clave del formulario fija el workspace; su caso «la clave de A solo devuelve A» sigue pendiente en F0b.',
+  readInvitation:
+    'Busca una invitación por hash de token, sin actor; la aceptación cruzada se prueba en check-commercial-workspaces.',
+};
 
 const PENDING_FEATURE =
   'Depende de una función de evolución activa y de sus filas propias; falta sembrarlas en la prueba de dos workspaces.';
@@ -352,8 +497,9 @@ export const COVERED_ISOLATION_TESTS: { audit: number; cases: string[]; scope: s
   { audit: 6, cases: ['attachments-by-id'], scope: 'Descarga y vista previa con id de B; sin leer almacenamiento.' },
   {
     audit: 7,
-    cases: ['ticket-search-and-counts', 'agent-metrics', 'business-export'],
-    scope: 'Búsqueda, conteos, contactos, métricas por agente y exportación del negocio, con el marcador de B.',
+    cases: ['ticket-search-and-counts', 'agent-metrics', 'business-export', 'canary-reads'],
+    scope:
+      'Búsqueda, conteos, contactos, métricas por agente y exportación del negocio, con el marcador de B; y el canario: cada lectura de CANARY_READS (alertas, informes mensuales, conocimiento, Bita, organización, tareas, relaciones, respuestas guardadas…) como owner, admin, agente, cliente own y manager de A, sin marcador ni ids de B y con el de A.',
   },
   { audit: 10, cases: ['business-export'], scope: 'Exportación del negocio de A: 0 filas ni archivos de B.' },
   {
@@ -401,7 +547,8 @@ export const PENDING_ISOLATION_TESTS: { audit: number; reason: string }[] = [
   },
   {
     audit: 7,
-    reason: 'Alertas, informes mensuales y Bita: requieren mailOutbox, la función de conocimiento o el asistente.',
+    reason:
+      'El canario no ejecuta las lecturas de CANARY_EXCLUDED (identidad global, respaldo de plataforma, almacenamiento privado, clave del formulario) ni escrituras con ids de B como marcar alertas leídas; tampoco cruza clientes de la misma empresa en cada lectura.',
   },
   { audit: 8, reason: 'Correo entrante firmado de A con ticket de B: requiere el flujo de correo entrante completo.' },
   {
