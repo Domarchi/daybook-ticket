@@ -448,6 +448,16 @@ test('F0b canary: aggregates are compared by exact value, not only by text', () 
   assert.match(feedCall, /elevated: actor\.role === 'client' \? null : elevatedListsOf\(actor, rows\)/);
   assert.match(feedCall, /all: feed\.elevatedTickets\.all\.map\(ticket => ticket\.id\)/);
   assert.match(feedCall, /mine: feed\.elevatedTickets\.mine\.map\(ticket => ticket\.id\)/);
+  // r2, m-2: every «mine» counter has a positive case in A, and resolved and overdue fall on different actors (own2,
+  // solved, held by the agent that solved it; noCompany, open and overdue, held by the owner).
+  assert.match(
+    body,
+    /const assignOnly = 'UPDATE tickets SET "assigneeMemberId"=\$1,assignee=\$2 WHERE id=\$3 AND "ownerId"=\$4';/,
+  );
+  assert.match(body, /await pool\.query\(assignOnly, \[agent\.id, agent\.name, A\.tickets\.own2, A\.ownerId\]\);/);
+  assert.match(body, /await pool\.query\(assignOnly, \[owner\.id, owner\.name, A\.tickets\.noCompany, A\.ownerId\]\);/);
+  assert.match(body, /\['owner', 3, 1, 0, 1, 1\],/);
+  assert.match(body, /\['agent', 3, 1, 1, 0, 1\],/);
   assert.match(CANARY_EXACT_READS.getElevatedTickets, /mine: true/);
   assert.match(CANARY_EXACT_READS.getTicketFeed, /elevatedTickets/);
   assert.match(body, /"dueAt"=\$5,priority=\$6 WHERE id=\$7 AND "ownerId"=\$8/, 'removeCanary restaura la prioridad');

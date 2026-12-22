@@ -1157,7 +1157,8 @@ try {
     /**
      * A's tickets take the states the aggregates count (removeCanary restores them): manager1 in progress for A's agent
      * and due in two days, own2 resolved in a second department carrying A's marker, with a measured resolution that met
-     * its deadline and a survey scored 5. own1 and noCompany stay open, unassigned and overdue.
+     * its deadline and a survey scored 5, held by the agent that solved it. own1 stays open, unassigned and overdue;
+     * noCompany stays open and overdue, held by the owner.
      * «Prioridad alta» (Dashboard 1): own1 urgent, manager1 and noCompany high, all three open; own2 urgent but resolved,
      * so «active» matters. Each actor sees a different number: staff 3, the agent's own 1, manager1 2, own1 1.
      */
@@ -1181,6 +1182,12 @@ try {
       await pool.query(prioritize, ['high', A.tickets.manager1, A.ownerId]);
       await pool.query(prioritize, ['high', A.tickets.noCompany, A.ownerId]);
       await pool.query(prioritize, ['urgent', A.tickets.own2, A.ownerId]);
+      // «Mis tickets» with a positive case for every counter (r2, m-2): own2, solved, held by the agent that solved
+      // it; noCompany, open, overdue and high, held by the owner. Resolved and overdue fall on different actors.
+      const owner = A.actors.owner.member;
+      const assignOnly = 'UPDATE tickets SET "assigneeMemberId"=$1,assignee=$2 WHERE id=$3 AND "ownerId"=$4';
+      await pool.query(assignOnly, [agent.id, agent.name, A.tickets.own2, A.ownerId]);
+      await pool.query(assignOnly, [owner.id, owner.name, A.tickets.noCompany, A.ownerId]);
     };
     /** A measured resolution of own2 and its answered survey. */
     const resolveOwn2 = async (s, { actor, company, dueAt, score }) => {
@@ -1793,19 +1800,27 @@ try {
           actual: counts => counts,
         },
       });
-      // Not a manual figure: the expected values above really differ by actor (staff 3, manager1 2, own1 1; the
-      // agent's own 1), so a count that ignored the actor's reach or the assignee would fail.
-      const elevatedByActor = [];
+      // Not a manual figure: the expected values above really differ by actor (elevated: staff 3, manager1 2, own1 1),
+      // and every «mine» counter is positive for some actor, with resolved and overdue on different ones (shapeA). A
+      // count that ignored the actor's reach or the assignee, or swapped two «mine» filters, would fail.
+      const byActor = [];
       for (const key of everyone) {
         const counts = ticketCountsOf(A.actors[key], await visibleTickets(A.actors[key]));
-        elevatedByActor.push([counts.elevated, counts.mineElevated]);
+        byActor.push([
+          key,
+          counts.elevated,
+          counts.mineInProgress,
+          counts.mineResolved,
+          counts.mineOverdue,
+          counts.mineElevated,
+        ]);
       }
-      assert.deepEqual(elevatedByActor, [
-        [3, 0],
-        [3, 0],
-        [3, 1],
-        [1, 0],
-        [2, 0],
+      assert.deepEqual(byActor, [
+        ['owner', 3, 1, 0, 1, 1],
+        ['admin', 3, 0, 0, 0, 0],
+        ['agent', 3, 1, 1, 0, 1],
+        ['own1', 1, 0, 0, 0, 0],
+        ['manager1', 2, 0, 0, 0, 0],
       ]);
       // Each card of the Resumen equals the total of the list it opens, under the same scopeFor (Dashboard 1). The
       // «Mis tickets» scope adds agent=<me>; «Sin asignar» with it is always empty.
