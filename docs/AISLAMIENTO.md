@@ -64,3 +64,35 @@ Toda lectura nueva sin sesión de datos por espacio debe pasar por esas funcione
 4. Corre `npm run test:unit`. La prueba de base la ejecuta el coordinador con `scripts/ci-local.sh`.
 
 Si una prueba revela una fuga real, no la tapes en la misma entrega: déjala marcada como conocida, descríbela (archivo:línea y escenario) y corrígela en un PR propio.
+
+## F0c (pendiente)
+
+**Responsable:** Jarvis (coordinador). Lo que F0b no entrega, según la revisión de seguridad F0b r1 (I-6 y menores). Ninguno de estos puntos es una fuga conocida; son huecos de la red de pruebas. Un punto sale de esta lista solo cuando su prueba existe y está en verde.
+
+**Pruebas de aislamiento que faltan**
+
+- **Arnés HTTP:** el POST de tickets, el POST de mensajes y `/api/workspace` con un cliente (miembros vacíos), llamados por HTTP con la sesión de A e ids de B en el cuerpo. Hoy la prueba de base ejercita las funciones de `lib`, no las rutas.
+- **Formulario de registro:** `findIntakeByKeyHash` (clase `tenant-key`): la clave del formulario de A solo devuelve cuentas e invitaciones de A. Hoy está en `CANARY_EXCLUDED`.
+- **Cursor de A usado en B:** lista y búsqueda de tickets, conversación y contactos, con un cursor emitido en A.
+- **Respaldo `daybook` con `authUser`:** `getAutomaticBackupStatus` y `downloadAutomaticBackup` solo para el workspace `daybook` con `assertPlatformBackupAccess`, con una identidad real (`authUser`).
+- **Identidad compartida entre A y B:** la misma persona (`userId`) es miembro de los dos workspaces; cada sesión solo ve el workspace de su URL.
+- **Documentos de contrato:** `listContractDocuments` (`service-context/contracts/[id]/documents`), con adjuntos de contrato en almacenamiento privado. Hoy está en `CANARY_EXCLUDED`.
+
+**Canario (prueba 7)**
+
+- `inboundMailHealth` está en `CANARY_EXCLUDED` como no cubierta: la prueba no siembra trabajos de correo entrante. Falta sembrar `inboundMailJobs` en A y en B.
+- 8 lecturas sin control positivo (`WITHOUT_POSITIVE_CONTROL` en `scripts/tenant-isolation.test.ts`): `readTicketPresence`, `readPublicTicketProgress`, `getTicketSatisfaction`, `ticketMailDelivery`, `readSuggestions`, `readRecap`, `notificationRecipients` y `portalNotices`. Solo comprueban que no aparezca B.
+- Las lecturas de una sola fila por `ownerId` detectan la falta del filtro solo si la primera fila de la tabla no es la de A. El canario siembra B antes que A, pero el orden físico no está garantizado.
+
+**Chequeo estático de SQL**
+
+- Filtro propio en las 4 escrituras acotadas solo a través de otra tabla o de una subconsulta: 3 `UPDATE "pushDeliveries" d … FROM "pushSubscriptions" s` y el `DELETE FROM "ticketPresence" WHERE ctid IN (…)`.
+- CODEOWNERS sobre `scripts/tenant-*` (m-3): el tope y la lista «solo bajan» por convención; nadie verificó si `.github/CODEOWNERS` existe.
+
+**Menores de la revisión F0b r1**
+
+- **m-1.** El escáner comprueba que el filtro exista, no de dónde sale el valor ni cómo se combina. Pasan `"ownerId"=$n` con un valor del cuerpo, `… OR "ownerId"=$2`, `"ownerId"=$1 OR TRUE` (solo lo detecta la base) y los filtros tautológicos (`lib/workspaces.ts:236,317`, `lib/invitations.ts:83`, `lib/push.ts:316`, inocuos hoy). El escáner no es una garantía.
+- **m-2.** Pasan los nombres con esquema (`FROM public.tickets`, `UPDATE ONLY tickets`) y las sentencias que no empiezan por `SELECT`, `WITH`, `UPDATE`, `DELETE` o `INSERT` (comentario inicial, `MERGE`, `${base} WHERE …`).
+- **m-4.** Las excepciones se reconocen por prefijo y cantidad: si en el mismo PR se corrige una sentencia y se agrega otra sin filtro con el mismo prefijo, el cambio pasa. Se ve en el diff.
+- **m-5.** El canario no está cerrado sobre las lecturas de `lib`: una función de lectura nueva no necesita figurar en `CANARY_READS` ni en `CANARY_EXCLUDED`.
+- **m-7.** `getEffectiveServicePolicy` está excluida porque «devuelve horas, sin textos»; justo por eso necesita comparar el valor exacto (B con otra política).

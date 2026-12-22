@@ -730,3 +730,28 @@ test('a database case that no route or route-independent list references fails',
     'Caso de base de datos sin ruta ni lista independiente: forgotten-case',
   ]);
 });
+
+test('F0c: what F0b leaves pending is written down, with an owner (I-6, revisión F0b r1)', () => {
+  const doc = readFileSync(join(root, 'docs', 'AISLAMIENTO.md'), 'utf8');
+  const section = doc.split(/^## F0c \(pendiente\)$/m)[1]?.split(/^## /m)[0] ?? '';
+  assert.ok(section, 'Falta la sección «## F0c (pendiente)» en docs/AISLAMIENTO.md');
+  assert.match(section, /\*\*Responsable:\*\* Jarvis \(coordinador\)/);
+  for (const item of [
+    'POST de tickets',
+    'POST de mensajes',
+    '/api/workspace',
+    'findIntakeByKeyHash',
+    'cursor',
+    'daybook',
+    'authUser',
+    'Identidad compartida',
+    'listContractDocuments',
+    'inboundMailHealth',
+    'm-1',
+    'm-2',
+    'm-4',
+    'm-5',
+    'm-7',
+  ])
+    assert.ok(section.includes(item), `F0c no registra: ${item}`);
+});
