@@ -1,7 +1,7 @@
 /**
  * Marca por empresa, on the sign-in page: what a visitor without a session may see of a workspace's identity.
- * Pure: app/login/page.tsx reads the workspace (lib/brand-identity.ts) and this file decides what, if anything,
- * reaches the page.
+ * Pure: lib/brand-identity.ts (loginCompany) reads the workspace and this file decides what, if anything, reaches
+ * the page; the logo is read only after loginBrandShown says yes.
  *
  * Two ways lead to a company's sign-in page, and they are not equally private:
  * - an invitation link: whoever holds it was invited by that company, so its brand is no news to them;
@@ -22,11 +22,22 @@ export interface LoginBrand {
   logo: { src: string; width: number; height: number } | null;
 }
 
+/**
+ * Whether the page shows anything of the workspace at all. Needs no logo: lib/brand-identity.ts asks this first
+ * and reads the picture only when the answer is yes.
+ */
+export function loginBrandShown(
+  identity: Pick<WorkspaceBrand, 'workspaceId' | 'brand'>,
+  via: 'invitation' | 'address',
+): boolean {
+  const { brand } = identity;
+  return via === 'invitation' || (brand.style === 'corporate' && brand.login && identity.workspaceId !== 'daybook');
+}
+
 export function loginBrand(identity: WorkspaceBrand | null, via: 'invitation' | 'address'): LoginBrand | null {
-  if (!identity) return null;
+  if (!identity || !loginBrandShown(identity, via)) return null;
   const { brand, name } = identity;
   const corporate = brand.style === 'corporate';
-  if (via === 'address' && !(corporate && brand.login && identity.workspaceId !== 'daybook')) return null;
   // The family look only brings its colour: the page still says Daybook.
   if (!corporate) return brand.color ? { ...family, name, color: brand.color } : null;
   const logo =

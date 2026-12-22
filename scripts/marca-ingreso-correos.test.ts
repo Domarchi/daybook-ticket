@@ -239,8 +239,10 @@ test('an invitation link always opens on the inviting company’s look', () => {
 
 test('the sign-in page reads the brand through the two guarded doors and paints the corporate look itself', async () => {
   const page = await readFile('app/login/page.tsx', 'utf8');
-  assert.match(page, /loginBrand\(await workspaceBrandByOwner\(database, invitation\.ownerId\), 'invitation'\)/);
-  assert.match(page, /loginBrand\(await workspaceBrandById\(database, workspaceIdFromPath\(returnTo\)\), 'address'\)/);
+  assert.match(page, /loginCompany\(database, \{ via: 'invitation', ownerId: invitation\.ownerId \}\)/);
+  assert.match(page, /loginCompany\(database, \{ via: 'address', workspaceId: workspaceIdFromPath\(returnTo\) \}\)/);
+  // The logo is read only after the decision (scripts/marca-ingreso-logo.test.ts): nothing else reads it here.
+  assert.doesNotMatch(page, /workspaceBrandBy|workspaceLogos/);
   const form = await readFile('app/login/login-form.tsx', 'utf8');
   assert.match(form, /data-brand-style=\{corporate \? 'corporate' : undefined\}/);
   assert.match(form, /\{!corporate && <ServiceCounterBackdrop \/>\}/);

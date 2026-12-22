@@ -4,8 +4,7 @@ import { readInvitation } from '../../lib/invitations';
 import LoginForm from './login-form';
 import { safeTicketReturnPath } from '../../lib/return-path';
 import { recoveryMailConfigured } from '../../lib/mail';
-import { workspaceBrandById, workspaceBrandByOwner } from '../../lib/brand-identity';
-import { loginBrand } from '../../lib/login-brand';
+import { loginCompany } from '../../lib/brand-identity';
 import { workspaceIdFromPath } from '../../lib/workspace-model';
 export const dynamic = 'force-dynamic';
 
@@ -13,17 +12,17 @@ type Query = { invite?: string; token?: string; reset?: string; return_to?: stri
 
 /**
  * Who the page is for: the invitation, when the link carries a valid one, and the company whose sign-in this is
- * (lib/login-brand.ts decides what a visitor without a session may see of it). Read once per request: the title
- * and the page share it.
+ * (lib/login-brand.ts decides what a visitor without a session may see of it, before the logo is read). Read once
+ * per request: the title and the page share it.
  */
 const resolve = cache(async (invite: string | undefined, returnPath: string | undefined) => {
   const database = getDatabase();
   const invitation = invite ? await readInvitation(database, invite) : null;
   const returnTo = safeTicketReturnPath(returnPath);
   const company = invitation
-    ? loginBrand(await workspaceBrandByOwner(database, invitation.ownerId), 'invitation')
+    ? await loginCompany(database, { via: 'invitation', ownerId: invitation.ownerId })
     : returnTo.startsWith('/w/')
-      ? loginBrand(await workspaceBrandById(database, workspaceIdFromPath(returnTo)), 'address')
+      ? await loginCompany(database, { via: 'address', workspaceId: workspaceIdFromPath(returnTo) })
       : null;
   return { invitation, returnTo, company };
 });
