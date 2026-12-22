@@ -32,7 +32,8 @@ export type NotificationEvent =
   | 'member_mentioned'
   | 'ticket_followed_update'
   | 'ticket_assigned'
-  | 'service_due';
+  | 'service_due'
+  | 'campaign';
 export type NotificationStatus =
   'awaiting_configuration' | 'queued' | 'processing' | 'accepted' | 'failed' | 'unknown' | 'cancelled';
 export interface MailStatus {
@@ -46,6 +47,7 @@ export interface MailStatus {
 type OutboxRow = {
   id: string;
   ownerId: string;
+  eventKey: string;
   event: NotificationEvent;
   recipientMemberId: string;
   ticketId: number | null;
@@ -101,6 +103,7 @@ const EVENTS: NotificationEvent[] = [
   'ticket_followed_update',
   'ticket_assigned',
   'service_due',
+  'campaign',
 ];
 const DELIVERY_STATUSES: DeliveryStatus[] = [
   'untracked',
@@ -192,6 +195,11 @@ export function notificationStatements(
       createdAt: now,
     }),
   ];
+}
+
+/** The status a newly queued email starts with: queued, or waiting until the mail provider is configured. */
+export function mailQueueStatus(): 'queued' | 'awaiting_configuration' {
+  return configuration().configured ? 'queued' : 'awaiting_configuration';
 }
 
 function errorMessage(code: string): string {
@@ -291,6 +299,8 @@ async function recipientFor(db: Database, row: OutboxRow): Promise<Recipient | n
     return member.status === 'invited' ? member : null;
   if (row.event === 'invitation_bounced')
     return member.status === 'active' && member.userId && ['owner', 'admin'].includes(member.role) ? member : null;
+  // Centro de control campaigns reach active accounts and pending invitations, never revoked people.
+  if (row.event === 'campaign') return member.status === 'active' || member.status === 'invited' ? member : null;
   if (row.event === 'password_reset')
     return member.userId &&
       (await db
@@ -336,6 +346,7 @@ function makePayload(row: OutboxRow, recipient: Recipient, from: string, siteUrl
     satisfaction_requested: `${label} fue solucionado. Cuéntanos cómo fue la atención desde Daybook Ticket.`,
     service_due:
       'Un equipo o contrato requiere revisión de su vencimiento. Consulta la ficha privada de servicios desde Daybook Ticket.',
+    campaign: 'Tienes un comunicado de Daybook Ticket.',
   };
   let url = new URL('/', siteUrl);
   if (row.ticketId) url.searchParams.set('ticket', String(row.ticketId));
@@ -526,7 +537,7 @@ async function processOutboxBatch(ownerId: string, limit: number, eventId?: stri
           AND throttled.status = 'queued' AND throttled."lastErrorCode" = 'rate_limit_exceeded' AND throttled."nextAttemptAt" > $2)
         AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= $2)
         AND (status IN ('queued', 'awaiting_configuration') OR (status = 'processing' AND "leaseUntil" <= $2))
-      ORDER BY "createdAt", id LIMIT 1 FOR UPDATE SKIP LOCKED
+      ORDER BY (event = 'campaign'), "createdAt", id LIMIT 1 FOR UPDATE SKIP LOCKED
     ) UPDATE "mailOutbox" o SET status = 'processing', "leaseUntil" = $3, "updatedAt" = $2
       FROM candidate c WHERE o.id = c.id AND o."ownerId" = $1
       RETURNING o.*, c.status AS "claimedFrom"`,
@@ -577,6 +588,14 @@ async function processOutboxBatch(ownerId: string, limit: number, eventId?: stri
         continue;
       }
     }
+    if (row.event === 'campaign') {
+      const { isCampaignMailEligible } = await import('./control-campaigns');
+      if (!(await isCampaignMailEligible(db, row))) {
+        // Cancelled campaign, opted out of informative notices, or turned into a test account since it was queued.
+        await finish(db, row, 'cancelled', 'campaign_not_eligible');
+        continue;
+      }
+    }
     if (row.event === 'service_due') {
       const { isServiceReminderEligibleForDelivery } = await import('./service-context-reminders');
       const eligibility = await isServiceReminderEligibleForDelivery(db, row);
@@ -609,7 +628,11 @@ async function processOutboxBatch(ownerId: string, limit: number, eventId?: stri
     }
     const payload = row.payloadJson
       ? readFrozenMailPayload(row.payloadJson)
-      : await newPayload(db, row, recipient, sender!, config.siteUrl, workspace, await workspaceMailBrand());
+      : row.event === 'campaign'
+        ? await (
+            await import('./control-campaigns')
+          ).campaignMailPayload(db, row, recipient, sender!, config.siteUrl!, workspace)
+        : await newPayload(db, row, recipient, sender!, config.siteUrl, workspace, await workspaceMailBrand());
     if (payload && !globalIdentityMail && workspace.workspaceId !== 'daybook' && payload.from !== sender) {
       await finish(db, row, 'cancelled', 'sender_changed');
       continue;

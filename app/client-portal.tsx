@@ -1,4 +1,5 @@
 'use client';
+import { PortalNotices } from './portal-notices';
 import { formatDateTime } from '@/lib/date-format';
 import { readDaybookJson } from '@/lib/browser-json';
 import {
@@ -472,6 +473,7 @@ export default function ClientPortal({
 
       <main className="client-main" id={CONTENT_ID} tabIndex={-1}>
         <WorkspaceSwitcher />
+        <PortalNotices />
 
         {shown === 'security' ? (
           <>

@@ -13,7 +13,7 @@ import {
 } from './invitation-reminders-model';
 
 /** At most this many reminders per workspace and tick: a forgotten list never floods the mail quota at once. */
-const MAX_REMINDERS_PER_TICK = 10;
+export const MAX_REMINDERS_PER_TICK = 10;
 
 type MailRow = InvitationMailRecord & { recipientMemberId: string };
 
@@ -25,7 +25,7 @@ async function readSettings(database: Database, ownerId: string): Promise<Settin
   return { ...structuredClone(DEFAULT_SETTINGS), ...(row ? JSON.parse(row.data) : {}) };
 }
 
-async function invitationMails(database: Database, ownerId: string, memberIds: string[]) {
+export async function invitationMails(database: Database, ownerId: string, memberIds: string[]) {
   const byMember = new Map<string, InvitationMailRecord[]>();
   if (!memberIds.length) return byMember;
   const rows = (

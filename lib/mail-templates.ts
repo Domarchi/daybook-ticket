@@ -197,6 +197,12 @@ export function buildMailPayload(input: {
       body: `${ticket} fue escalado al equipo. Revisa su atención y su plazo para continuar la conversación a tiempo.`,
       action: 'Revisar ticket',
     },
+    // Campaign emails are built by lib/control-campaigns.ts; this generic copy is only a fallback.
+    campaign: {
+      heading: 'Tienes un comunicado',
+      body: 'Entra al portal para leerlo.',
+      action: 'Entrar',
+    },
     service_due: {
       heading: 'Un vencimiento requiere revisión',
       body: 'Un equipo o contrato requiere atención. Consulta la fecha y los detalles en la ficha privada del servicio.',

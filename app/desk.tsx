@@ -42,6 +42,7 @@ import {
 import { type Message, type Ticket, type Workspace } from '../lib/types';
 import ClientPortal from './client-portal';
 import { LiveStatus } from './live-status';
+import { PortalNotices } from './portal-notices';
 import { TicketAlerts } from './ticket-alerts';
 import { CONTENT_ID, SkipLink } from './skip-link';
 import {
@@ -650,6 +651,7 @@ export default function Desk({
           </div>
         </header>
         <div className="content" id={CONTENT_ID} tabIndex={-1}>
+          <PortalNotices />
           {/* La vista nueva entra con el fundido común (db-view-enter); la key es la vista, no los datos. */}
           <div className="db-view-enter" key={ticketId ? `ticket:${ticketId}` : view}>
             {loading ? (

@@ -575,3 +575,10 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--brand-focus-on-ligh
 /* 44 px también en escritorio: son los botones que se tocan en esta vista. */
 .settings-actions>button{min-height:44px}
 @media(max-width:600px){.settings-card{padding:18px 16px}.theme-options{grid-template-columns:minmax(0,1fr)}.theme-choice label+label{border-left:0;border-top:1px solid var(--line)}.settings-facts{grid-template-columns:minmax(0,1fr)}}
+
+/* Avisos del Centro de control (app/portal-notices.tsx), sobre el contenido hasta que la persona los cierra. */
+.portal-notices{display:flex;flex-direction:column;gap:8px;margin:0 0 16px}
+.portal-notice{display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:var(--db-radius-control);background:var(--db-brand-soft);border:1px solid var(--db-border);color:var(--db-text);font-size:var(--db-text-body)}
+.portal-notice>span{flex:1;min-width:0}
+.portal-notice button{min-height:36px;padding:0 12px;border-radius:var(--db-radius-control);border:1px solid var(--db-border-strong);background:var(--db-surface);color:var(--db-text);font:inherit;font-weight:600;cursor:pointer}
+.portal-notice .portal-notice-close{min-width:36px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-color:transparent;background:transparent}

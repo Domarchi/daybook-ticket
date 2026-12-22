@@ -1632,3 +1632,60 @@ export const workspaceLogos = pgTable('workspaceLogos', {
   createdAt: text('createdAt').notNull(),
   updatedAt: text('updatedAt').notNull(),
 });
+
+/** 0022: comunicados del Centro de control (lib/control-campaigns.ts). */
+export const controlCampaigns = pgTable(
+  'controlCampaigns',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('ownerId').notNull(),
+    kind: text('kind').notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    shortText: text('shortText').notNull(),
+    audience: text('audience').notNull(),
+    sendMail: boolean('sendMail').notNull(),
+    sendPortal: boolean('sendPortal').notNull(),
+    sendPush: boolean('sendPush').notNull(),
+    status: text('status').notNull(),
+    scheduledAt: text('scheduledAt').notNull(),
+    portalUntil: text('portalUntil'),
+    startedAt: text('startedAt'),
+    finishedAt: text('finishedAt'),
+    failureCode: text('failureCode'),
+    recipientCount: integer('recipientCount').notNull().default(0),
+    createdBy: text('createdBy'),
+    createdAt: text('createdAt').notNull(),
+    updatedAt: text('updatedAt').notNull(),
+  },
+  t => [
+    index('control_campaigns_due').on(t.ownerId, t.status, t.scheduledAt),
+    check('control_campaign_kind', sql`${t.kind} IN ('service','info')`),
+    check('control_campaign_status', sql`${t.status} IN ('scheduled','sending','sent','cancelled','failed')`),
+  ],
+);
+export const controlCampaignRecipients = pgTable(
+  'controlCampaignRecipients',
+  {
+    campaignId: text('campaignId').notNull(),
+    ownerId: text('ownerId').notNull(),
+    memberId: text('memberId').notNull(),
+    mailOutboxId: text('mailOutboxId'),
+    portalSeenAt: text('portalSeenAt'),
+    portalDismissedAt: text('portalDismissedAt'),
+    createdAt: text('createdAt').notNull(),
+  },
+  t => [
+    primaryKey({ columns: [t.campaignId, t.memberId] }),
+    index('control_campaign_recipients_member').on(t.ownerId, t.memberId),
+  ],
+);
+export const communicationOptOuts = pgTable(
+  'communicationOptOuts',
+  {
+    ownerId: text('ownerId').notNull(),
+    memberId: text('memberId').notNull(),
+    optedOutAt: text('optedOutAt').notNull(),
+  },
+  t => [primaryKey({ columns: [t.ownerId, t.memberId] })],
+);
