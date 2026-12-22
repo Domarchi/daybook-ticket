@@ -97,7 +97,8 @@ test.describe('the desk on a 375 px phone', () => {
     expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     const cards = page.locator('.workspaces-list a');
     expect(await cards.count()).toBeGreaterThan(0);
-    await expect(cards.first()).toContainText('Propietario');
+    // F7: the owner's profile name (lib/role-labels.ts).
+    await expect(cards.first()).toContainText('Admin de empresa (propietario)');
     await expect(cards.first()).toContainText(/Activo|En preparación|En pausa/);
     expect((await cards.first().boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expectNoSidewaysScroll(page);

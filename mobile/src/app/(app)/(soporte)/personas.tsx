@@ -146,7 +146,8 @@ function PersonRow({ member, detail, onPress }: { member: Member; detail: string
         <Txt weight="semibold" numberOfLines={1}>
           {member.name}
         </Txt>
-        <Txt variant="meta" color="textMuted" numberOfLines={1}>
+        {/* Two lines, as the web's rail: «Admin de empresa (propietario)» is never cut to «Admin de empresa (…». */}
+        <Txt variant="meta" color="textMuted" numberOfLines={2}>
           {detail}
         </Txt>
         <Badge label={access.label} tone={access.tone} />

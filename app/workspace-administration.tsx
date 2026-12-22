@@ -14,6 +14,7 @@ import {
   readWorkspaceLimits as readLimits,
   isEvolutionFeaturesResponse,
 } from '@/lib/workspace-administration-ui';
+import { ROLE_LABELS } from '@/lib/role-labels';
 import './workspaces.css';
 import { SkeletonList } from './estados';
 async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
@@ -178,7 +179,9 @@ export function WorkspaceAdministrationPanel({
         {data && (
           <>
             <ul>
-              <li>Propietario con autenticador y recuperación: {data.ownerReady ? 'Preparado' : 'Pendiente'}</li>
+              <li>
+                {ROLE_LABELS.owner} con autenticador y recuperación: {data.ownerReady ? 'Preparado' : 'Pendiente'}
+              </li>
               <li>Doble factor obligatorio para el equipo: {data.securityRequired ? 'Activado' : 'Pendiente'}</li>
               <li>Correo verificado: {data.mailVerified ? 'Preparado' : 'Pendiente de comprobación del operador'}</li>
               <li>Estado: {data.profile ? stateLabel(data.profile.state) : 'Daybook existente'}</li>

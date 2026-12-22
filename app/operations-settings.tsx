@@ -23,6 +23,7 @@ import type { ServiceCalendar } from '@/lib/sla-policy';
 import type { AssignmentRule } from '@/lib/automatic-assignment';
 import type { AgentAvailability } from '@/lib/assignment-rules';
 import { ClientRequestError } from '@/lib/client-request';
+import { ROLE_LABELS } from '@/lib/role-labels';
 import { ConfirmDialog } from './desk-parts/shared';
 import './operations-settings.css';
 import { EmptyState, SkeletonList } from './estados';
@@ -933,13 +934,7 @@ function RuleEditor({
                   <span>
                     <strong>{member.name}</strong>
                     <small>
-                      {active
-                        ? member.role === 'owner'
-                          ? 'Propietario'
-                          : member.role === 'admin'
-                            ? 'Administrador'
-                            : 'Agente'
-                        : 'Sin acceso activo · quítalo para activar la regla'}
+                      {active ? ROLE_LABELS[member.role] : 'Sin acceso activo · quítalo para activar la regla'}
                     </small>
                   </span>
                 </label>
@@ -1201,10 +1196,11 @@ function AvailabilityRow({
     </form>
   );
 }
-export function MyAvailabilityPanel({ memberId }: { memberId: string }) {
-  return <OwnAvailability key={memberId} memberId={memberId} />;
+/** «Tu disponibilidad», in Configuración. `headingId` lets the rail's «Mi disponibilidad» focus its heading. */
+export function MyAvailabilityPanel({ memberId, headingId }: { memberId: string; headingId?: string }) {
+  return <OwnAvailability key={memberId} memberId={memberId} headingId={headingId} />;
 }
-function OwnAvailability({ memberId }: { memberId: string }) {
+function OwnAvailability({ memberId, headingId }: { memberId: string; headingId?: string }) {
   const { request, alive } = useOperationsRequests(memberId);
   const [agent, setAgent] = useState<AgentAvailability | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1258,13 +1254,15 @@ function OwnAvailability({ memberId }: { memberId: string }) {
     }
   }
   return (
-    <section className="panel ops-my-availability">
+    <section className="panel ops-my-availability" aria-labelledby={headingId}>
       <div className="ops-my-heading">
         <span className="ops-section-icon" aria-hidden="true">
           <UsersRound size={19} />
         </span>
         <div>
-          <h2>Tu disponibilidad</h2>
+          <h2 id={headingId} tabIndex={headingId ? -1 : undefined}>
+            Tu disponibilidad
+          </h2>
           <p>
             {agent
               ? agent.available

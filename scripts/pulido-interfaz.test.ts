@@ -65,7 +65,8 @@ test('accesibilidad: salto al contenido, tablas alcanzables y una sola región d
   assert.doesNotMatch(await read('app/desk-parts/ticket-view.tsx'), /aria-label="Conversación del ticket"/);
   const ops = await read('app/operations-settings.tsx');
   assert.match(ops, /<h2>\{title\}<\/h2>/);
-  assert.match(ops, /<h2>Tu disponibilidad<\/h2>/);
+  // Dashboard 1: still an h2; in Configuración it carries the id the rail's «Mi disponibilidad» focuses.
+  assert.match(ops, /<h2 id=\{headingId\} tabIndex=\{headingId \? -1 : undefined\}>\s*Tu disponibilidad\s*<\/h2>/);
 });
 
 test('una función en pausa abierta por enlace ofrece volver, y Ajustes dice a qué sección llegó', async () => {

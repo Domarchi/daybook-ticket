@@ -53,6 +53,7 @@ export const CANARY_READS: readonly string[] = [
   // Tickets, búsqueda, conteos, conversación y el resumen del escritorio.
   'getTicketPage',
   'getTicketCounts',
+  'getElevatedTickets',
   'getTicketDepartments',
   'getTicketFeed',
   'getContactPage',
@@ -173,12 +174,15 @@ export const CANARY_READS: readonly string[] = [
  * Clave: lectura. Valor: qué se compara y cómo se calcula lo esperado.
  */
 export const CANARY_EXACT_READS: Record<string, string> = {
-  getTicketPage: 'total e ids: tickets con "ownerId" de A filtrados por canAccessTicket del actor.',
+  getTicketPage:
+    'total e ids: tickets con "ownerId" de A filtrados por canAccessTicket del actor; y lo mismo con queue=open&priority=elevated (activos con prioridad actual high o urgent), el enlace de «Prioridad alta».',
   getTicketCounts:
-    'Los ocho contadores (all, active, unassigned, inProgress, resolved, closed, mine, overdue) sobre los tickets de A visibles para el actor.',
+    'Los trece contadores (all, active, unassigned, inProgress, resolved, closed, mine, overdue, elevated y los cuatro «míos»: mineInProgress, mineResolved, mineOverdue, mineElevated) sobre los tickets de A visibles para el actor. Además, cada tarjeta del Resumen es igual al total de su lista (getTicketPage) para cada actor, con y sin agent=<actor>.',
+  getElevatedTickets:
+    'ids en orden, en sus dos lecturas: sin opciones (todo el alcance) y con { mine: true } (solo los asignados al actor). Lo esperado: los tickets de A visibles para el actor (y, en mine, con assigneeMemberId del actor), activos, con prioridad high o urgent, por dueAt ascendente (sin plazo al final) e id, máximo cinco. Los clientes reciben 403.',
   getTicketDepartments: 'Departamento y total por departamento de los tickets de A visibles para el actor.',
   getTicketFeed:
-    'ids, total, contadores y departamentos como arriba, y las alertas (ids y unreadCount) como getAlertsPage.',
+    'ids, total, contadores y departamentos como arriba, las alertas (ids y unreadCount) como getAlertsPage y elevatedTickets con sus dos listas (all y mine, ids en orden) como getElevatedTickets; el feed de un cliente no trae elevatedTickets.',
   getContactPage:
     'total de solicitantes y, por correo, cuántos tickets y cuántos activos tiene entre los tickets de A visibles para el equipo.',
   getAlertsPage:

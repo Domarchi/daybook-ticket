@@ -429,6 +429,13 @@ test('removing a real ownerId filter makes the check fail with that statement', 
       'FROM tickets t WHERE TRUE`',
       /^SQL sin "ownerId" \(read tickets\) en lib\/ticket-search\.ts:\d+: /,
     ],
+    // Dashboard 1: «Prioridad alta» of the Resumen without its scope.
+    [
+      'lib/ticket-search.ts',
+      'FROM tickets t WHERE ${scope.sql} AND t.status NOT IN ${FINISHED_SQL} AND t.priority IN',
+      'FROM tickets t WHERE t.status NOT IN ${FINISHED_SQL} AND t.priority IN',
+      /^SQL sin "ownerId" \(read tickets\) en lib\/ticket-search\.ts:\d+: SELECT ⟦0⟧ FROM tickets t WHERE t\.status NOT IN ⟦1⟧ AND t\.priority IN/,
+    ],
     // I-2: the filter moved into a subquery of the WHERE no longer binds the row being updated.
     [
       'lib/workspaces.ts',

@@ -12,7 +12,9 @@ import {
 } from '../lib/fulfillment-model';
 import { FAULT_GROUPS, REQUIREMENTS } from '../lib/ticket-category-model';
 import { ACCESS_REQUEST_LABELS, DECIDABLE_STATUSES } from '../lib/access-request-model';
+import { COMPANY_MANAGER_LABEL, ROLE_LABELS, memberRoleLabel } from '../lib/role-labels';
 import * as mobile from '../mobile/src/data/labels';
+import * as mobilePeople from '../mobile/src/features/people/model';
 
 /**
  * The mobile app keeps its own copy of a few words and lists it cannot import. These tests keep the copy equal to
@@ -68,6 +70,76 @@ test('mobile activity titles are the web desk titles', () => {
   const web = Object.fromEntries([...block.matchAll(/^\s*(\w+): '([^']*)',$/gm)].map(match => [match[1], match[2]]));
   assert.ok(Object.keys(web).length > 20);
   assert.deepEqual(mobile.ACTIVITY_LABELS, web);
+});
+
+test('mobile profile labels are the web ones (F7): only words, the roles stay the same', () => {
+  assert.deepEqual(mobilePeople.ROLE_LABELS, ROLE_LABELS);
+  assert.equal(mobilePeople.COMPANY_MANAGER_LABEL, COMPANY_MANAGER_LABEL);
+  for (const role of ['owner', 'admin', 'agent', 'client'] as const)
+    for (const companyAccess of [null, undefined, 'own', 'manager'])
+      assert.equal(
+        mobilePeople.memberRoleLabel({ role, companyAccess }),
+        memberRoleLabel({ role, companyAccess }),
+        `${role}/${companyAccess}`,
+      );
+  // A person in one line: the team with their profile, a client with their company and, if a manager, that label.
+  const companies = [{ id: 'c1', name: 'Constructora Andes' }];
+  const person = (role: 'owner' | 'client', companyAccess: string | null) => ({
+    id: 'm',
+    name: 'Nadie',
+    email: 'nadie@example.test',
+    role,
+    status: 'active',
+    customerCompanyId: role === 'client' ? 'c1' : null,
+    companyAccess,
+  });
+  assert.equal(
+    mobilePeople.personDetail(person('owner', null), companies),
+    'nadie@example.test · Admin de empresa (propietario)',
+  );
+  const own = mobilePeople.personDetail(person('client', 'own'), companies);
+  assert.equal(own, 'nadie@example.test · Constructora Andes');
+  assert.equal(
+    mobilePeople.personDetail(person('client', 'manager'), companies),
+    'nadie@example.test · Constructora Andes · Usuario gestor de su empresa cliente',
+  );
+});
+
+test('every mobile screen that names a profile uses the shared labels, and none keeps the old words', () => {
+  const read = (path: string) => readFileSync(new URL(`../mobile/src/${path}`, import.meta.url), 'utf8');
+  const account = read('features/account.tsx');
+  assert.match(account, /import \{ memberRoleLabel \} from '\.\/people\/model';/);
+  assert.match(account, /value: memberRoleLabel\(viewer\)/);
+  assert.doesNotMatch(account, /const ROLE_LABELS/, 'one copy of the labels: people/model.ts');
+  const invite = read('app/(app)/invitar.tsx'),
+    person = read('app/(app)/persona/[id].tsx');
+  assert.match(invite, /<Chip label=\{ROLE_LABELS\.agent\} selected=\{role === 'agent'\}/);
+  assert.match(invite, /<Chip label=\{ROLE_LABELS\.admin\} selected=\{role === 'admin'\}/);
+  assert.match(person, /<Chip label=\{ROLE_LABELS\.agent\} selected=\{member\.role === 'agent'\}/);
+  assert.match(person, /<Chip label=\{ROLE_LABELS\.admin\} selected=\{member\.role === 'admin'\}/);
+  assert.match(person, /<Header title=\{member\.role === 'client' \? ROLE_LABELS\.client : 'Equipo'\} \/>/);
+  assert.match(person, /member\.role === 'client' \? \(company \?\? 'Sin empresa'\) : memberRoleLabel\(member\)/);
+  assert.match(
+    person,
+    /\{member\.role === 'client' && member\.companyAccess === 'manager' \? \(\s*<Txt variant="meta" style=\{\{ color: brand\.creamMuted \}\}>\s*\{COMPANY_MANAGER_LABEL\}/,
+  );
+  assert.match(person, /Un admin de empresa invita personas y cambia la configuración; un agente atiende tickets\./);
+  // The long labels wrap to a second line instead of being cut with «…» (as the web's rail does).
+  assert.match(
+    read('app/(app)/(soporte)/personas.tsx'),
+    /<Txt variant="meta" color="textMuted" numberOfLines=\{2\}>\s*\{detail\}/,
+  );
+  for (const path of [
+    'features/account.tsx',
+    'features/people/model.ts',
+    'app/(app)/invitar.tsx',
+    'app/(app)/persona/[id].tsx',
+    'app/(app)/metricas.tsx',
+    'app/(app)/(soporte)/personas.tsx',
+  ]) {
+    const source = read(path);
+    assert.doesNotMatch(source, /['">]\s*(Propietario|Administrador|Cliente)\s*['"<]/, path);
+  }
 });
 
 test('mobile form-registration words match the web', () => {

@@ -3,7 +3,7 @@ import { currentWorkspaceId } from '@/lib/workspace-client';
 import { Bell, Check, Sparkles, Users } from 'lucide-react';
 import { useState } from 'react';
 import { type Member, type Settings } from '../../lib/types';
-import { ROLE_LABELS } from '../access-panel';
+import { memberRoleLabel } from '../../lib/role-labels';
 
 export function SettingsForm({
   settings,
@@ -119,7 +119,7 @@ export function SettingsForm({
                   <span>
                     <strong>{member.name}</strong>
                     <small>
-                      {member.email} · {ROLE_LABELS[member.role]}
+                      {member.email} · {memberRoleLabel(member)}
                     </small>
                     {member.status === 'invited' && (
                       <small className="notification-recipient-pending">

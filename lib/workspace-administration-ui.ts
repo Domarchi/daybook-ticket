@@ -1,6 +1,7 @@
 import { isJsonObject } from './browser-json';
 import { EVOLUTION_FEATURES } from './evolution-feature-model';
 import { limitsSchema } from './workspace-model';
+import { ROLE_LABELS as MEMBER_ROLE_LABELS } from './role-labels';
 
 export const MEGABYTE = 1024 * 1024;
 export const WORKSPACE_LIMIT_FIELDS = [
@@ -10,12 +11,8 @@ export const WORKSPACE_LIMIT_FIELDS = [
   { key: 'storageBytes', label: 'Almacenamiento privado', description: 'Archivos de tickets y documentos privados.' },
   { key: 'mailMonthly', label: 'Correos por mes', description: 'Envíos automáticos del negocio.' },
 ] as const;
-const ROLE_LABELS: Record<string, string> = {
-  owner: 'Propietario',
-  admin: 'Administrador',
-  agent: 'Agente',
-  client: 'Cliente',
-};
+// F7: the same words as the desk (lib/role-labels.ts). The operator console does not show roles.
+const ROLE_LABELS: Record<string, string> = { ...MEMBER_ROLE_LABELS };
 const STATE_LABELS: Record<string, string> = { draft: 'En preparación', active: 'Activo', suspended: 'En pausa' };
 function labelFor(labels: Record<string, string>, value: unknown) {
   return typeof value === 'string' && Object.hasOwn(labels, value) ? labels[value] : 'No disponible';

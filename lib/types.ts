@@ -202,6 +202,8 @@ export interface Workspace {
   ticketCounts?: import('./ticket-search').TicketCounts;
   ticketDepartments?: import('./ticket-search').TicketDepartmentCount[];
   ticketPage?: import('./ticket-search').TicketPage;
+  /** Team only (lib/ticket-feed.ts): the Resumen's «Prioridad alta». A client's feed never carries it. */
+  elevatedTickets?: import('./ticket-search').ElevatedTickets;
 }
 export const DEFAULT_SETTINGS: Settings = {
   brandName: 'Daybook Ticket',

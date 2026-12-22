@@ -896,7 +896,12 @@
   }
 }
 
-/* En el Resumen, «Tu disponibilidad» va sobre la cuadrícula: el mismo aire que hay entre sus paneles. */
-.ops-my-availability + .overview-grid{
-  margin-top:20px;
+/* «Tu disponibilidad» vive en Configuración (Dashboard 1): al llegar desde el riel, el título no queda bajo la barra. */
+.account-view .ops-my-availability h2{
+  scroll-margin-top:96px;
+}
+.account-view .ops-my-availability h2:focus-visible{
+  outline:2px solid var(--db-focus);
+  outline-offset:3px;
+  border-radius:var(--db-radius-small);
 }

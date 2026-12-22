@@ -18,6 +18,7 @@ import { WorkspaceGate, type WorkspaceData } from '@/data';
 import { useSession } from '@/session';
 
 import { DeleteAccount } from './delete-account';
+import { memberRoleLabel } from './people/model';
 import { brand, space, useTheme } from '@/theme';
 import { Avatar, Button, Card, Hero, Screen, SectionLabel, Txt } from '@/ui';
 
@@ -25,8 +26,6 @@ import { Avatar, Button, Card, Hero, Screen, SectionLabel, Txt } from '@/ui';
 export function Account() {
   return <WorkspaceGate>{data => <AccountScreen data={data} />}</WorkspaceGate>;
 }
-
-const ROLE_LABELS = { owner: 'Propietario', admin: 'Administrador', agent: 'Agente', client: 'Cliente' } as const;
 
 function AccountScreen({ data }: { data: WorkspaceData }) {
   const { colors } = useTheme();
@@ -42,7 +41,10 @@ function AccountScreen({ data }: { data: WorkspaceData }) {
     ...(viewer.phone ? [{ icon: Phone, label: 'Celular', value: viewer.phone }] : []),
     ...(company ? [{ icon: Building, label: 'Empresa', value: company }] : []),
     { icon: Layers, label: 'Espacio', value: space_ },
-    ...(viewer.role === 'client' ? [] : [{ icon: ShieldCheck, label: 'Rol', value: ROLE_LABELS[viewer.role] }]),
+    // The profile, in the web's words: the team, and a client who manages their company (a plain client has no row).
+    ...(viewer.role === 'client' && viewer.companyAccess !== 'manager'
+      ? []
+      : [{ icon: ShieldCheck, label: 'Rol', value: memberRoleLabel(viewer) }]),
   ];
   return (
     <Screen>

@@ -2,11 +2,15 @@
 import { currentWorkspaceId } from '@/lib/workspace-client';
 import { workspaceHome } from '@/lib/workspace-model';
 import { LifeBuoy, LogOut } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import { type Workspace } from '../../lib/types';
-import { ROLE_LABELS } from '../access-panel';
+import { memberRoleLabel } from '../../lib/role-labels';
 import { ThemeChoice, type ThemePreference } from '../evolution-controls';
+import { MyAvailabilityPanel } from '../operations-settings';
 import { SecurityCenter, SecurityHealthPanel } from '../security-center';
 import { PageTitle, View } from './shared';
+
+const AVAILABILITY_HEADING = 'configuracion-disponibilidad';
 
 /**
  * Configuración de la persona, como la de Parte Diario: Apariencia, Cuenta, Sesión y Ayuda. Es para todos los
@@ -23,6 +27,8 @@ export function AccountView({
   onChooseTheme,
   onSignOut,
   go,
+  focusAvailability = 0,
+  onAvailabilityFocused,
 }: {
   data: Workspace;
   viewerName: string;
@@ -32,8 +38,26 @@ export function AccountView({
   onChooseTheme: (theme: ThemePreference) => void;
   onSignOut: () => void;
   go: (view: View) => void;
+  /** Not 0 when «Mi disponibilidad» was just chosen in the rail: scroll to the card and focus its heading, once. */
+  focusAvailability?: number;
+  /** Clears the signal: called as soon as the view takes it, so the next visit opens at the top. */
+  onAvailabilityFocused?: () => void;
 }) {
   const viewer = data.viewer!;
+  const frame = useRef(0);
+  useEffect(() => {
+    if (!focusAvailability) return;
+    onAvailabilityFocused?.();
+    // One frame later: the phone drawer that was just closed returns focus to ☰ first. Clearing the signal re-runs
+    // this effect with 0, so the frame is not cancelled here; only leaving the view cancels it (below).
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      const heading = document.getElementById(AVAILABILITY_HEADING);
+      heading?.scrollIntoView({ block: 'start' });
+      heading?.focus({ preventScroll: true });
+    });
+  }, [focusAvailability, onAvailabilityFocused]);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   return (
     <div className="account-view">
       <PageTitle title="Configuración" />
@@ -65,10 +89,13 @@ export function AccountView({
           </div>
           <div>
             <dt>Rol</dt>
-            <dd>{ROLE_LABELS[viewer.role]}</dd>
+            <dd>{memberRoleLabel(viewer)}</dd>
           </div>
         </dl>
       </section>
+      {/* La disponibilidad para el reparto automático: salió del Resumen y vive aquí. «Mi disponibilidad» del riel
+          trae hasta esta tarjeta y deja el foco en su título. */}
+      <MyAvailabilityPanel key={viewer.id} memberId={viewer.id} headingId={AVAILABILITY_HEADING} />
       {/* La seguridad de la cuenta, tal como estaba en la vista «Seguridad». */}
       <SecurityCenter
         key={`security:${viewer.id}`}

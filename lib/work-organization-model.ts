@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { TICKET_QUEUES } from './ticket-status';
+import { TICKET_PRIORITY_FILTERS } from './ticket-search-query';
 
 const name = z.string().trim().min(1).max(100);
 export const catalogKinds = ['tag', 'requestType', 'field', 'form'] as const;
@@ -228,7 +229,7 @@ export const savedViewFiltersSchema = z
   .object({
     q: z.string().max(200).default(''),
     queue: z.enum(TICKET_QUEUES).default('all'),
-    priority: z.enum(['all', 'urgent', 'high', 'normal', 'low']).default('all'),
+    priority: z.enum(TICKET_PRIORITY_FILTERS).default('all'),
     department: z.string().min(1).max(160).default('all'),
     category: z.string().min(1).max(40).default('all'),
     company: z.string().min(1).max(160).default('all'),

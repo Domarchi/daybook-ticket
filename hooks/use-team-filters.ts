@@ -2,6 +2,7 @@
 import { workspaceStorageKey } from '@/lib/workspace-client';
 import { isTicketQueue } from '@/lib/ticket-status';
 import { isCategoryFilter } from '@/lib/ticket-category-model';
+import { isTicketPriorityFilter } from '@/lib/ticket-search-query';
 import { useState } from 'react';
 export type TeamFilters = {
   company: string;
@@ -24,15 +25,18 @@ export function normalizeTeamFilters(value: unknown): TeamFilters {
   const saved = value as Record<string, unknown>;
   const text = (key: string) => (typeof saved[key] === 'string' && saved[key].length > 0 ? saved[key] : 'all');
   const queue = text('queue'),
-    priority = text('priority');
+    priority = isTicketPriorityFilter(text('priority')) ? text('priority') : 'all';
+  // "open" and "pending" belonged to the old three states; "all" shows every state. The one exception is the
+  // Resumen's «Prioridad alta» list (queue "open" with priority "elevated", lib/overview-cards.ts): that pair is new,
+  // so no old saved filter holds it, and dropping its queue would list solved and closed tickets after a reload.
+  const elevatedList = queue === 'open' && priority === 'elevated';
   return {
     company: text('company'),
     agent: text('agent'),
     department: text('department'),
     category: isCategoryFilter(text('category')) ? text('category') : 'all',
-    // "open" and "pending" belonged to the old three states; "all" shows every state.
-    queue: isTicketQueue(queue) && queue !== 'open' && queue !== 'pending' ? queue : 'all',
-    priority: ['all', 'low', 'normal', 'high', 'urgent'].includes(priority) ? priority : 'all',
+    queue: isTicketQueue(queue) && ((queue !== 'open' && queue !== 'pending') || elevatedList) ? queue : 'all',
+    priority,
   };
 }
 function read(memberId: string): TeamFilters {

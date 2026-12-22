@@ -26,6 +26,7 @@ import {
 } from '../lib/access.ts';
 import { getSettings, getTicket } from '../lib/server.ts';
 import {
+  getElevatedTickets,
   getTicketCounts,
   getTicketDepartments,
   getTicketPage,
@@ -610,8 +611,33 @@ try {
     assert.equal((await getTicketPage(agentA, query({ q: A.marker }))).total, 4);
     // Exact values from A's seed (four open, unassigned 'Soporte' tickets due at seed time): B's four tickets, its
     // department, states and assignee would change at least one of these numbers.
-    const seeded = { all: 4, active: 4, unassigned: 4, inProgress: 0, resolved: 0, closed: 0, mine: 0, overdue: 4 };
+    // A's tickets are all 'normal': B's open urgent/high tickets (own1, manager1 assigned to B's agent) would make
+    // «Prioridad alta» non-zero.
+    const seeded = {
+      all: 4,
+      active: 4,
+      unassigned: 4,
+      inProgress: 0,
+      resolved: 0,
+      closed: 0,
+      mine: 0,
+      overdue: 4,
+      elevated: 0,
+      mineInProgress: 0,
+      mineResolved: 0,
+      mineOverdue: 0,
+      mineElevated: 0,
+    };
     assert.deepEqual(await getTicketCounts(agentA), seeded);
+    assert.equal((await getTicketPage(agentA, query({ queue: 'open', priority: 'elevated' }))).total, 0);
+    assert.deepEqual(await getElevatedTickets(agentA), []);
+    // Positive control: the same read in B returns B's two open high/urgent tickets (not the closed urgent one).
+    assert.deepEqual(ids(await getElevatedTickets(B.actors.agent)), sorted([B.tickets.own1, B.tickets.manager1]));
+    // The client of A never reaches «Prioridad alta»: refused before reading, and its feed has no such field.
+    await assert.rejects(getElevatedTickets(A.actors.own1), deniedWith(403));
+    const portalFeed = await getTicketFeed(A.actors.own1);
+    assert.equal(portalFeed.elevatedTickets, undefined);
+    assert.equal(portalFeed.ticketCounts.elevated, 0, 'solo los tickets de su alcance: own1 es normal en esta etapa');
     assert.deepEqual(await getTicketDepartments(agentA), [{ department: 'Soporte', total: 4 }]);
     const feed = await getTicketFeed(agentA);
     assert.deepEqual(ids(feed.tickets), allTicketsOf(A));
@@ -1119,8 +1145,8 @@ try {
       if (B.cross) await pool.query('DELETE FROM tickets WHERE id=$1 AND "ownerId"=$2', [B.cross, B.ownerId]);
       for (const row of A.shapedFrom ?? [])
         await pool.query(
-          'UPDATE tickets SET department=$1,status=$2,"assigneeMemberId"=$3,assignee=$4,"dueAt"=$5 WHERE id=$6 AND "ownerId"=$7',
-          [row.department, row.status, row.assigneeMemberId, row.assignee, row.dueAt, row.id, A.ownerId],
+          'UPDATE tickets SET department=$1,status=$2,"assigneeMemberId"=$3,assignee=$4,"dueAt"=$5,priority=$6 WHERE id=$7 AND "ownerId"=$8',
+          [row.department, row.status, row.assigneeMemberId, row.assignee, row.dueAt, row.priority, row.id, A.ownerId],
         );
     };
     const month = shiftMetricsDate(`${metricsDate(new Date()).slice(0, 7)}-01`, -1).slice(0, 7);
@@ -1131,12 +1157,15 @@ try {
     /**
      * A's tickets take the states the aggregates count (removeCanary restores them): manager1 in progress for A's agent
      * and due in two days, own2 resolved in a second department carrying A's marker, with a measured resolution that met
-     * its deadline and a survey scored 5. own1 and noCompany stay open, unassigned and overdue.
+     * its deadline and a survey scored 5, held by the agent that solved it. own1 stays open, unassigned and overdue;
+     * noCompany stays open and overdue, held by the owner.
+     * «Prioridad alta» (Dashboard 1): own1 urgent, manager1 and noCompany high, all three open; own2 urgent but resolved,
+     * so «active» matters. Each actor sees a different number: staff 3, the agent's own 1, manager1 2, own1 1.
      */
     const shapeA = async () => {
       A.shapedFrom = (
         await pool.query(
-          'SELECT id,department,status,"assigneeMemberId",assignee,"dueAt" FROM tickets WHERE "ownerId"=$1 ORDER BY id',
+          'SELECT id,department,status,"assigneeMemberId",assignee,"dueAt",priority FROM tickets WHERE "ownerId"=$1 ORDER BY id',
           [A.ownerId],
         )
       ).rows;
@@ -1148,6 +1177,17 @@ try {
         A.tickets.own2,
         A.ownerId,
       ]);
+      const prioritize = 'UPDATE tickets SET priority=$1 WHERE id=$2 AND "ownerId"=$3';
+      await pool.query(prioritize, ['urgent', A.tickets.own1, A.ownerId]);
+      await pool.query(prioritize, ['high', A.tickets.manager1, A.ownerId]);
+      await pool.query(prioritize, ['high', A.tickets.noCompany, A.ownerId]);
+      await pool.query(prioritize, ['urgent', A.tickets.own2, A.ownerId]);
+      // «Mis tickets» with a positive case for every counter (r2, m-2): own2, solved, held by the agent that solved
+      // it; noCompany, open, overdue and high, held by the owner. Resolved and overdue fall on different actors.
+      const owner = A.actors.owner.member;
+      const assignOnly = 'UPDATE tickets SET "assigneeMemberId"=$1,assignee=$2 WHERE id=$3 AND "ownerId"=$4';
+      await pool.query(assignOnly, [agent.id, agent.name, A.tickets.own2, A.ownerId]);
+      await pool.query(assignOnly, [owner.id, owner.name, A.tickets.noCompany, A.ownerId]);
     };
     /** A measured resolution of own2 and its answered survey. */
     const resolveOwn2 = async (s, { actor, company, dueAt, score }) => {
@@ -1607,19 +1647,47 @@ try {
       const idsOf = async (sql, values) => (await rowsOf(sql, values)).map(row => row.id).sort();
       const visibleTickets = async actor => {
         const rows = await rowsOf(
-          'SELECT id,"ownerId","requesterMemberId","requesterEmail","customerCompanyId",department,status,"assigneeMemberId","dueAt","categorySource" FROM tickets WHERE "ownerId"=$1 ORDER BY id',
+          'SELECT id,"ownerId","requesterMemberId","requesterEmail","customerCompanyId",department,status,priority,"assigneeMemberId","dueAt","categorySource" FROM tickets WHERE "ownerId"=$1 ORDER BY id',
         );
         return rows.filter(row => canAccessTicket(actor, row));
       };
-      const ticketCountsOf = (actor, rows, at = new Date().toISOString()) => ({
-        all: rows.length,
-        active: active(rows).length,
-        unassigned: active(rows).filter(row => !row.assigneeMemberId).length,
-        inProgress: active(rows).filter(row => row.assigneeMemberId).length,
-        resolved: rows.filter(row => row.status === 'resolved').length,
-        closed: rows.filter(row => row.status === 'closed').length,
-        mine: rows.filter(row => row.assigneeMemberId === actor.member.id).length,
-        overdue: active(rows).filter(row => row.dueAt < at).length,
+      // «Prioridad alta»: the CURRENT priority, high or urgent, of a ticket still open (Dashboard 1).
+      const elevatedOf = rows => active(rows).filter(row => ['high', 'urgent'].includes(row.priority));
+      /** «Mis tickets»: the visible tickets assigned to the actor. */
+      const mineOf = (actor, rows) => rows.filter(row => row.assigneeMemberId === actor.member.id);
+      const ticketCountsOf = (actor, rows, at = new Date().toISOString()) => {
+        const mine = mineOf(actor, rows);
+        return {
+          all: rows.length,
+          active: active(rows).length,
+          unassigned: active(rows).filter(row => !row.assigneeMemberId).length,
+          inProgress: active(rows).filter(row => row.assigneeMemberId).length,
+          resolved: rows.filter(row => row.status === 'resolved').length,
+          closed: rows.filter(row => row.status === 'closed').length,
+          mine: mine.length,
+          overdue: active(rows).filter(row => row.dueAt < at).length,
+          elevated: elevatedOf(rows).length,
+          mineInProgress: active(mine).length,
+          mineResolved: mine.filter(row => row.status === 'resolved').length,
+          mineOverdue: active(mine).filter(row => row.dueAt < at).length,
+          mineElevated: elevatedOf(mine).length,
+        };
+      };
+      /** The Resumen's «Prioridad alta» list: nearest deadline first (no deadline last), then id; at most five. */
+      const byDeadline = (left, right) => {
+        if (left.dueAt === right.dueAt) return left.id - right.id;
+        if (left.dueAt === null) return 1;
+        if (right.dueAt === null) return -1;
+        return left.dueAt < right.dueAt ? -1 : 1;
+      };
+      const elevatedListOf = rows => {
+        const ordered = elevatedOf(rows).sort(byDeadline);
+        return ordered.slice(0, 5).map(row => row.id);
+      };
+      /** Both «Prioridad alta» lists of the Resumen: the whole workspace and «Mis tickets» (assigned to the actor). */
+      const elevatedListsOf = (actor, rows) => ({
+        all: elevatedListOf(rows),
+        mine: elevatedListOf(mineOf(actor, rows)),
       });
       const tally = (rows, department) => rows.filter(row => row.department === department).length;
       const departmentsOf = rows => {
@@ -1700,20 +1768,93 @@ try {
       const channels = { mail: true, portal: true, push: false };
 
       // Tickets, search, counts, conversation and the overview feed.
-      await canary('getTicketPage', everyone, actor => getTicketPage(actor, query({})), {
+      // The «Prioridad alta» link of the Resumen (queue=open&priority=elevated) is read too: B's cross ticket is open,
+      // urgent, in A's company, requested by A.own1 and assigned to A's agent, so a missing "ownerId" shows up here.
+      const elevatedQuery = query({ queue: 'open', priority: 'elevated' });
+      const pageAndElevated = async actor => ({
+        page: await getTicketPage(actor, query({})),
+        elevated: await getTicketPage(actor, elevatedQuery),
+      });
+      await canary('getTicketPage', everyone, pageAndElevated, {
         sees: everyone,
         exact: {
           expected: async actor => {
             const rows = await visibleTickets(actor);
-            return { total: rows.length, ids: sorted(rows.map(row => row.id)) };
+            const elevated = elevatedOf(rows).map(row => row.id);
+            return {
+              total: rows.length,
+              ids: sorted(rows.map(row => row.id)),
+              elevated: { total: elevated.length, ids: sorted(elevated) },
+            };
           },
-          actual: page => ({ total: page.total, ids: ids(page.items) }),
+          actual: read => ({
+            total: read.page.total,
+            ids: ids(read.page.items),
+            elevated: { total: read.elevated.total, ids: ids(read.elevated.items) },
+          }),
         },
       });
       await canary('getTicketCounts', everyone, actor => getTicketCounts(actor), {
         exact: {
           expected: async actor => ticketCountsOf(actor, await visibleTickets(actor)),
           actual: counts => counts,
+        },
+      });
+      // Not a manual figure: the expected values above really differ by actor (elevated: staff 3, manager1 2, own1 1),
+      // and every «mine» counter is positive for some actor, with resolved and overdue on different ones (shapeA). A
+      // count that ignored the actor's reach or the assignee, or swapped two «mine» filters, would fail.
+      const byActor = [];
+      for (const key of everyone) {
+        const counts = ticketCountsOf(A.actors[key], await visibleTickets(A.actors[key]));
+        byActor.push([
+          key,
+          counts.elevated,
+          counts.mineInProgress,
+          counts.mineResolved,
+          counts.mineOverdue,
+          counts.mineElevated,
+        ]);
+      }
+      assert.deepEqual(byActor, [
+        ['owner', 3, 1, 0, 1, 1],
+        ['admin', 3, 0, 0, 0, 0],
+        ['agent', 3, 1, 1, 0, 1],
+        ['own1', 1, 0, 0, 0, 0],
+        ['manager1', 2, 0, 0, 0, 0],
+      ]);
+      // Each card of the Resumen equals the total of the list it opens, under the same scopeFor (Dashboard 1). The
+      // «Mis tickets» scope adds agent=<me>; «Sin asignar» with it is always empty.
+      for (const key of everyone) {
+        const actor = A.actors[key],
+          counts = await getTicketCounts(actor);
+        for (const [queue, field, mineField, priority] of [
+          ['unassigned', 'unassigned', null, 'all'],
+          ['inprogress', 'inProgress', 'mineInProgress', 'all'],
+          ['resolved', 'resolved', 'mineResolved', 'all'],
+          ['overdue', 'overdue', 'mineOverdue', 'all'],
+          ['open', 'elevated', 'mineElevated', 'elevated'],
+        ]) {
+          const all = await getTicketPage(actor, query({ queue, priority }));
+          assert.equal(all.total, counts[field], `${key}: tarjeta ${field} ≠ lista ${queue}`);
+          const mine = await getTicketPage(actor, query({ queue, priority, agent: actor.member.id }));
+          assert.equal(mine.total, mineField ? counts[mineField] : 0, `${key}: tarjeta ${field} (míos) ≠ lista`);
+        }
+      }
+      // Both scopes of «Prioridad alta»: the mine list must keep the assignee filter (B's cross ticket is assigned to
+      // A's agent, and A's agent holds one of the three elevated tickets of A, so all ≠ mine for that actor).
+      const bothElevated = async actor => ({
+        all: await getElevatedTickets(actor),
+        mine: await getElevatedTickets(actor, { mine: true }),
+      });
+      await canary('getElevatedTickets', staff, bothElevated, {
+        sees: staff,
+        refused: clients,
+        exact: {
+          expected: async actor => elevatedListsOf(actor, await visibleTickets(actor)),
+          actual: read => ({
+            all: read.all.map(ticket => ticket.id),
+            mine: read.mine.map(ticket => ticket.id),
+          }),
         },
       });
       await canary('getTicketDepartments', everyone, actor => getTicketDepartments(actor), {
@@ -1734,6 +1875,8 @@ try {
               counts: ticketCountsOf(actor, rows),
               departments: departmentsOf(rows),
               alerts: await alertsOf(actor),
+              // A client's feed carries no «Prioridad alta» at all.
+              elevated: actor.role === 'client' ? null : elevatedListsOf(actor, rows),
             };
           },
           actual: feed => ({
@@ -1742,6 +1885,13 @@ try {
             counts: feed.ticketCounts,
             departments: [...feed.ticketDepartments].sort(byKey('department')),
             alerts: alertsActual(feed.alertsPage),
+            elevated:
+              feed.elevatedTickets === undefined
+                ? null
+                : {
+                    all: feed.elevatedTickets.all.map(ticket => ticket.id),
+                    mine: feed.elevatedTickets.mine.map(ticket => ticket.id),
+                  },
           }),
         },
       });

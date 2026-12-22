@@ -1,9 +1,20 @@
 import { isCategoryFilter } from './ticket-category-model';
 import { isTicketQueue, type TicketQueue } from './ticket-status';
+/**
+ * «Prioridad alta» del Resumen: la prioridad ACTUAL del ticket es high o urgent (la derivada llega en F2). El filtro
+ * `elevated` toma las dos; su SQL es texto fijo, nunca un valor enlazado.
+ */
+export const ELEVATED_PRIORITIES = ['high', 'urgent'] as const;
+export const ELEVATED_PRIORITY_SQL = `('high','urgent')`;
+export const TICKET_PRIORITY_FILTERS = ['all', 'urgent', 'high', 'normal', 'low', 'elevated'] as const;
+export type TicketPriorityFilter = (typeof TICKET_PRIORITY_FILTERS)[number];
+export function isTicketPriorityFilter(value: unknown): value is TicketPriorityFilter {
+  return typeof value === 'string' && (TICKET_PRIORITY_FILTERS as readonly string[]).includes(value);
+}
 export interface TicketSearchQuery {
   q: string;
   queue: TicketQueue;
-  priority: 'all' | 'urgent' | 'high' | 'normal' | 'low';
+  priority: TicketPriorityFilter;
   department: string;
   category: string;
   company: string;
@@ -53,8 +64,7 @@ export function parseTicketSearch(params: URLSearchParams): TicketSearchQuery {
   const queue = params.get('queue') ?? 'all';
   const priority = params.get('priority') ?? 'all';
   if (!isTicketQueue(queue)) throw new SearchQueryError('Selecciona una vista válida.');
-  if (!['all', 'urgent', 'high', 'normal', 'low'].includes(priority))
-    throw new SearchQueryError('Selecciona una prioridad válida.');
+  if (!isTicketPriorityFilter(priority)) throw new SearchQueryError('Selecciona una prioridad válida.');
   const field = (name: string) => {
     const value = params.get(name) ?? 'all';
     if (!value || value.length > 160 || /[\u0000-\u001f]/.test(value))

@@ -6,6 +6,7 @@ import type { Message, Ticket } from './types';
 import { FINISHED_SQL } from './ticket-status';
 import {
   decodeTicketCursor,
+  ELEVATED_PRIORITY_SQL,
   encodeTicketCursor,
   literalSearchPattern,
   type TicketSearchQuery,
@@ -21,6 +22,38 @@ export interface TicketCounts {
   closed: number;
   mine: number;
   overdue: number;
+  /** «Prioridad alta»: not finished and high or urgent now (queue=open&priority=elevated). */
+  elevated: number;
+  /**
+   * The Resumen's «Mis tickets»: the same cards with agent=<me>. «Sin asignar» has no field: a ticket of mine has a
+   * responsible, so that scope does not show the card (lib/overview-cards.ts).
+   */
+  mineInProgress: number;
+  mineResolved: number;
+  mineOverdue: number;
+  mineElevated: number;
+}
+export function emptyTicketCounts(): TicketCounts {
+  return {
+    all: 0,
+    active: 0,
+    unassigned: 0,
+    inProgress: 0,
+    resolved: 0,
+    closed: 0,
+    mine: 0,
+    overdue: 0,
+    elevated: 0,
+    mineInProgress: 0,
+    mineResolved: 0,
+    mineOverdue: 0,
+    mineElevated: 0,
+  };
+}
+/** The Resumen's «Prioridad alta» block: the first five by deadline, of the whole workspace and assigned to me. */
+export interface ElevatedTickets {
+  all: Ticket[];
+  mine: Ticket[];
 }
 export interface TicketPage {
   items: Ticket[];
@@ -66,12 +99,39 @@ export async function getTicketCounts(access: AccessContext, now = new Date().to
     count(*) FILTER (WHERE t.status='resolved')::int AS resolved,
     count(*) FILTER (WHERE t.status='closed')::int AS closed,
     count(*) FILTER (WHERE t."assigneeMemberId"=${member})::int AS mine,
-    count(*) FILTER (WHERE t.status NOT IN ${FINISHED_SQL} AND t."dueAt"<${time})::int AS overdue
+    count(*) FILTER (WHERE t.status NOT IN ${FINISHED_SQL} AND t."dueAt"<${time})::int AS overdue,
+    count(*) FILTER (WHERE t.status NOT IN ${FINISHED_SQL} AND t.priority IN ${ELEVATED_PRIORITY_SQL})::int AS elevated,
+    count(*) FILTER (WHERE t.status NOT IN ${FINISHED_SQL} AND t."assigneeMemberId"=${member})::int AS "mineInProgress",
+    count(*) FILTER (WHERE t.status='resolved' AND t."assigneeMemberId"=${member})::int AS "mineResolved",
+    count(*) FILTER (WHERE t.status NOT IN ${FINISHED_SQL} AND t."dueAt"<${time} AND t."assigneeMemberId"=${member})::int AS "mineOverdue",
+    count(*) FILTER (WHERE t.status NOT IN ${FINISHED_SQL} AND t.priority IN ${ELEVATED_PRIORITY_SQL} AND t."assigneeMemberId"=${member})::int AS "mineElevated"
     FROM tickets t WHERE ${scope.sql}`,
     )
     .bind(...scope.values)
     .first<TicketCounts>();
-  return result ?? { all: 0, active: 0, unassigned: 0, inProgress: 0, resolved: 0, closed: 0, mine: 0, overdue: 0 };
+  return result ?? emptyTicketCounts();
+}
+
+/**
+ * «Prioridad alta» of the Resumen: up to `limit` tickets still open with priority high or urgent, nearest deadline
+ * first, under the same scopeFor as the list. Only the team sees the Resumen; a client is refused before any read.
+ */
+export async function getElevatedTickets(
+  access: AccessContext,
+  { mine = false, limit = 5 }: { mine?: boolean; limit?: number } = {},
+): Promise<Ticket[]> {
+  if (access.role === 'client') throw new ApiError(403, 'El resumen está disponible solo para el equipo.');
+  const scope = scopeFor(access);
+  const assigned = mine ? ` AND t."assigneeMemberId"=${scope.bind(access.member.id)}` : '';
+  const size = scope.bind(limit);
+  return (
+    await db()
+      .prepare(
+        `SELECT ${ticketColumns} FROM tickets t WHERE ${scope.sql} AND t.status NOT IN ${FINISHED_SQL} AND t.priority IN ${ELEVATED_PRIORITY_SQL}${assigned} ORDER BY t."dueAt" ASC NULLS LAST,t.id ASC LIMIT ${size}`,
+      )
+      .bind(...scope.values)
+      .all<Ticket>()
+  ).results;
 }
 
 export async function getTicketDepartments(access: AccessContext): Promise<TicketDepartmentCount[]> {
@@ -99,7 +159,8 @@ export async function getTicketPage(access: AccessContext, query: TicketSearchQu
   else if (query.queue === 'overdue')
     filters.push(`t.status NOT IN ${FINISHED_SQL} AND t."dueAt"<${scope.bind(new Date().toISOString())}`);
   else if (query.queue !== 'all') filters.push(`t.status=${scope.bind(query.queue)}`);
-  if (query.priority !== 'all') filters.push(`t.priority=${scope.bind(query.priority)}`);
+  if (query.priority === 'elevated') filters.push(`t.priority IN ${ELEVATED_PRIORITY_SQL}`);
+  else if (query.priority !== 'all') filters.push(`t.priority=${scope.bind(query.priority)}`);
   if (query.department !== 'all') filters.push(`t.department=${scope.bind(query.department)}`);
   if (query.category === 'unclassified') filters.push(`t."categorySource" IS NULL`);
   else if (query.category === 'requests') filters.push(`t."faultGroup" IS NULL AND t.requirement IS NOT NULL`);

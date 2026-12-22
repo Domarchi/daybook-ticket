@@ -66,8 +66,10 @@ test('quota fields reject fractional bytes, unsafe values and every schema bound
   }
 });
 test('roles and commercial states use an explicit Spanish vocabulary and a closed fallback', () => {
+  // F7 (Dashboard 1): the profile names of lib/role-labels.ts.
   assert.equal(workspaceRoleLabel('agent'), 'Agente');
-  assert.equal(workspaceRoleLabel('client'), 'Cliente');
+  assert.equal(workspaceRoleLabel('client'), 'Usuario');
+  assert.equal(workspaceRoleLabel('owner'), 'Admin de empresa (propietario)');
   assert.equal(workspaceStateLabel('active'), 'Activo');
   assert.equal(workspaceStateLabel('suspended'), 'En pausa');
   for (const value of ['unknown', '__proto__', 'constructor', null, {}]) {

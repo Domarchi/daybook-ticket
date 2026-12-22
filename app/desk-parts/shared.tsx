@@ -307,22 +307,27 @@ export function Stat({
   /** Makes the whole card a shortcut (its label is the button; the card is the area you can press). */
   onClick?: () => void;
 }) {
+  // The button's name is the label; the number and the detail are its description («Sin asignar», «3. Esperan…»).
+  const id = useId(),
+    described = onClick ? `${id}-value ${id}-detail` : undefined;
   return (
-    <article className={onClick ? 'stat-card is-link' : 'stat-card'}>
+    <article className={onClick ? `stat-card is-link tone-${color}` : 'stat-card'}>
       <div>
         {onClick ? (
-          <button type="button" className="stat-card-link" onClick={onClick}>
+          <button type="button" className="stat-card-link" onClick={onClick} aria-describedby={described}>
             {label}
           </button>
         ) : (
           <span>{label}</span>
         )}
-        <span className={`stat-icon ${color}`}>{icon}</span>
+        <span className={`stat-icon ${color}`} aria-hidden="true">
+          {icon}
+        </span>
       </div>
-      <strong>
+      <strong id={`${id}-value`}>
         <Cifra value={value} />
       </strong>
-      <small>{detail}</small>
+      <small id={`${id}-detail`}>{detail}</small>
     </article>
   );
 }

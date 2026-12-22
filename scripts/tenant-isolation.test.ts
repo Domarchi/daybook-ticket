@@ -340,7 +340,7 @@ test('F0b canary: every listed lib read runs as each actor of A, never returns B
   const declared = [...body.matchAll(/canary\(\s*'([A-Za-z]+)'/g)].map(match => match[1]);
   assert.deepEqual(declared, [...CANARY_READS]);
   // m-3 (revisión F0b r1): the exact number, not a floor. Removing a read means editing this line in the same PR.
-  assert.equal(CANARY_READS.length, 83, `Lecturas del canario: ${CANARY_READS.length}`);
+  assert.equal(CANARY_READS.length, 84, `Lecturas del canario: ${CANARY_READS.length}`);
   for (const name of CANARY_READS) assert.match(body, new RegExp(`\\b${name}\\(`), `El canario no llama ${name}`);
   // What stays out is explicit, reasoned and not also claimed as covered.
   for (const [name, reason] of Object.entries(CANARY_EXCLUDED)) {
@@ -407,6 +407,7 @@ test('F0b canary: aggregates are compared by exact value, not only by text', () 
   // At least the ticket counts, the departments and the metrics and reports.
   for (const name of [
     'getTicketCounts',
+    'getElevatedTickets',
     'getTicketDepartments',
     'getTicketFeed',
     'getAgentMetrics',
@@ -432,6 +433,40 @@ test('F0b canary: aggregates are compared by exact value, not only by text', () 
   );
   assert.match(body, /assert\.deepEqual\(\s*exact\.actual\(result, A\.actors\[key\]\),\s*expected,/);
   assert.match(body, /filter\(row => canAccessTicket\(actor, row\)\)/);
+  // Dashboard 1: the elevated filter of getTicketPage is read by value, A has open high/urgent tickets that differ by
+  // actor (and a resolved urgent one), and every card of the Resumen equals the total of the list it opens.
+  assert.match(body, /const elevatedQuery = query\(\{ queue: 'open', priority: 'elevated' \}\);/);
+  assert.match(body, /elevated: await getTicketPage\(actor, elevatedQuery\)/);
+  assert.match(body, /\['urgent', A\.tickets\.own2, A\.ownerId\]/);
+  assert.match(body, /assert\.equal\(all\.total, counts\[field\]/);
+  // «Prioridad alta» of «Mis tickets» by value (r2, I-2): getElevatedTickets with { mine: true } against the list of
+  // A's visible tickets assigned to the actor, and the feed's two lists (all and mine), not crossed.
+  assert.match(
+    body,
+    /const mineOf = \(actor, rows\) => rows\.filter\(row => row\.assigneeMemberId === actor\.member\.id\);/,
+  );
+  assert.match(body, /mine: await getElevatedTickets\(actor, \{ mine: true \}\)/);
+  assert.match(body, /mine: elevatedListOf\(mineOf\(actor, rows\)\)/);
+  const feedCall = body.slice(
+    body.indexOf("await canary('getTicketFeed'"),
+    body.indexOf("await canary('getContactPage'"),
+  );
+  assert.match(feedCall, /elevated: actor\.role === 'client' \? null : elevatedListsOf\(actor, rows\)/);
+  assert.match(feedCall, /all: feed\.elevatedTickets\.all\.map\(ticket => ticket\.id\)/);
+  assert.match(feedCall, /mine: feed\.elevatedTickets\.mine\.map\(ticket => ticket\.id\)/);
+  // r2, m-2: every «mine» counter has a positive case in A, and resolved and overdue fall on different actors (own2,
+  // solved, held by the agent that solved it; noCompany, open and overdue, held by the owner).
+  assert.match(
+    body,
+    /const assignOnly = 'UPDATE tickets SET "assigneeMemberId"=\$1,assignee=\$2 WHERE id=\$3 AND "ownerId"=\$4';/,
+  );
+  assert.match(body, /await pool\.query\(assignOnly, \[agent\.id, agent\.name, A\.tickets\.own2, A\.ownerId\]\);/);
+  assert.match(body, /await pool\.query\(assignOnly, \[owner\.id, owner\.name, A\.tickets\.noCompany, A\.ownerId\]\);/);
+  assert.match(body, /\['owner', 3, 1, 0, 1, 1\],/);
+  assert.match(body, /\['agent', 3, 1, 1, 0, 1\],/);
+  assert.match(CANARY_EXACT_READS.getElevatedTickets, /mine: true/);
+  assert.match(CANARY_EXACT_READS.getTicketFeed, /elevatedTickets/);
+  assert.match(body, /"dueAt"=\$5,priority=\$6 WHERE id=\$7 AND "ownerId"=\$8/, 'removeCanary restaura la prioridad');
   // B is distinguishable in aggregates: its own department with its marker, other states and an assignee A lacks.
   assert.match(databaseSource, /own1: \{ department: `\$\{s\.marker\} depto`/);
   assert.match(databaseSource, /status: 'resolved' \}/);

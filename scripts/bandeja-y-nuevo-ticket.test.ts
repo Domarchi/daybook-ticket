@@ -19,21 +19,28 @@ test('la bandeja ya no tiene el panel «En foco» y la tabla toma ese ancho', as
 });
 
 test('la tarjeta «SLA vencido» usa el color de peligro y lleva a la cola de vencidos', async () => {
-  const [inbox, shared, css] = await Promise.all([
+  const [inbox, cards, shared, css] = await Promise.all([
     read('app/desk-parts/inbox-view.tsx'),
+    read('lib/overview-cards.ts'),
     read('app/desk-parts/shared.tsx'),
     read('app/globals.css'),
   ]);
-  assert.match(inbox, /label="SLA vencido"[\s\S]*?color="danger"\s+onClick=\{\(\) => \{[\s\S]*?setQueue\('overdue'\);/);
+  // Dashboard 1: las cuatro tarjetas abren su cola (lib/overview-cards.ts); «SLA vencido» sigue en peligro.
+  assert.match(cards, /\{ label: 'SLA vencido', queue: 'overdue',/);
+  assert.match(inbox, /overdue: \{\s*icon: <Zap size=\{19\} \/>,\s*color: 'danger',/);
+  assert.match(inbox, /onClick=\{\(\) => openOverviewList\(card\)\}/);
   assert.match(css, /\.stat-icon\.danger\{background:var\(--db-danger-soft\);color:var\(--db-danger\)\}/);
-  assert.match(shared, /<button type="button" className="stat-card-link" onClick=\{onClick\}>/);
+  assert.match(
+    shared,
+    /<button type="button" className="stat-card-link" onClick=\{onClick\} aria-describedby=\{described\}>/,
+  );
   assert.match(
     css,
     /\.stat-card-link::after\{content:"";position:absolute;inset:0;/,
     'toda la tarjeta se puede pulsar',
   );
   // Las cifras, tal cual: «3», no «03». Cambian con la cifra común del paquete (.db-cifra).
-  assert.match(shared, /<strong>\s*<Cifra value=\{value\} \/>\s*<\/strong>/);
+  assert.match(shared, /<strong id=\{`\$\{id\}-value`\}>\s*<Cifra value=\{value\} \/>\s*<\/strong>/);
   assert.match(shared, /<span key=\{value\}[^>]*>\s*\{value\}\s*<\/span>/);
   assert.doesNotMatch(shared, /padStart\(2, '0'\)/);
 });

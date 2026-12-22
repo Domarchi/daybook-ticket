@@ -14,7 +14,7 @@ import {
   type WorkspaceData,
 } from '@/data';
 import { Cancelled, useSensitive } from '@/features/reauth';
-import { canManage } from '@/features/people/model';
+import { ROLE_LABELS, canManage } from '@/features/people/model';
 import { space, useTheme } from '@/theme';
 import { Button, Chip, Empty, Field, Header, Notice, Screen, Txt } from '@/ui';
 
@@ -226,9 +226,9 @@ function InviteForm({ data }: { data: WorkspaceData }) {
               Rol
             </Txt>
             <View style={styles.chips}>
-              <Chip label="Agente" selected={role === 'agent'} onPress={() => setRole('agent')} />
+              <Chip label={ROLE_LABELS.agent} selected={role === 'agent'} onPress={() => setRole('agent')} />
               {owner ? (
-                <Chip label="Administrador" selected={role === 'admin'} onPress={() => setRole('admin')} />
+                <Chip label={ROLE_LABELS.admin} selected={role === 'admin'} onPress={() => setRole('admin')} />
               ) : null}
             </View>
             <Txt variant="meta" color="textMuted">

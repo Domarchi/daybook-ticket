@@ -533,6 +533,9 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--brand-focus-on-ligh
 .sidebar .workspace:focus-visible{outline:2px solid var(--db-rail-focus);outline-offset:-2px}
 .sidebar>.db-rail-scroll{padding-bottom:var(--db-space-3)}
 .nav-dot{flex:none;margin:0 6px}
+/* El rol de la persona se lee entero (F7): «Admin de empresa (propietario)» o «Usuario gestor de su empresa cliente»
+   pasan a dos líneas en lugar de cortarse con «…» (riel.css), que los dejaba casi iguales al de «Admin de empresa». */
+.sidebar .db-rail-account__role{white-space:normal;overflow-wrap:anywhere}
 /* Si el tema no se pudo guardar en la cuenta, el aviso va en el pie, sobre la persona. */
 .sidebar-theme-error{margin:0;padding:var(--db-space-2) var(--db-rail-item-padding-x);border:1px solid var(--db-rail-border);border-radius:var(--db-radius-control);color:var(--db-rail-text);font-size:var(--db-text-caption);line-height:var(--db-leading-ui)}
 /* La ✕ del cajón solo existe en el teléfono. */
