@@ -1,0 +1,550 @@
+/**
+ * F0 — Red de aislamiento entre workspaces. Sin base de datos: recorre todas las `app/api/**\/route.ts`,
+ * las contrasta con el manifiesto versionado y con `lib/workspace-route-registry.ts`, y exige que cada
+ * ruta por workspace nombre un caso real de `scripts/check-tenant-isolation-database.mjs`.
+ */
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import test from 'node:test';
+import {
+  COVERED_ISOLATION_TESTS,
+  ISOLATION_DATABASE_CHECK,
+  auditCoverageProblems,
+  PENDING_ISOLATION_TESTS,
+  ROUTE_INDEPENDENT_CASES,
+  TENANT_ISOLATION_MANIFEST,
+  declaredIsolationCases,
+  frozenClassificationProblems,
+  registeredWorkspaceRoutes,
+  tenantIsolationProblems,
+  type FrozenClassification,
+  type TenantRouteEntry,
+} from './tenant-isolation-manifest';
+import { DATABASE_CHECKS } from './database-check-target.mjs';
+
+/**
+ * Lista CONGELADA (I-1 de la revisión de F0). Una ruta nueva no puede entrar como `pending` ni fuera de la clase
+ * `workspace` sin editar estas listas en el mismo PR, a la vista del revisor de seguridad.
+ * - `pending`: rutas por workspace sin ningún caso. Es exacta: al cubrir una, quítala de aquí y baja el tope.
+ * - `pendingCeiling`: solo puede bajar. Subirlo exige aprobación explícita del revisor de seguridad.
+ * - `outsideWorkspace`: cada ruta fuera de la clase `workspace`, con su clase exacta.
+ */
+const FROZEN: FrozenClassification = {
+  /**
+   * `partial`: tienen casos, pero una parte de su lógica (escrita dentro de la propia ruta) no se ejercita. Exacta.
+   * `tickets` y `tickets/[id]/messages` entraron aquí por la revisión I-2 (antes figuraban como cubiertas).
+   */
+  partial: ['tickets', 'tickets/[id]/messages'],
+  pendingCeiling: 76,
+  pending: [
+    'alerts',
+    'attachments',
+    'attachments/[id]',
+    'attachments/[id]/complete',
+    'attachments/cleanup',
+    'attachments/reserve',
+    'attachments/upload',
+    'automation/executions',
+    'automation/rules',
+    'automation/rules/[id]/versions',
+    'automation/settings',
+    'automation/simulate',
+    'contact-phone',
+    'email-inbound',
+    'email-inbound/[id]/retry',
+    'equipment/import',
+    'equipment/mine',
+    'equipment/mine/[id]',
+    'escalations',
+    'evolution/features',
+    'fulfillments',
+    'fulfillments/mine',
+    'knowledge',
+    'knowledge/[id]',
+    'knowledge/[id]/publications',
+    'knowledge/[id]/review',
+    'knowledge/suggestions',
+    'members/[id]/erase',
+    'members/[id]/invite',
+    'members/[id]/password-reset',
+    'members/access-requests',
+    'members/access-requests/decisions',
+    'members/import',
+    'members/invitations',
+    'notifications',
+    'notifications/process',
+    'notifications/settings',
+    'organization/catalog',
+    'push',
+    'push/diagnostics',
+    'push/receipt',
+    'push/test',
+    'reports/company',
+    'reports/monthly',
+    'reports/monthly/[id]',
+    'reports/monthly/[id]/download',
+    'satisfaction',
+    'saved-replies',
+    'saved-replies/[id]',
+    'security',
+    'security/audit',
+    'security/health',
+    'security/policy',
+    'security/sessions',
+    'service-context',
+    'service-context/[resource]/[id]',
+    'service-context/assets/[id]/tickets',
+    'service-context/contracts/[id]/documents',
+    'service-policies',
+    'service-policies/[scope]',
+    'settings',
+    'settings/logo',
+    'task-templates',
+    'ticket-tasks/[id]',
+    'tickets/[id]/equipment',
+    'tickets/[id]/followers',
+    'tickets/[id]/fulfillment',
+    'tickets/[id]/fulfillment/receipt',
+    'tickets/[id]/organization',
+    'tickets/[id]/progress',
+    'tickets/[id]/relations',
+    'tickets/[id]/service-context',
+    'tickets/[id]/task-templates',
+    'tickets/[id]/tasks',
+    'tickets/classify',
+    'workspace',
+  ],
+  outsideWorkspace: {
+    'access-requests/intake': 'tenant-key',
+    'account/push': 'other',
+    'account/security': 'other',
+    'account/security/sessions': 'other',
+    assistant: 'other',
+    'assistant/summary': 'other',
+    'assistant/tickets/[id]/draft': 'other',
+    'assistant/tickets/[id]/recap': 'other',
+    'assistant/tickets/[id]/suggestions': 'other',
+    'auth/[...all]': 'public',
+    backups: 'platform-operator',
+    'backups/schedule': 'platform-operator',
+    'backups/schedule/[id]/download': 'platform-operator',
+    'communications/unsubscribe': 'tenant-key',
+    'control/accounts': 'control-signed',
+    'control/accounts/email': 'control-signed',
+    'control/accounts/resend': 'control-signed',
+    'control/campaigns': 'control-signed',
+    'control/campaigns/cancel': 'control-signed',
+    'control/jobs': 'control-signed',
+    'control/ping': 'control-signed',
+    demo: 'other',
+    health: 'public',
+    'internal/automation-tick': 'other',
+    'internal/backup-tick': 'other',
+    'internal/inbound-tick': 'other',
+    'internal/notification-tick': 'other',
+    'internal/service-context-tick': 'other',
+    'operator/workspaces': 'platform-operator',
+    'operator/workspaces/[id]': 'platform-operator',
+    preferences: 'other',
+    setup: 'public',
+    'webhooks/resend': 'other',
+    'webhooks/resend/inbound': 'other',
+    workspaces: 'other',
+    'workspaces/[workspaceId]/[...path]': 'other',
+    'workspaces/invitations/accept': 'other',
+  },
+};
+
+const root = join(import.meta.dirname, '..');
+const apiRoot = join(root, 'app', 'api');
+
+function routeKeys(directory: string): string[] {
+  const keys: string[] = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) keys.push(...routeKeys(path));
+    else if (entry.name === 'route.ts') keys.push(relative(apiRoot, directory).split(sep).join('/'));
+  }
+  return keys.sort();
+}
+
+const routes = routeKeys(apiRoot);
+const registrySource = readFileSync(join(root, 'lib', 'workspace-route-registry.ts'), 'utf8');
+const databaseSource = readFileSync(join(root, 'scripts', ISOLATION_DATABASE_CHECK), 'utf8');
+const real = () => ({
+  routes,
+  registry: registeredWorkspaceRoutes(registrySource),
+  manifest: TENANT_ISOLATION_MANIFEST,
+  cases: declaredIsolationCases(databaseSource),
+});
+
+test('every API route is classified, registry and manifest agree, and every case exists', () => {
+  assert.ok(routes.length >= 100, `Se esperaban las rutas reales de app/api; hay ${routes.length}.`);
+  assert.deepEqual(tenantIsolationProblems(real()), []);
+});
+
+test('pending and non-workspace routes match the frozen lists exactly', () => {
+  assert.equal(FROZEN.pending.length, 76);
+  assert.equal(Object.keys(FROZEN.outsideWorkspace).length, 37);
+  assert.deepEqual(frozenClassificationProblems(TENANT_ISOLATION_MANIFEST, FROZEN), []);
+});
+
+test('the registry parser sees every reviewed import and its dispatch pattern', () => {
+  const registry = registeredWorkspaceRoutes(registrySource);
+  const imports = [...registrySource.matchAll(/from '@\/app\/api\/(.+)\/route'/g)].map(match => match[1]);
+  assert.equal(registry.size, imports.length);
+  assert.ok(registry.has('tickets/[id]/messages'));
+  assert.ok(!registry.has('backups'), 'Los respaldos de plataforma no se despachan por workspace.');
+});
+
+test('the database check is wired into CI and declares route-independent cases too', () => {
+  assert.ok(DATABASE_CHECKS.includes(ISOLATION_DATABASE_CHECK));
+  const cases = declaredIsolationCases(databaseSource);
+  for (const name of ROUTE_INDEPENDENT_CASES) assert.ok(cases.has(name), name);
+  assert.ok(databaseSource.includes('databaseCheckCi()'), 'La prueba de base solo corre detrás de la guarda.');
+});
+
+test('the database check runs only in the disposable CI database, with no QA branch', () => {
+  assert.match(databaseSource, /^const databaseCi = databaseCheckCi\(\);\nassert\.ok\(databaseCi, /m);
+  for (const qa of ['DAYBOOK_QA_ALLOW_TEST_DATABASE', 'ep-falling-water', 'neon', 'if (!databaseCi)'])
+    assert.ok(!databaseSource.includes(qa), `Sin rama QA: ${qa}`);
+});
+
+test('a per-tenant credential route is tenant-key, never public, and says what the key reveals', () => {
+  const tenantKey = Object.entries(TENANT_ISOLATION_MANIFEST).filter(([, entry]) => entry.class === 'tenant-key');
+  assert.deepEqual(
+    tenantKey.map(([route]) => route),
+    ['access-requests/intake', 'communications/unsubscribe'],
+  );
+  const reason = TENANT_ISOLATION_MANIFEST['access-requests/intake'].justification ?? '';
+  for (const word of ['ownerId', 'clave', 'cuentas', 'invitaciones']) assert.ok(reason.includes(word), word);
+  // E3: the opt-out link is a signed (ownerId, memberId) pair; it must say what it signs, what it does and what not.
+  const optOut = TENANT_ISOLATION_MANIFEST['communications/unsubscribe'].justification ?? '';
+  for (const word of [
+    'BETTER_AUTH_SECRET',
+    'ownerId',
+    'memberId',
+    'baja',
+    'no devuelve',
+    'no caduca',
+    'lib/control-campaigns-model.ts:',
+    'lib/control-campaigns.ts:',
+  ])
+    assert.ok(optOut.includes(word), `communications/unsubscribe: ${word}`);
+  for (const [route, entry] of Object.entries(TENANT_ISOLATION_MANIFEST))
+    if (entry.class === 'public') assert.ok(['auth/[...all]', 'health', 'setup'].includes(route), route);
+});
+
+/** Text of one `isolationCase('name', …)` up to the next case (or the end of the try block). */
+function caseBody(name: string): string {
+  const start = databaseSource.indexOf(`isolationCase('${name}'`);
+  assert.ok(start >= 0, `No existe el caso ${name}.`);
+  const next = databaseSource.indexOf('isolationCase(', start + 1);
+  return databaseSource.slice(start, next < 0 ? undefined : next);
+}
+
+test('the operator case runs with a real platform operator and restores the setting', () => {
+  const body = caseBody('workspace-url-membership');
+  assert.match(body, /process\.env\.DAYBOOK_PLATFORM_OPERATOR_USER_IDS = operator;/);
+  assert.match(body, /assert\.ok\(operatorGranted\(\{ userId: operator \}\)/);
+  assert.match(body, /resolveWorkspaceAccess\(\{ userId: operator \}/);
+  assert.match(
+    body,
+    /finally \{[\s\S]*delete process\.env\.DAYBOOK_PLATFORM_OPERATOR_USER_IDS[\s\S]*= previousOperators/,
+  );
+});
+
+test('pending isolation tests are explicit and reasoned', () => {
+  for (const item of PENDING_ISOLATION_TESTS) {
+    assert.ok(Number.isInteger(item.audit) && item.audit >= 1 && item.audit <= 15, JSON.stringify(item));
+    assert.ok(item.reason.length >= 30, `Motivo insuficiente para la prueba ${item.audit}.`);
+  }
+});
+
+test('every audit test 1–15 is marked covered (with real cases) or pending', () => {
+  const cases = declaredIsolationCases(databaseSource);
+  assert.deepEqual(auditCoverageProblems(COVERED_ISOLATION_TESTS, PENDING_ISOLATION_TESTS, cases), []);
+});
+
+test('the 1–15 control bites: an unmarked audit test or a covered one without a real case fails', () => {
+  const cases = declaredIsolationCases(databaseSource);
+  const withoutThirteen = PENDING_ISOLATION_TESTS.filter(item => item.audit !== 13);
+  assert.deepEqual(auditCoverageProblems(COVERED_ISOLATION_TESTS, withoutThirteen, cases), [
+    'Prueba 13 de la auditoría sin marcar como cubierta ni pendiente.',
+  ]);
+  const ghost = [...COVERED_ISOLATION_TESTS, { audit: 2, cases: ['no-such-case'], scope: 'Un alcance cualquiera.' }];
+  assert.deepEqual(auditCoverageProblems(ghost, PENDING_ISOLATION_TESTS, cases), [
+    'La prueba 2 de la auditoría nombra un caso inexistente: no-such-case',
+  ]);
+  const outOfRange = [...PENDING_ISOLATION_TESTS, { audit: 16, reason: 'Una prueba que la auditoría no tiene.' }];
+  assert.deepEqual(auditCoverageProblems(COVERED_ISOLATION_TESTS, outOfRange, cases), [
+    'Número de prueba de la auditoría fuera de 1–15: 16',
+  ]);
+});
+
+test('the pending list names the gaps the security review found', () => {
+  const text = PENDING_ISOLATION_TESTS.map(item => item.reason).join('\n');
+  for (const gap of ['authUser', 'cursor', 'ids de B en el cuerpo', 'arnés HTTP', 'clave del formulario'])
+    assert.ok(text.includes(gap), `Falta en PENDING_ISOLATION_TESTS: ${gap}`);
+  // m-3: el rol owner ya se siembra y tiene caso propio; no puede seguir figurando como hueco.
+  assert.ok(!text.includes('rol owner'), 'El rol owner ya está cubierto (owner-role-scope).');
+});
+
+test('an owner is seeded in both workspaces and has its own case (m-3)', () => {
+  assert.match(databaseSource, /owner: actor\('owner', 'owner'\),/);
+  assert.ok(ROUTE_INDEPENDENT_CASES.includes('owner-role-scope'));
+  assert.ok(COVERED_ISOLATION_TESTS.some(item => item.audit === 1 && item.cases.includes('owner-role-scope')));
+  const owner = caseBody('owner-role-scope');
+  for (const call of [
+    'resolveWorkspaceAccess',
+    'getTicketPage',
+    'getTicket(',
+    'patchTicket(',
+    'getMember(',
+    'createBusinessExport(',
+    'getAgentMetrics(',
+  ])
+    assert.ok(owner.includes(call), `owner-role-scope no ejercita ${call}`);
+  assert.match(owner, /deniedWith\(403\)/);
+  assert.match(owner, /deniedWith\(404\)/);
+  // The owner also joins the staff loops that already exist, as target and as actor.
+  assert.match(caseBody('staff-sees-own-workspace-only'), /\['owner', 'admin', 'agent'\]/);
+  assert.match(caseBody('tickets-by-id'), /\['owner', 'admin', 'agent', 'own1', 'manager1'\]/);
+  assert.match(caseBody('ticket-patch-foreign-ids'), /\[B\.actors\.owner, B\.actors\.admin, B\.actors\.agent\]/);
+  assert.match(caseBody('ticket-patch-foreign-ids'), /\[A\.actors\.owner, A\.actors\.admin, A\.actors\.agent\]/);
+  assert.match(caseBody('assignment-rules-and-availability'), /A\.actors\.owner\.member\.id/);
+});
+
+test('isolation cases also prove A sees its own content (m-2 positive controls)', () => {
+  const views = caseBody('saved-views');
+  assert.match(views, /\[A\.view\]/);
+  assert.ok(views.includes('`${A.marker} vista`'));
+  const metrics = caseBody('agent-metrics');
+  for (const needle of ['report.agents', 'currentOpen', 'A.actors.agent.member.id', 'A.actors.owner.member.id'])
+    assert.ok(metrics.includes(needle), `agent-metrics sin control positivo: ${needle}`);
+  const exported = caseBody('business-export');
+  for (const needle of ['allTicketsOf(A)', 'A.companies', 'A.attachments.own1', '`${A.marker} archivo`', 'A.view'])
+    assert.ok(exported.includes(needle), `business-export sin control positivo: ${needle}`);
+});
+
+test('justifications describe what the code really does', () => {
+  const push = TENANT_ISOLATION_MANIFEST['account/push'].justification ?? '';
+  assert.ok(push.includes('userId') && !push.includes('ownerId y memberId de la sesión'), push);
+  for (const [route, entry] of Object.entries(TENANT_ISOLATION_MANIFEST))
+    if (route.startsWith('tickets/[id]/') && entry.pending)
+      assert.ok(!/pasa por getTicket\/lockTicket/.test(entry.pending), route);
+  assert.match(TENANT_ISOLATION_MANIFEST['tickets/[id]/relations'].pending ?? '', /authorizedPair/);
+  for (const route of ['relations', 'organization', 'service-context', 'task-templates', 'tasks'])
+    assert.match(TENANT_ISOLATION_MANIFEST[`tickets/[id]/${route}`].pending ?? '', /segundo id en el cuerpo/, route);
+  // Verificado en el código: followers solo recibe { following } y tickets/[id]/equipment solo tiene GET.
+  for (const route of ['followers', 'equipment'])
+    assert.doesNotMatch(TENANT_ISOLATION_MANIFEST[`tickets/[id]/${route}`].pending ?? '', /segundo id/, route);
+  const body = PENDING_ISOLATION_TESTS.find(item => item.reason.startsWith('ids de B en el cuerpo'))?.reason ?? '';
+  assert.match(body, /followers \(solo \{ following \}\) y tickets\/\[id\]\/equipment \(solo GET\) no reciben/);
+});
+
+test('E3 control campaigns are control-signed and say where their ownerId comes from', () => {
+  for (const route of ['control/campaigns', 'control/campaigns/cancel']) {
+    const entry = TENANT_ISOLATION_MANIFEST[route];
+    assert.equal(entry.class, 'control-signed', route);
+    for (const word of ['HMAC', 'nonce', 'DAYBOOK_CONTROL_MEMBER_ID', 'ownerId', 'lib/control-campaigns.ts:'])
+      assert.ok(entry.justification?.includes(word), `${route}: ${word}`);
+  }
+  assert.match(TENANT_ISOLATION_MANIFEST['control/campaigns/cancel'].justification ?? '', /M-1/);
+});
+
+test('E3 notices is a covered workspace route: real case with ids of B, positive controls and B fingerprinted', () => {
+  assert.deepEqual(TENANT_ISOLATION_MANIFEST.notices, { class: 'workspace', cases: ['campaigns-and-notices'] });
+  assert.ok(!FROZEN.pending.includes('notices') && !FROZEN.partial.includes('notices'));
+  assert.ok(COVERED_ISOLATION_TESTS.some(item => item.audit === 1 && item.cases.includes('campaigns-and-notices')));
+  const body = caseBody('campaigns-and-notices');
+  for (const needle of [
+    // /api/notices (session): read and «Entendido» with B's campaign id; a corrupted cross-owner recipient row.
+    'portalNotices(database, A.actors.own1)',
+    'dismissPortalNotice(database, A.actors[key], B.campaign)',
+    'B.campaign, A.ownerId, A.actors.own2.member.id',
+    '`${A.marker} aviso`',
+    // control/campaigns and control/campaigns/cancel, with the real control account of A.
+    'controlMemberAccess(A.actors.admin.member.id)',
+    'listCampaigns(database, control)',
+    'cancelCampaign(database, control, B.campaign)',
+    'companyId: B.companies[0]',
+    'cancelCampaign(database, control, A.campaign)',
+    // communications/unsubscribe: a (ownerId, memberId) pair that mixes workspaces finds no one.
+    'recordOptOut(database, A.ownerId, B.actors[key].member.id)',
+    'recordOptOut(database, B.ownerId, A.actors.own1.member.id)',
+    'deniedWith(404)',
+    'deniedWith(400)',
+  ])
+    assert.ok(body.includes(needle), `campaigns-and-notices no ejercita: ${needle}`);
+  for (const table of ['controlCampaigns', 'controlCampaignRecipients', 'communicationOptOuts']) {
+    const fingerprinted = new RegExp(`async function fingerprint[\\s\\S]*FROM "${table}"[\\s\\S]*^try \\{`, 'm');
+    assert.match(databaseSource, fingerprinted, `huella de B: ${table}`);
+    assert.match(databaseSource, new RegExp(`for \\(const table of \\[[^\\]]*'${table}'`), `limpieza: ${table}`);
+  }
+});
+
+// The net must bite. Each mutation below is applied to an in-memory copy; nothing is written to disk.
+test('an unclassified new route fails', () => {
+  const input = { ...real(), routes: [...routes, 'reports/matrix'] };
+  assert.deepEqual(tenantIsolationProblems(input), ['Ruta sin clasificar en el manifiesto: reports/matrix']);
+});
+
+test('a new route registered for workspaces but not in the manifest fails', () => {
+  const registry = new Map(real().registry).set('reports/matrix', '^reports/matrix$');
+  const problems = tenantIsolationProblems({ ...real(), routes: [...routes, 'reports/matrix'], registry });
+  assert.ok(problems.includes('Ruta sin clasificar en el manifiesto: reports/matrix'), problems.join('\n'));
+});
+
+test('an orphan manifest entry fails', () => {
+  const manifest = {
+    ...TENANT_ISOLATION_MANIFEST,
+    'gone/route': { class: 'workspace' as const, cases: ['tickets-by-id'] },
+  };
+  assert.deepEqual(tenantIsolationProblems({ ...real(), manifest }), [
+    'Entrada huérfana del manifiesto (no existe la ruta): gone/route',
+  ]);
+});
+
+test('a case name that the database check does not declare fails', () => {
+  const manifest = {
+    ...TENANT_ISOLATION_MANIFEST,
+    tickets: {
+      class: 'workspace' as const,
+      cases: [...(TENANT_ISOLATION_MANIFEST.tickets.cases ?? []), 'no-such-case'],
+    },
+  };
+  assert.deepEqual(tenantIsolationProblems({ ...real(), manifest }), [
+    'Caso inexistente en check-tenant-isolation-database.mjs para tickets: no-such-case',
+  ]);
+});
+
+test('a workspace route with neither cases nor a pending reason fails', () => {
+  const manifest = { ...TENANT_ISOLATION_MANIFEST, tickets: { class: 'workspace' as const } };
+  const problems = tenantIsolationProblems({ ...real(), manifest });
+  assert.ok(problems.includes('Ruta por workspace sin caso ni motivo pendiente: tickets'), problems.join('\n'));
+});
+
+test('a registered route classified outside the workspace class fails', () => {
+  const manifest = {
+    ...TENANT_ISOLATION_MANIFEST,
+    tickets: { class: 'public' as const, justification: 'Intento de esconder una ruta registrada.' },
+  };
+  const problems = tenantIsolationProblems({ ...real(), manifest });
+  assert.ok(problems.includes('Ruta despachada por workspace clasificada como public: tickets'), problems.join('\n'));
+});
+
+test('a workspace route that is neither registered nor scoped by its own URL fails', () => {
+  const registry = new Map(real().registry);
+  registry.delete('tickets');
+  assert.deepEqual(tenantIsolationProblems({ ...real(), registry }), [
+    'Ruta por workspace fuera del registro y sin URL propia de workspace: tickets',
+  ]);
+});
+
+test('a registry pattern that does not dispatch its own import fails', () => {
+  const registry = new Map(real().registry).set('tickets/[id]/messages', '^tickets/([^/]+)/mensajes$');
+  assert.deepEqual(tenantIsolationProblems({ ...real(), registry }), [
+    'El patrón del registro no despacha su propia ruta: tickets/[id]/messages (^tickets/([^/]+)/mensajes$)',
+  ]);
+});
+
+test('a non-workspace route without justification fails', () => {
+  const manifest = { ...TENANT_ISOLATION_MANIFEST, health: { class: 'public' as const, justification: ' ' } };
+  assert.deepEqual(tenantIsolationProblems({ ...real(), manifest }), ['Ruta health (public) sin justificación.']);
+});
+
+// The frozen lists must bite too (in memory only): a new route cannot slip in as pending, public, other or a new class.
+const frozen = (manifest: Record<string, TenantRouteEntry>, lists: FrozenClassification = FROZEN) =>
+  frozenClassificationProblems(manifest, lists);
+
+test('a new route classified as pending is not in the frozen list and fails', () => {
+  const manifest = { ...TENANT_ISOLATION_MANIFEST, 'reports/matrix': { class: 'workspace' as const, pending: 'x' } };
+  assert.deepEqual(frozen(manifest), ['Ruta pending fuera de la lista congelada: reports/matrix']);
+});
+
+test('a covered route that falls back to pending fails', () => {
+  const manifest = {
+    ...TENANT_ISOLATION_MANIFEST,
+    'tickets/search': { class: 'workspace' as const, pending: 'Más tarde.' },
+  };
+  assert.deepEqual(frozen(manifest), ['Ruta pending fuera de la lista congelada: tickets/search']);
+});
+
+for (const kind of ['public', 'other', 'control-signed', 'platform-operator', 'nueva'] as const)
+  test(`a new route classified as ${kind} is not in the frozen list and fails`, () => {
+    const entry = { class: kind, justification: 'Una frase cualquiera.' } as unknown as TenantRouteEntry;
+    const manifest = { ...TENANT_ISOLATION_MANIFEST, 'reports/matrix': entry };
+    assert.deepEqual(frozen(manifest), [
+      `Ruta fuera de workspace no congelada o con otra clase: reports/matrix (${kind})`,
+    ]);
+  });
+
+test('an unknown route class fails the base check too', () => {
+  const entry = { class: 'nueva', justification: 'Una frase cualquiera.' } as unknown as TenantRouteEntry;
+  const problems = tenantIsolationProblems({ ...real(), manifest: { ...TENANT_ISOLATION_MANIFEST, health: entry } });
+  assert.deepEqual(problems, ['Clase desconocida para health: nueva']);
+});
+
+test('moving a frozen non-workspace route to another class fails', () => {
+  const manifest = {
+    ...TENANT_ISOLATION_MANIFEST,
+    preferences: { class: 'public' as const, justification: 'Ahora pública.' },
+  };
+  assert.deepEqual(frozen(manifest), [
+    'Ruta fuera de workspace no congelada o con otra clase: preferences (public)',
+    'Ruta congelada como other que ya no lo es: preferences',
+  ]);
+});
+
+test('the pending ceiling can only go down', () => {
+  const grown = { ...FROZEN, pending: [...FROZEN.pending, 'reports/matrix'] };
+  const manifest = { ...TENANT_ISOLATION_MANIFEST, 'reports/matrix': { class: 'workspace' as const, pending: 'x' } };
+  assert.deepEqual(frozen(manifest, grown), ['La lista pending creció por encima del tope: 77 > 76']);
+  // Covering a pending route must also shrink the list and lower the ceiling: no slack is left for a later one.
+  const covered = { ...TENANT_ISOLATION_MANIFEST, alerts: { class: 'workspace' as const, cases: ['tickets-by-id'] } };
+  assert.deepEqual(frozen(covered), ['Ruta congelada como pending que ya no lo es (quítala y baja el tope): alerts']);
+  const shrunk = { ...FROZEN, pending: FROZEN.pending.filter(route => route !== 'alerts') };
+  assert.deepEqual(frozen(covered, shrunk), ['El tope de pending tiene holgura: baja pendingCeiling a 75']);
+  assert.deepEqual(frozen(covered, { ...shrunk, pendingCeiling: 75 }), []);
+});
+
+test('a frozen non-workspace route that disappears from its class fails', () => {
+  const manifest: Record<string, TenantRouteEntry> = { ...TENANT_ISOLATION_MANIFEST };
+  delete manifest.health;
+  assert.deepEqual(frozen(manifest), ['Ruta congelada como public que ya no lo es: health']);
+});
+
+test('PATCH tickets/[id] is defended with ids of the other workspace in the body', () => {
+  assert.ok(TENANT_ISOLATION_MANIFEST['tickets/[id]'].cases?.includes('ticket-patch-foreign-ids'));
+  assert.ok(declaredIsolationCases(databaseSource).has('ticket-patch-foreign-ids'));
+  for (const field of ['assigneeMemberId', 'requesterMemberId', 'customerCompanyId'])
+    assert.match(databaseSource, new RegExp(`patchTicket\\([^)]*\\b${field}\\b`), `ticket-patch-foreign-ids: ${field}`);
+});
+
+test('a route whose in-route logic is untested is partial, with a concrete reason', () => {
+  for (const route of FROZEN.partial) {
+    const entry = TENANT_ISOLATION_MANIFEST[route];
+    assert.ok(entry.cases?.length && (entry.pending?.length ?? 0) >= 40, route);
+  }
+});
+
+test('a new partial route, or a partial route quietly marked covered, fails', () => {
+  const manifest = {
+    ...TENANT_ISOLATION_MANIFEST,
+    'reports/matrix': { class: 'workspace' as const, cases: ['tickets-by-id'], pending: 'Falta el resto.' },
+    tickets: { class: 'workspace' as const, cases: TENANT_ISOLATION_MANIFEST.tickets.cases },
+  };
+  assert.deepEqual(frozen(manifest), [
+    'Ruta partial fuera de la lista congelada: reports/matrix',
+    'Ruta congelada como partial que ya no lo es: tickets',
+  ]);
+});
+
+test('a database case that no route or route-independent list references fails', () => {
+  const cases = new Set(real().cases).add('forgotten-case');
+  assert.deepEqual(tenantIsolationProblems({ ...real(), cases }), [
+    'Caso de base de datos sin ruta ni lista independiente: forgotten-case',
+  ]);
+});
