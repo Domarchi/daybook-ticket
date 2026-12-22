@@ -528,8 +528,11 @@ test.describe('the support desk', () => {
       const openFromCard = async (label: string, tab: RegExp) => {
         await page.goto('/?view=overview');
         await expect(page.getByRole('heading', { name: 'Resumen', level: 1 })).toBeVisible();
-        const button = page.locator('.stats').getByRole('button', { name: label, exact: true });
-        const card = page.locator('.stat-card').filter({ has: button });
+        // «has» se evalúa dentro de cada tarjeta: el botón no puede colgar de «.stats», que es su ancestro.
+        const card = page.locator('.stats .stat-card').filter({
+          has: page.getByRole('button', { name: label, exact: true }),
+        });
+        const button = card.getByRole('button', { name: label, exact: true });
         const value = Number(await card.locator('strong').innerText());
         expect(Number.isInteger(value)).toBe(true);
         await button.click();
