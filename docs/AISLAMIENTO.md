@@ -30,7 +30,7 @@ Daybook Ticket atiende a muchas empresas en una sola base de datos. Este documen
 
 Heurística, no un parser SQL (`scripts/tenant-sql-scan.ts`):
 
-- **Tablas con inquilino:** las de `db/schema.ts` que declaran `ownerId` (hoy 75; quedan fuera `inboundMailJobFiles`, `userPreferences` y las de identidad global).
+- **Tablas con inquilino:** las de `db/schema.ts` y `db/auth-schema.ts` que declaran `ownerId` (hoy 76, con `invitations` del esquema de auth; quedan fuera `inboundMailJobFiles`, `userPreferences` y las de identidad global: `authUser`, `authSession`, `twoFactor`…).
 - **Sentencias:** literales de texto (`'…'`, `"…"`, `` `…` ``, sin comentarios) que empiezan por `SELECT`, `WITH`, `UPDATE`, `DELETE` o `INSERT`. Cada `${…}` es opaco.
 - **Filtro reconocido:** `"ownerId"` (o `"organizationId"`, que es 1:1 con `ownerId` por `organizations_owner`) comparado con `$n`, `ANY($n)`, `IN ($n…)` o un valor interpolado; o un `${x.sql}` cuyo `x` sale de `ticketAccessSql`, `ticketReadScope` o `alertScope`; o un `${where}` definido en el mismo archivo con uno de esos filtros. `a."ownerId"=b."ownerId"` solo une tablas y **no** cuenta; `"ownerId"<>$1` tampoco.
 - **Lecturas:** si la sentencia nombra una tabla con inquilino tras `FROM`/`JOIN`, necesita un filtro en algún lugar de su texto.
@@ -40,7 +40,7 @@ Heurística, no un parser SQL (`scripts/tenant-sql-scan.ts`):
 - **Cuadre de parámetros:** la misma prueba exige que cada sentencia con valores literales (`query(sql, [ … ])` o `.bind( … )`, sin `...`) tenga tantos valores como su `$n` más alto.
 - **Mutaciones en memoria:** quitar `AND "ownerId"=$2` de una lectura real, de una escritura real o quitar `${scope.sql}` de los conteos hace fallar la prueba con esa sentencia; también un informe nuevo sin filtro.
 
-Tras corregir M-1 (59 sentencias: 54 `UPDATE` por id y 5 relecturas por id, ahora con `AND "ownerId"=$n` y el `ownerId` que la función ya tenía), la lista tiene 41 excepciones y el tope es 41. Todas son por diseño: el ámbito todavía no existe (resolver el workspace por la URL, la clave del formulario, el token de invitación, la ruta firmada del correo entrante, la cuenta fija del Centro de control), es una clave global con comprobación en el código (`operations."operationId"`, `providerId` del proveedor de correo), es la identidad global de una persona (auditoría de MFA, cierre de sesión en todas partes, derecho al olvido) o es una tarea de plataforma que elige qué workspaces atender (ticks internos, respaldo automático, consola del operador).
+Tras corregir M-1 (59 sentencias: 54 `UPDATE` por id y 5 relecturas por id, ahora con `AND "ownerId"=$n` y el `ownerId` que la función ya tenía), la lista tenía 41 excepciones. Al leer también `db/auth-schema.ts` entraron las 2 sentencias de `acceptInvitation` que buscan y marcan la invitación por su `"tokenHash"` único (`lib/invitations.ts`), y la lista quedó en 43, con tope 43. Todas son por diseño: el ámbito todavía no existe (resolver el workspace por la URL, la clave del formulario, el token de invitación, la ruta firmada del correo entrante, la cuenta fija del Centro de control), es una clave global con comprobación en el código (`operations."operationId"`, `providerId` del proveedor de correo), es la identidad global de una persona (auditoría de MFA, cierre de sesión en todas partes, derecho al olvido) o es una tarea de plataforma que elige qué workspaces atender (ticks internos, respaldo automático, consola del operador).
 
 ## Lecturas por espacio fuera del manifiesto: `/login`
 

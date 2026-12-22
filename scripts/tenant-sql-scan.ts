@@ -6,7 +6,7 @@
  *    En las plantillas, cada `${…}` queda como una marca opaca `⟦n⟧`; su contenido no cuenta como SQL.
  * 2. Un literal es una sentencia si, tras espacios y paréntesis, empieza por SELECT, WITH, UPDATE, DELETE o INSERT.
  *    El SQL armado por concatenación de varios literales solo se ve en la parte que empieza la sentencia.
- * 3. Tablas con inquilino: las de db/schema.ts que declaran la columna `ownerId` (ownerTables).
+ * 3. Tablas con inquilino: las de db/schema.ts y db/auth-schema.ts que declaran la columna `ownerId` (ownerTables).
  * 4. Una sentencia LEE una tabla con inquilino si la nombra tras FROM o JOIN. Debe tener al menos un filtro de
  *    alcance en cualquier parte del texto: `"ownerId"` (o `"organizationId"`, 1:1 con ownerId) comparado con un
  *    parámetro `$n`, `$⟦n⟧`, `ANY($n…)`, `IN ($n…)` o una marca `⟦n⟧` (en cualquier orden); o una marca cuya
@@ -43,14 +43,16 @@ export interface SqlFinding {
   sql: string;
 }
 
-/** Tablas de db/schema.ts con columna "ownerId", leídas del texto del esquema. */
-export function ownerTables(schemaSource: string): Set<string> {
+/** Tablas con columna "ownerId" de los esquemas dados (db/schema.ts y db/auth-schema.ts), leídas de su texto. */
+export function ownerTables(...schemaSources: string[]): Set<string> {
   const tables = new Set<string>();
-  const starts = [...schemaSource.matchAll(/pgTable\(\s*'([A-Za-z0-9_]+)'/g)];
-  starts.forEach((match, index) => {
-    const body = schemaSource.slice(match.index, starts[index + 1]?.index ?? schemaSource.length);
-    if (/\bownerId:\s*text\('ownerId'\)/.test(body)) tables.add(match[1]);
-  });
+  for (const schemaSource of schemaSources) {
+    const starts = [...schemaSource.matchAll(/pgTable\(\s*'([A-Za-z0-9_]+)'/g)];
+    starts.forEach((match, index) => {
+      const body = schemaSource.slice(match.index, starts[index + 1]?.index ?? schemaSource.length);
+      if (/\bownerId:\s*text\('ownerId'\)/.test(body)) tables.add(match[1]);
+    });
+  }
   return tables;
 }
 

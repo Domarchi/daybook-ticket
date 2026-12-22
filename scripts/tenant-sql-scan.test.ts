@@ -28,7 +28,7 @@ const OPERATOR =
 const PROVIDER =
   'Clave global del proveedor de correo (providerId o id del evento firmado): la fila se busca por ella y el código compara su ownerId con el de la ruta o la salida antes de actuar.';
 
-const SQL_EXCEPTIONS_CEILING = 41;
+const SQL_EXCEPTIONS_CEILING = 43;
 /**
  * Lista CONGELADA (mismo patrón que FROZEN de tenant-isolation.test.ts). Cada entrada: archivo, comienzo de la
  * sentencia normalizada (espacios colapsados; `⟦n⟧` es un `${…}`), cuántas sentencias empiezan así y el motivo.
@@ -70,6 +70,18 @@ const SQL_EXCEPTIONS: SqlException[] = [
     sql: 'SELECT i.*,m.email,m."organizationId",m.status,m."userId" FROM invitations i',
     reason:
       'acceptInvitation: la invitación se busca por hash de token (que fija ownerId) y se exige el correo de la sesión.',
+  },
+  {
+    file: 'lib/invitations.ts',
+    sql: 'SELECT "ownerId" FROM invitations WHERE "tokenHash"=$1',
+    reason:
+      'acceptInvitation: invitations."tokenHash" es único (db/auth-schema.ts) y es el hash del token de 64 hex; esta lectura es la que obtiene el ownerId, que aún no existe en el contexto.',
+  },
+  {
+    file: 'lib/invitations.ts',
+    sql: 'UPDATE invitations SET "acceptedAt"=$1,"acceptedUserId"=$2 WHERE "tokenHash"=$3',
+    reason:
+      'acceptInvitation: marca aceptada la misma invitación por su "tokenHash" único (db/auth-schema.ts), ya bloqueada con FOR UPDATE y comprobada contra el correo de la sesión.',
   },
   {
     file: 'lib/inbound-email.ts',
@@ -194,7 +206,11 @@ const SQL_EXCEPTIONS: SqlException[] = [
 ];
 
 const root = join(import.meta.dirname, '..');
-const tables = ownerTables(readFileSync(join(root, 'db', 'schema.ts'), 'utf8'));
+// Both schemas: db/auth-schema.ts declares `invitations`, which carries ownerId (I-1, revisión F0b r1).
+const tables = ownerTables(
+  readFileSync(join(root, 'db', 'schema.ts'), 'utf8'),
+  readFileSync(join(root, 'db', 'auth-schema.ts'), 'utf8'),
+);
 
 function files(directory: string, accept: (name: string) => boolean): string[] {
   const found: string[] = [];
@@ -217,15 +233,18 @@ const problems = (override: Record<string, string> = {}) =>
   sqlExceptionProblems(scanAll(override), SQL_EXCEPTIONS, SQL_EXCEPTIONS_CEILING);
 
 test('every SQL statement on a table with ownerId filters by it, or is a frozen exception', () => {
-  assert.equal(SQL_EXCEPTIONS_CEILING, 41);
+  assert.equal(SQL_EXCEPTIONS_CEILING, 43);
   assert.deepEqual(problems(), []);
 });
 
 test('the scan is not empty: it sees the schema tables and hundreds of real statements', () => {
   for (const table of ['tickets', 'messages', 'attachments', 'members', 'customerCompanies', 'controlCampaigns'])
     assert.ok(tables.has(table), table);
+  // db/auth-schema.ts is read too: `invitations` carries ownerId (I-1 de la revisión F0b r1).
+  assert.ok(tables.has('invitations'), 'invitations');
   // The only schema tables without ownerId (auditoría, sección 6) and the global identity tables stay out.
-  for (const table of ['inboundMailJobFiles', 'userPreferences', 'authUser']) assert.ok(!tables.has(table), table);
+  for (const table of ['inboundMailJobFiles', 'userPreferences', 'authUser', 'authSession', 'twoFactor'])
+    assert.ok(!tables.has(table), table);
   assert.ok(tables.size >= 70, `Tablas con ownerId: ${tables.size}`);
   assert.ok(sources.length >= 300 && sources.some(file => file.startsWith('app/api/')), `${sources.length}`);
   const statements = sources.reduce((sum, file) => sum + countStatements(read(file)), 0);
