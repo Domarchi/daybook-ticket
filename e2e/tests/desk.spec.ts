@@ -506,6 +506,11 @@ test.describe('the support desk', () => {
   test('Resumen: cards open their queue with the same count, with «Prioridad alta»', async ({ page }, testInfo) => {
     // Recorre las cuatro colas, el alcance, la prioridad y tres capturas: necesita más que el plazo por defecto.
     test.slow();
+    // Captures without a hover: the pointer leaves the cards first.
+    const capture = async (name: string, fullPage = true) => {
+      await page.mouse.move(0, 0);
+      await page.screenshot({ path: testInfo.outputPath(name), fullPage });
+    };
     const priority = page.getByRole('combobox', { name: 'Prioridad', exact: true });
     const setPriority = async (label: string, value: string) => {
       await page.goto('/');
@@ -575,11 +580,11 @@ test.describe('the support desk', () => {
       await expect(elevated.getByRole('link', { name: new RegExp(SUBJECT) })).toBeVisible();
       await expect(elevated.locator('.priority.urgent')).not.toHaveCount(0);
       await expectNoSeriousViolations(page, 'Resumen');
-      await page.screenshot({ path: testInfo.outputPath('resumen.png'), fullPage: true });
+      await capture('resumen.png');
       await page.emulateMedia({ colorScheme: 'dark' });
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
       await expectNoSeriousViolations(page, 'Resumen, oscuro');
-      await page.screenshot({ path: testInfo.outputPath('resumen-oscuro.png'), fullPage: true });
+      await capture('resumen-oscuro.png');
       await page.emulateMedia({ colorScheme: 'light' });
 
       // «Ver N tickets en la bandeja»: active high/urgent tickets, the same N.
@@ -622,7 +627,11 @@ test.describe('the support desk', () => {
       const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(sideways).toBeLessThanOrEqual(0);
       await expectNoSeriousViolations(page, 'Resumen en el teléfono');
-      await page.screenshot({ path: testInfo.outputPath('resumen-telefono.png'), fullPage: true });
+      await capture('resumen-telefono.png');
+      // A full-page capture leaves the round Bita button where the screen ended, over «Prioridad alta». On the phone
+      // the page has room under it for that button (bita.css), so the screen with the block at the top is clear.
+      await elevated.evaluate(el => el.scrollIntoView({ block: 'start' }));
+      await capture('resumen-telefono-prioridad.png', false);
       await page.setViewportSize({ width: 1280, height: 720 });
 
       // Availability: in Configuración, reached from the rail.

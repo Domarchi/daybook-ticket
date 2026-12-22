@@ -165,6 +165,22 @@ test('«Mi disponibilidad» mueve el foco una sola vez: la señal se consume y C
   assert.match(account, /useEffect\(\(\) => \(\) => cancelAnimationFrame\(frame\.current\), \[\]\);/);
 });
 
+test('las capturas del Resumen no muestran hover ni el botón de Bita sobre «Prioridad alta»', () => {
+  const spec = read('e2e/tests/desk.spec.ts');
+  const start = spec.indexOf("test('Resumen: cards open their queue");
+  const block = spec.slice(start, spec.indexOf('\n  test(', start + 1));
+  assert.ok(start > 0 && block.length > 0);
+  // Every capture goes through one helper that first moves the pointer off the cards.
+  assert.match(
+    block,
+    /const capture = async \(name: string, fullPage = true\) => \{\s*await page\.mouse\.move\(0, 0\);\s*await page\.screenshot\(\{ path: testInfo\.outputPath\(name\), fullPage \}\);/,
+  );
+  assert.equal(block.match(/page\.screenshot\(/g)?.length, 1, 'solo el ayudante captura');
+  // On the phone, a capture of the screen with «Prioridad alta» at the top, clear of the round button.
+  assert.match(block, /await elevated\.evaluate\(el => el\.scrollIntoView\(\{ block: 'start' \}\)\);/);
+  assert.match(block, /await capture\('resumen-telefono-prioridad\.png', false\);/);
+});
+
 test('estilos del Resumen con tokens del sistema (claro y oscuro), foco visible y 44 px en el alcance', () => {
   const css = read('app/adentro.css');
   for (const rule of ['.overview-scope', '.priority-list', '.priority-row', '.overview-more'])
