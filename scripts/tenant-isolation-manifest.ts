@@ -425,7 +425,8 @@ export const PENDING_ISOLATION_TESTS: { audit: number; reason: string }[] = [
   },
   {
     audit: 13,
-    reason: 'Prueba estática de SQL sin ownerId: necesita un analizador de consultas y una lista blanca acordada.',
+    reason:
+      'Prueba estática de SQL sin ownerId: cubierta por scripts/tenant-sql-scan.test.ts (sin base, heurística con lista congelada y tope), no por un caso de base. Queda fuera lo que la heurística no ve: SQL armado dentro de ${…} o uniendo arreglos, filtros condicionales y una JOIN sin ownerId dentro de una sentencia que sí filtra por otra tabla.',
   },
   { audit: 14, reason: 'Esquema con RLS o FK compuestas: depende de F-01, que cambia el esquema (fuera de F0).' },
   { audit: 15, reason: 'Funciones futuras (área, cargo, categoría, matriz): se agregan con F1-F5.' },

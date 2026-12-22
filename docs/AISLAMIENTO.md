@@ -24,6 +24,23 @@ Daybook Ticket atiende a muchas empresas en una sola base de datos. Este documen
 - `scripts/tenant-isolation.test.ts` (en `npm run test:unit`, sin base) falla si una ruta queda sin clasificar, sobra una entrada, una ruta registrada no es `workspace`, un patrón del registro no despacha su propia ruta o un caso nombrado no existe.
 - La misma prueba **congela** la lista exacta de rutas `pending` y de rutas fuera de `workspace` (con su clase). Una ruta nueva no puede entrar como `pending`, `public`, `other` ni con una clase nueva sin editar esa lista en el mismo PR. El tope `pendingCeiling` debe ser igual al largo de la lista y **solo puede bajar**: al cubrir una ruta se quita de la lista y se baja el tope. Subirlo exige aprobación explícita del revisor de seguridad.
 - `scripts/check-tenant-isolation-database.mjs` (en `DATABASE_CHECKS`; corre **solo** en la base desechable del CI, `assert.ok(databaseCi)`, sin rama QA) siembra dos workspaces con dos customerCompanies cada uno y ejecuta las funciones reales de `lib` con ids cruzados.
+- `scripts/tenant-sql-scan.test.ts` (F0b, prueba 13 de la auditoría; en `npm run test:unit`, sin base) revisa cada sentencia SQL de `lib/**/*.ts` y `app/api/**/route.ts`. Ver «Chequeo estático de SQL».
+
+## Chequeo estático de SQL (F0b)
+
+Heurística, no un parser SQL (`scripts/tenant-sql-scan.ts`):
+
+- **Tablas con inquilino:** las de `db/schema.ts` que declaran `ownerId` (hoy 75; quedan fuera `inboundMailJobFiles`, `userPreferences` y las de identidad global).
+- **Sentencias:** literales de texto (`'…'`, `"…"`, `` `…` ``, sin comentarios) que empiezan por `SELECT`, `WITH`, `UPDATE`, `DELETE` o `INSERT`. Cada `${…}` es opaco.
+- **Filtro reconocido:** `"ownerId"` (o `"organizationId"`, que es 1:1 con `ownerId` por `organizations_owner`) comparado con `$n`, `ANY($n)`, `IN ($n…)` o un valor interpolado; o un `${x.sql}` cuyo `x` sale de `ticketAccessSql`, `ticketReadScope` o `alertScope`; o un `${where}` definido en el mismo archivo con uno de esos filtros. `a."ownerId"=b."ownerId"` solo une tablas y **no** cuenta; `"ownerId"<>$1` tampoco.
+- **Lecturas:** si la sentencia nombra una tabla con inquilino tras `FROM`/`JOIN`, necesita un filtro en algún lugar de su texto.
+- **Escrituras:** cada `UPDATE <tabla>` y `DELETE FROM <tabla>` (también dentro de un `WITH`) necesita el filtro en **su propio** `WHERE`. Así un `UPDATE … WHERE id=$1` falla aunque el `SELECT … FOR UPDATE` previo estuviera acotado (M-1).
+- **No ve:** SQL armado dentro de `${…}` o uniendo arreglos, filtros condicionales (`${cond ? 'AND "ownerId"=$2' : ''}` no cuenta) y una `JOIN` sin `ownerId` dentro de una sentencia que sí filtra por otra tabla (el filtro se exige por sentencia, no por tabla).
+- **Lista congelada:** `SQL_EXCEPTIONS` en la prueba, con archivo, comienzo de la sentencia, cantidad y motivo. Su tope `SQL_EXCEPTIONS_CEILING` es igual a la suma y **solo puede bajar**: al corregir una sentencia, quítala y baja el tope. Una consulta nueva sin filtro, o una que deja de cumplir, hace fallar la prueba.
+- **Cuadre de parámetros:** la misma prueba exige que cada sentencia con valores literales (`query(sql, [ … ])` o `.bind( … )`, sin `...`) tenga tantos valores como su `$n` más alto.
+- **Mutaciones en memoria:** quitar `AND "ownerId"=$2` de una lectura real, de una escritura real o quitar `${scope.sql}` de los conteos hace fallar la prueba con esa sentencia; también un informe nuevo sin filtro.
+
+Las excepciones que quedan son por diseño: el ámbito todavía no existe (resolver el workspace por la URL, la clave del formulario, el token de invitación, la ruta firmada del correo entrante, la cuenta fija del Centro de control), es una clave global con comprobación en el código (`operations."operationId"`, `providerId` del proveedor de correo), es la identidad global de una persona (auditoría de MFA, cierre de sesión en todas partes, derecho al olvido) o es una tarea de plataforma que elige qué workspaces atender (ticks internos, respaldo automático, consola del operador).
 
 ## Lecturas por espacio fuera del manifiesto: `/login`
 
