@@ -158,9 +158,18 @@ export const CANARY_READS: readonly string[] = [
  * que apuntan a ids de A (ticket pedido por A.own1 en la empresa 1 de A y asignado al agente de A, resolución atribuida
  * al agente y a la empresa de A, informe mensual archivado en la empresa de A, alerta dirigida al agente de A), porque
  * varios agregados filtran también por empresa, responsable, solicitante o destinatario de A.
- * Las de una sola fila por "ownerId" (getAutomationSettings, getEscalationPolicy, getEvolutionFeatures,
- * getNotificationConfig, workspaceDeliveryContext, workspaceBrandByOwner) detectan la falta del filtro cuando la primera
- * fila de la tabla no es la de A: el canario siembra B antes que A, pero el orden físico no está garantizado.
+ * Las de una sola fila por "ownerId" detectan la falta del filtro solo si la primera fila que devuelve la tabla sin
+ * filtro no es la de A. Qué fila ajena va antes que la de A:
+ * - getAutomationSettings, getEscalationPolicy, getEvolutionFeatures y getServiceReminderConfig: la de B, porque
+ *   seedConfig y plant siembran B antes que A.
+ * - getNotificationConfig: la del señuelo (DECOY en el check), sembrada antes de seed(A). La fila de A la crea
+ *   getTicketFeed en ticket-search-and-counts, mucho antes del canario, así que sembrar B en seedConfig no la precedería.
+ * - workspaceDeliveryContext y workspaceBrandByOwner: la organización del señuelo, también sembrada antes de seed(A),
+ *   porque la de A se inserta antes que la de B. El señuelo tiene además perfil y settings (las tablas de sus LEFT JOIN)
+ *   e ids que se ordenan antes que los de A, por si el plan sin filtro recorre primero la otra tabla o une por clave.
+ * En todos los casos depende del orden físico de la tabla (o del plan), que Postgres no garantiza: en una base
+ * desechable sin borrados previos la fila sembrada antes queda primera, pero no es una garantía. El señuelo y B están en
+ * `forbidden`, y además se compara el valor exacto.
  * Clave: lectura. Valor: qué se compara y cómo se calcula lo esperado.
  */
 export const CANARY_EXACT_READS: Record<string, string> = {
@@ -204,9 +213,14 @@ export const CANARY_EXACT_READS: Record<string, string> = {
   getEscalationPolicy:
     'enabled, minutos, destinatarios (el admin de A), activatedAt y versión de la fila de escalationSettings de A; la de B tiene otros minutos, versión y su propio admin.',
   getEvolutionFeatures: 'version de evolutionFeatures de A (1); B tiene las mismas funciones con versión 2.',
-  getNotificationConfig: 'ownerId de la configuración devuelta: debe ser el de A.',
-  workspaceDeliveryContext: 'workspaceId: el id de la organización de A, leído de organizations por su "ownerId".',
-  workspaceBrandByOwner: 'workspaceId: el id de la organización de A, leído de organizations por su "ownerId".',
+  getServiceReminderConfig:
+    'enabled, activatedAt, version y updatedAt de la fila de serviceContextNotificationSettings de A (versión aleatoria), sembrada B antes que A (B tiene versión 7). Además, el control positivo: el marcador de A en serviceContextJobHealth.',
+  getNotificationConfig:
+    'ownerId de la configuración devuelta: debe ser el de A. La fila del señuelo, sembrada antes de seed(A), precede a la de A (creada en ticket-search-and-counts).',
+  workspaceDeliveryContext:
+    'workspaceId: el id de la organización de A, leído de organizations por su "ownerId". La organización del señuelo, con perfil, se inserta antes que la de A.',
+  workspaceBrandByOwner:
+    'workspaceId: el id de la organización de A, leído de organizations por su "ownerId". La organización del señuelo, con settings, se inserta antes que la de A.',
   getPushSubscriptionStatus:
     'subscriptionId de cada persona de A en dos endpoints: en el propio, el id de su suscripción en A (control positivo); en el otro, null, aunque B tiene ahí una suscripción a nombre de esa persona de A.',
 };
@@ -271,7 +285,7 @@ export const CANARY_TEXT_ONLY_READS: Record<string, string> = Object.fromEntries
     'listServiceContext',
     'listSecurityAudit',
   ]),
-  ...textOnly(ONE_ROW_CONFIG, ['getServiceReminderConfig', 'getReminderHealth', 'getSettings', 'readLogo']),
+  ...textOnly(ONE_ROW_CONFIG, ['getReminderHealth', 'getSettings', 'readLogo']),
   ...textOnly(SEEDED_ROWS, [
     'listAutomationRules',
     'listAutomationRuleVersions',
@@ -638,7 +652,7 @@ export const COVERED_ISOLATION_TESTS: { audit: number; cases: string[]; scope: s
     audit: 7,
     cases: ['ticket-search-and-counts', 'agent-metrics', 'business-export', 'canary-reads'],
     scope:
-      'Búsqueda, conteos, contactos, métricas por agente y exportación del negocio, con el marcador de B; y el canario: cada lectura de CANARY_READS (alertas, informes mensuales, conocimiento, Bita, organización, tareas, relaciones, respuestas guardadas…) como owner, admin, agente, cliente own y manager de A, sin marcador ni ids de B y con el de A. Los agregados de CANARY_EXACT_READS (conteos, departamentos, feed, alertas, métricas, informes, exportación…) se comparan además por valor exacto con lo calculado solo con datos de A. La configuración, la automatización, las políticas, las solicitudes de acceso, las suscripciones push y los recordatorios de servicio tienen fila de A y de B (seedConfig), y fila de B apuntando a ids de A donde hay un segundo filtro (crossConfig). Las lecturas de una sola fila por ownerId detectan la fuga solo si la primera fila de la tabla no es la de A (B se siembra antes).',
+      'Búsqueda, conteos, contactos, métricas por agente y exportación del negocio, con el marcador de B; y el canario: cada lectura de CANARY_READS (alertas, informes mensuales, conocimiento, Bita, organización, tareas, relaciones, respuestas guardadas…) como owner, admin, agente, cliente own y manager de A, sin marcador ni ids de B y con el de A. Los agregados de CANARY_EXACT_READS (conteos, departamentos, feed, alertas, métricas, informes, exportación…) se comparan además por valor exacto con lo calculado solo con datos de A. La configuración, la automatización, las políticas, las solicitudes de acceso, las suscripciones push y los recordatorios de servicio tienen fila de A y de B (seedConfig), y fila de B apuntando a ids de A donde hay un segundo filtro (crossConfig). Las lecturas de una sola fila por ownerId detectan la fuga solo si la primera fila de la tabla no es la de A: B se siembra antes que A en seedConfig y plant, y un workspace señuelo sin acceso, sembrado antes de seed(A), precede a A en organizations y notificationSettings (I-7); depende del orden físico, que Postgres no garantiza.',
   },
   { audit: 10, cases: ['business-export'], scope: 'Exportación del negocio de A: 0 filas ni archivos de B.' },
   {
@@ -687,7 +701,7 @@ export const PENDING_ISOLATION_TESTS: { audit: number; reason: string }[] = [
   {
     audit: 7,
     reason:
-      'El canario no ejecuta las lecturas de CANARY_EXCLUDED (identidad global, respaldo de plataforma, almacenamiento privado, clave del formulario, salud del correo entrante sin trabajos sembrados) y 8 de sus lecturas no tienen control positivo (presencia, progreso, encuesta, entrega de correo, sugerencias y resumen del ticket, destinatarios de avisos y comunicados del portal); tampoco ejecuta escrituras con ids de B como marcar alertas leídas; tampoco cruza clientes de la misma empresa en cada lectura.',
+      'El canario no ejecuta las lecturas de CANARY_EXCLUDED (identidad global, respaldo de plataforma, almacenamiento privado, clave del formulario, salud del correo entrante sin trabajos sembrados) y 9 de sus lecturas no tienen control positivo (presencia, progreso, encuesta, entrega de correo, sugerencias y resumen del ticket, destinatarios de avisos, comunicados del portal y trabajos de control); tampoco ejecuta escrituras con ids de B como marcar alertas leídas; tampoco cruza clientes de la misma empresa en cada lectura.',
   },
   { audit: 8, reason: 'Correo entrante firmado de A con ticket de B: requiere el flujo de correo entrante completo.' },
   {

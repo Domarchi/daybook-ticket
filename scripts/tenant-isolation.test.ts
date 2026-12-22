@@ -449,7 +449,9 @@ test('F0b canary: every read has a positive control and B has rows those reads c
   const TICKET_SIDE =
     'Lee algo que cuelga del ticket de A (presencia, progreso, encuesta, entrega, sugerencias, resumen); la prueba solo comprueba que no aparezca B, no que aparezca algo de A. Control positivo pendiente en F0c.';
   const WITHOUT_POSITIVE_CONTROL: Record<string, string> = {
-    listControlJobs: 'Solo frases y estados; su origen se compara exacto en getMailStatus y getSecurityHealth.',
+    // m-8 (revisión F0b r2): listControlJobs has SQL of its own (lib/control-jobs.ts); no other read covers it.
+    listControlJobs:
+      'Solo frases y estados, con SQL propio (salud, configuración, conteo de correo, recordatorios pendientes); ninguna otra lectura lo cubre. Control positivo pendiente en F0c.',
     readTicketPresence: TICKET_SIDE,
     readPublicTicketProgress: TICKET_SIDE,
     getTicketSatisfaction: TICKET_SIDE,
@@ -508,6 +510,43 @@ test('F0b canary: every read has a positive control and B has rows those reads c
   // One-row reads: B is seeded BEFORE A, so an unfiltered first row is B's (or a third workspace's), never A's.
   assert.match(body, /await seedConfig\(B\);\s*await seedConfig\(A\);/);
   assert.match(body, /await plant\(B\);\s*await plant\(A\);/);
+});
+
+test('F0b canary (I-7, revisión F0b r2): one-row reads have a foreign row an unfiltered read would return', () => {
+  const body = caseBody('canary-reads');
+  // A's notificationSettings row is created by getTicketFeed in ticket-search-and-counts, long before seedConfig, and
+  // A's organization goes in before B's: only a decoy seeded before seed(A) can precede A's rows in those tables.
+  assert.match(databaseSource, /await seedDecoy\(\);\s*await seed\(A\);\s*await seed\(B\);/);
+  const decoy = databaseSource.slice(databaseSource.indexOf('async function seedDecoy('));
+  const decoyBody = decoy.slice(0, decoy.indexOf('\n}\n'));
+  for (const table of ['organizations', '"workspaceProfiles"', '"settings"', '"notificationSettings"'])
+    assert.ok(decoyBody.includes(`INSERT INTO ${table}`), `El señuelo no siembra ${table}`);
+  // Its ids sort before any random UUID or qa-iso-<label>, so an ordered (merge) join also puts it first.
+  assert.match(databaseSource, /ownerId: `000000000-qa-iso-decoy-\$\{run\}`/);
+  assert.match(databaseSource, /organizationId: `000000000-qa-iso-decoy-org-\$\{run\}`/);
+  assert.match(body, /const forbidden = \[[\s\S]*?DECOY\.marker,\s*DECOY\.ownerId,\s*DECOY\.organizationId,\s*\];/);
+  for (const table of ['notificationSettings', 'settings', 'workspaceProfiles', 'organizations'])
+    assert.ok(
+      databaseSource.includes(`DELETE FROM "${table}" WHERE "ownerId"=$1', [DECOY.ownerId]`),
+      `La limpieza no borra el señuelo de ${table}`,
+    );
+  // serviceContextNotificationSettings: B's row before A's (seedConfig), and the main query compared by exact value.
+  assert.ok(body.includes('INSERT INTO "serviceContextNotificationSettings"'), 'seedConfig no siembra la config.');
+  assert.ok(CANARY_EXACT_READS.getServiceReminderConfig, 'getServiceReminderConfig debe compararse por valor exacto');
+  const tablesStart = databaseSource.indexOf('const CANARY_TABLES');
+  const tables = databaseSource.slice(tablesStart, databaseSource.indexOf('];', tablesStart));
+  assert.ok(tables.includes("'serviceContextNotificationSettings'"), 'CANARY_TABLES no limpia la configuración');
+  // The manifest says the truth about each one: which foreign row precedes A's, and that the order is physical.
+  for (const name of ['getNotificationConfig', 'workspaceDeliveryContext', 'workspaceBrandByOwner'])
+    assert.match(CANARY_EXACT_READS[name] ?? '', /señuelo/, name);
+  assert.match(CANARY_EXACT_READS.getServiceReminderConfig ?? '', /B antes que A/);
+  const manifestSource = readFileSync(join(root, 'scripts', 'tenant-isolation-manifest.ts'), 'utf8');
+  const caveatStart = manifestSource.indexOf('Las de una sola fila');
+  const caveat = manifestSource.slice(caveatStart, manifestSource.indexOf('Clave: lectura', caveatStart));
+  for (const word of ['señuelo', 'getTicketFeed', 'orden físico'])
+    assert.ok(caveat.includes(word), `La salvedad del manifiesto no menciona ${word}`);
+  const seven = COVERED_ISOLATION_TESTS.find(item => item.audit === 7 && item.cases.includes('canary-reads'));
+  assert.match(seven?.scope ?? '', /señuelo/);
 });
 
 test('justifications describe what the code really does', () => {
@@ -752,6 +791,12 @@ test('F0c: what F0b leaves pending is written down, with an owner (I-6, revisió
     'm-4',
     'm-5',
     'm-7',
+    // Menores de la revisión F0b r2.
+    'm-8',
+    'm-9',
+    'm-10',
+    'm-11',
+    'm-12',
   ])
     assert.ok(section.includes(item), `F0c no registra: ${item}`);
 });

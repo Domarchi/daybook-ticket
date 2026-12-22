@@ -204,6 +204,18 @@ function scope(label) {
 const A = scope('a'),
   B = scope('b');
 const owners = [A.ownerId, B.ownerId];
+/**
+ * I-7 (revisión F0b r2): a third workspace, seeded BEFORE seed(A), with no members, tickets or access of any kind. A
+ * one-row read by "ownerId" that lost its filter takes the first row of its table; A's organization goes in before
+ * B's and A's notificationSettings row is created by getTicketFeed in ticket-search-and-counts, long before the canary,
+ * so only this decoy precedes A's rows there. Its ids sort before any random UUID and before qa-iso-<label>, so a join
+ * ordered by key (merge join) also puts it first, and it has its own profile and settings for the LEFT JOINs.
+ */
+const DECOY = {
+  ownerId: `000000000-qa-iso-decoy-${run}`,
+  organizationId: `000000000-qa-iso-decoy-org-${run}`,
+  marker: `QA_ISOLATION_DECOY_${run}`,
+};
 /** What the canary-reads case seeds (and the reads it runs may add), in an order its foreign keys allow deleting. */
 const CANARY_TABLES = [
   // I-5 (revisión F0b r1): configuration, automation and request rows of seedConfig and crossConfig.
@@ -221,6 +233,7 @@ const CANARY_TABLES = [
   'pushSubscriptions',
   'serviceContextReminders',
   'serviceContextJobHealth',
+  'serviceContextNotificationSettings',
   'notificationJobHealth',
   'settings',
   'ticketFollowers',
@@ -402,6 +415,28 @@ async function seed(s) {
     );
 }
 
+/** The decoy's rows, in the tables the one-row reads of the canary scan (see DECOY). Draft, so no job picks it up. */
+async function seedDecoy() {
+  await pool.query('INSERT INTO organizations(id,"ownerId",name,"createdAt") VALUES($1,$2,$3,$4)', [
+    DECOY.organizationId,
+    DECOY.ownerId,
+    `${DECOY.marker} organización`,
+    now,
+  ]);
+  await pool.query(
+    'INSERT INTO "workspaceProfiles"("workspaceId","ownerId",state,"brandName","limitsJson","createdAt","updatedAt") VALUES($1,$2,\'draft\',$3,\'{}\',$4,$4)',
+    [DECOY.organizationId, DECOY.ownerId, `${DECOY.marker} perfil`, now],
+  );
+  await pool.query('INSERT INTO "settings"("ownerId",data) VALUES($1,$2)', [
+    DECOY.ownerId,
+    JSON.stringify({ brandName: `${DECOY.marker} marca` }),
+  ]);
+  await pool.query(
+    'INSERT INTO "notificationSettings"("ownerId","alertsActivatedAt","remindersEnabled","remindersActivatedAt") VALUES($1,$2,false,NULL)',
+    [DECOY.ownerId, now],
+  );
+}
+
 /** What A must never be able to change in B (and vice versa). */
 async function fingerprint(s) {
   const read = async (sql, values = [s.ownerId]) => (await pool.query(sql, values)).rows;
@@ -430,6 +465,7 @@ async function fingerprint(s) {
 }
 
 try {
+  await seedDecoy();
   await seed(A);
   await seed(B);
   const untouchedB = await fingerprint(B);
@@ -1415,6 +1451,12 @@ try {
         s.ownerId,
         `${s.marker} recordatorios de servicio`,
       ]);
+      // I-7: getServiceReminderConfig's main query. Disabled (no job picks it up); B's version is 7 and A's a random
+      // one (m-10), so a row of B or of a third workspace taken by an unfiltered read differs from A's exact value.
+      await pool.query(
+        'INSERT INTO "serviceContextNotificationSettings"("ownerId",enabled,"activatedAt",version,"updatedAt") VALUES($1,false,NULL,$2,$3)',
+        [s.ownerId, s === B ? 7 : 1000 + Math.floor(Math.random() * 1_000_000), now],
+      );
       await pool.query('INSERT INTO "notificationJobHealth"("ownerId","lastErrorCode") VALUES($1,$2)', [
         s.ownerId,
         `${s.marker} recordatorios`,
@@ -1526,6 +1568,10 @@ try {
         B.canary.crossRequest,
         ...B.canary.crossPush,
         ...B.canary.crossReminders,
+        // I-7: the decoy workspace that precedes A's rows in the one-row tables.
+        DECOY.marker,
+        DECOY.ownerId,
+        DECOY.organizationId,
       ];
       const ran = [];
       /**
@@ -2099,9 +2145,21 @@ try {
         sees: staff,
         refused: clients,
       });
+      // The health row carries A's marker (positive control); the main row is compared by value (seedConfig, B first).
+      const REMINDER_CONFIG_FIELDS = ['enabled', 'activatedAt', 'version', 'updatedAt'];
       await canary('getServiceReminderConfig', staff, actor => getServiceReminderConfig(actor), {
         sees: staff,
         refused: clients,
+        exact: {
+          expected: async () => {
+            const [row] = await rowsOf(
+              'SELECT enabled,"activatedAt",version,"updatedAt" FROM "serviceContextNotificationSettings" WHERE "ownerId"=$1',
+            );
+            assert.ok(row, 'A tiene su configuración de recordatorios de servicio');
+            return pick(row, REMINDER_CONFIG_FIELDS);
+          },
+          actual: config => pick(config, REMINDER_CONFIG_FIELDS),
+        },
       });
       // Each person of A has a reminder of A and one of B addressed to them (crossConfig).
       await canary('listServiceReminders', staff, actor => listServiceReminders(actor, new URLSearchParams()), {
@@ -2221,7 +2279,8 @@ try {
           actual: list => list.map(item => item.id).sort(),
         },
       });
-      // The configuration carries the ownerId it belongs to.
+      // The configuration carries the ownerId it belongs to. The decoy's row precedes A's (seedDecoy): unfiltered, the
+      // read would return the decoy's ownerId.
       await canary('getNotificationConfig', staff, actor => getNotificationConfig(actor.ownerId), {
         exact: {
           expected: () => ({ ownerId: A.ownerId }),
@@ -2338,6 +2397,11 @@ try {
     'workspaceProfiles',
   ])
     await pool.query(`DELETE FROM "${table}" WHERE "ownerId"=ANY($1::text[])`, [owners]);
+  // The decoy has no audit row: it leaves nothing behind.
+  await pool.query('DELETE FROM "notificationSettings" WHERE "ownerId"=$1', [DECOY.ownerId]);
+  await pool.query('DELETE FROM "settings" WHERE "ownerId"=$1', [DECOY.ownerId]);
+  await pool.query('DELETE FROM "workspaceProfiles" WHERE "ownerId"=$1', [DECOY.ownerId]);
+  await pool.query('DELETE FROM "organizations" WHERE "ownerId"=$1', [DECOY.ownerId]);
   // securityAudit is append-only (0012 trigger) and references organizations: a workspace whose export left an audit
   // row keeps its bare organization row, like the other database checks do. Everything else is removed.
   await pool.query(

@@ -67,7 +67,7 @@ Si una prueba revela una fuga real, no la tapes en la misma entrega: déjala mar
 
 ## F0c (pendiente)
 
-**Responsable:** Jarvis (coordinador). Lo que F0b no entrega, según la revisión de seguridad F0b r1 (I-6 y menores). Ninguno de estos puntos es una fuga conocida; son huecos de la red de pruebas. Un punto sale de esta lista solo cuando su prueba existe y está en verde.
+**Responsable:** Jarvis (coordinador). Lo que F0b no entrega, según las revisiones de seguridad F0b r1 (I-6 y menores) y r2 (menores). Ninguno de estos puntos es una fuga conocida; son huecos de la red de pruebas. Un punto sale de esta lista solo cuando su prueba existe y está en verde.
 
 **Pruebas de aislamiento que faltan**
 
@@ -81,8 +81,8 @@ Si una prueba revela una fuga real, no la tapes en la misma entrega: déjala mar
 **Canario (prueba 7)**
 
 - `inboundMailHealth` está en `CANARY_EXCLUDED` como no cubierta: la prueba no siembra trabajos de correo entrante. Falta sembrar `inboundMailJobs` en A y en B.
-- 8 lecturas sin control positivo (`WITHOUT_POSITIVE_CONTROL` en `scripts/tenant-isolation.test.ts`): `readTicketPresence`, `readPublicTicketProgress`, `getTicketSatisfaction`, `ticketMailDelivery`, `readSuggestions`, `readRecap`, `notificationRecipients` y `portalNotices`. Solo comprueban que no aparezca B.
-- Las lecturas de una sola fila por `ownerId` detectan la falta del filtro solo si la primera fila de la tabla no es la de A. El canario siembra B antes que A, pero el orden físico no está garantizado.
+- 9 lecturas sin control positivo (`WITHOUT_POSITIVE_CONTROL` en `scripts/tenant-isolation.test.ts`): `readTicketPresence`, `readPublicTicketProgress`, `getTicketSatisfaction`, `ticketMailDelivery`, `readSuggestions`, `readRecap`, `notificationRecipients`, `portalNotices` y `listControlJobs` (m-8). Solo comprueban que no aparezca B.
+- Las lecturas de una sola fila por `ownerId` detectan la falta del filtro solo si la primera fila que devuelve la tabla sin filtro no es la de A. Va antes la de B (sembrada antes que A en `seedConfig` y `plant`) o la de un workspace señuelo sin acceso, sembrado antes de `seed(A)` (`organizations` y `notificationSettings`, I-7 de la ronda 2). Depende del orden físico de la tabla o del plan, que Postgres no garantiza.
 
 **Chequeo estático de SQL**
 
@@ -96,3 +96,11 @@ Si una prueba revela una fuga real, no la tapes en la misma entrega: déjala mar
 - **m-4.** Las excepciones se reconocen por prefijo y cantidad: si en el mismo PR se corrige una sentencia y se agrega otra sin filtro con el mismo prefijo, el cambio pasa. Se ve en el diff.
 - **m-5.** El canario no está cerrado sobre las lecturas de `lib`: una función de lectura nueva no necesita figurar en `CANARY_READS` ni en `CANARY_EXCLUDED`.
 - **m-7.** `getEffectiveServicePolicy` está excluida porque «devuelve horas, sin textos»; justo por eso necesita comparar el valor exacto (B con otra política).
+
+**Menores de la revisión F0b r2**
+
+- **m-8.** `listControlJobs` tiene SQL propio (`lib/control-jobs.ts:51-86`, `143-151`: salud, configuración, conteo de correo, recordatorios pendientes y subconsultas). Quitar uno de esos filtros no lo detecta otra lectura. Su motivo en `WITHOUT_POSITIVE_CONTROL` se corrigió y figura entre las 9 lecturas sin control positivo.
+- **m-9.** Los conteos de `getAutomationSettings` (`lib/automation.ts:265`) no ven nada: los eventos de A y de B están en `done`, así que `queued`/`failed` dan 0 con o sin filtro. Falta sembrar eventos pendientes o fallidos en B.
+- **m-10.** `getEvolutionFeatures` se compara solo por `version` (A=1, B=2). Una fila de un tercer workspace con versión 1 que quedara antes en la tabla haría pasar una fuga. Un valor improbable en A lo cerraría (ya se hace así en `serviceContextNotificationSettings`).
+- **m-11.** Con los `.tsx` en el escáner, `stringLiterals` (`scripts/tenant-sql-scan.ts`) no distingue el texto JSX: un apóstrofo en JSX (`<p>Don't</p>`) abre un literal e invierte la paridad del resto del archivo, lo que puede ocultar SQL real. Hoy no hay ninguno en `app/` ni en `lib/`.
+- **m-12.** La prueba de control positivo (`scripts/tenant-isolation.test.ts`, `WITHOUT_POSITIVE_CONTROL`) es textual: busca `sees:` o `exact:` en cualquier parte del tramo hasta la siguiente llamada, comentarios incluidos.
