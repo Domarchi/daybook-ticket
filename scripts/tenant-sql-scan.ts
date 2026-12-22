@@ -10,16 +10,24 @@
  * 4. Una sentencia LEE una tabla con inquilino si la nombra tras FROM o JOIN. Debe tener al menos un filtro de
  *    alcance en cualquier parte del texto: `"ownerId"` (o `"organizationId"`, 1:1 con ownerId) comparado con un
  *    parámetro `$n`, `$⟦n⟧`, `ANY($n…)`, `IN ($n…)` o una marca `⟦n⟧` (en cualquier orden); o una marca cuya
- *    expresión sea el `.sql` de un ámbito reconocido (SCOPE_HELPERS o sus alias importados) asignado en el mismo
- *    archivo; o una marca `${nombre}` cuya definición en el mismo archivo (texto, arreglo o `otro.join(…)`) cumpla
- *    lo anterior. `a."ownerId"=b."ownerId"` solo une tablas y no cuenta; `"ownerId"<>$1` tampoco.
+ *    expresión sea el `.sql` de un ámbito reconocido (SCOPE_HELPERS o sus alias importados), siempre que TODAS las
+ *    asignaciones de ese nombre en el archivo llamen a uno y nunca se asigne su `.sql`; o una marca `${nombre}` cuyas
+ *    definiciones en el mismo archivo (texto, arreglo u `otro.join(…)`) cumplan TODAS lo anterior (`every`: una sola
+ *    definición sin filtro, o de otra forma, como un ternario, invalida el nombre en todo el archivo).
+ *    `a."ownerId"=b."ownerId"` solo une tablas y no cuenta; `"ownerId"<>$1` tampoco.
  * 5. Cada `UPDATE <tabla>` y `DELETE FROM <tabla>` sobre una tabla con inquilino (también dentro de un WITH) debe tener
- *    ese filtro en su propio WHERE: el tramo desde la palabra hasta el paréntesis que lo cierra o el fin del texto.
- *    Así un `UPDATE … WHERE id=$1` (hallazgo M-1) falla aunque el SELECT previo estuviera acotado.
+ *    ese filtro en su propio WHERE: el de profundidad 0 del tramo que va desde la palabra hasta el paréntesis que lo
+ *    cierra (o el fin del texto), sin contar sus subconsultas `(SELECT …)`, y con el alias de la tabla destino (o su
+ *    nombre, si no tiene alias) o sin alias. Así un `UPDATE … WHERE id=$1` (hallazgo M-1) falla aunque el SELECT
+ *    previo estuviera acotado, y no valen una subconsulta en el SET, `WHERE id IN (SELECT … WHERE "ownerId"=$1)` ni
+ *    `UPDATE x … FROM y WHERE y."ownerId"=$1`.
  * 6. Un INSERT solo se revisa por lo que LEE (INSERT … SELECT … FROM); su lista de columnas no cuenta como filtro.
  * Lo que no detecta: SQL dentro de `${…}`, sentencias armadas uniendo arreglos, filtros condicionales
  * (`${cond ? 'AND "ownerId"=$2' : ''}` es opaco y no cuenta), y una JOIN sin ownerId dentro de una sentencia que sí
- * filtra por otra tabla (el filtro se exige por sentencia, no por tabla).
+ * filtra por otra tabla (el filtro se exige por sentencia, no por tabla). Tampoco de dónde sale el valor ni cómo se
+ * combina (`… OR "ownerId"=$2`, `"ownerId"=$1 OR TRUE`), los nombres con esquema (`public.tickets`, `UPDATE ONLY`),
+ * un parámetro de función o una desestructuración con el nombre de un ámbito, ni lo que se agrega con `where +=`.
+ * En una escritura que se acota con `${x.sql}` de un ámbito reconocido no se comprueba el alias (lo fija el ámbito).
  */
 
 export interface SqlLiteral {
@@ -154,8 +162,11 @@ export function stringLiterals(source: string): SqlLiteral[] {
 const unescape = (text: string) => text.replace(/\\(["'\\])/g, '$1');
 
 const STATEMENT = /^[\s(]*(SELECT|WITH|UPDATE|DELETE|INSERT)\b/i;
-/** `"ownerId"` or `"organizationId"` (1:1 with ownerId: organizations_owner is unique), optionally `alias.`. */
-const TENANT = String.raw`(?:\b[A-Za-z_][A-Za-z0-9_]*\.)?"(?:ownerId|organizationId)"`;
+/**
+ * `"ownerId"` or `"organizationId"` (1:1 with ownerId: organizations_owner is unique), optionally qualified by
+ * `alias.` or `"table".` (the qualifier is part of the match, so a write can check it is its own target).
+ */
+const TENANT = String.raw`(?:(?:\b[A-Za-z_][A-Za-z0-9_]*|"[A-Za-z0-9_]+")\.)?"(?:ownerId|organizationId)"`;
 /** A bound value: `$1`, `$⟦n⟧` (a computed placeholder number) or `⟦n⟧` (an interpolated bind). */
 const VALUE = String.raw`(?:\$\d+|\$?⟦\d+⟧)`;
 const OWNER_FILTER = new RegExp(
@@ -166,6 +177,22 @@ const OWNER_FILTER = new RegExp(
   ].join('|'),
   'i',
 );
+const OWNER_FILTERS = new RegExp(OWNER_FILTER.source, 'gi');
+const QUALIFIER = /(?:\b([A-Za-z_][A-Za-z0-9_]*)|"([A-Za-z0-9_]+)")\.\s*"(?:ownerId|organizationId)"/i;
+
+/**
+ * Which qualifier a filter may carry. Reads accept any (undefined). A write accepts only its target's alias (or its
+ * name, without an alias) or none: `UPDATE x … FROM y WHERE y."ownerId"=$1` scopes y, not x (I-2, revisión F0b r1).
+ */
+type Qualifiers = ((qualifier: string | undefined) => boolean) | undefined;
+
+function ownerFilter(text: string, accept: Qualifiers): boolean {
+  if (!accept) return OWNER_FILTER.test(text);
+  return [...text.matchAll(OWNER_FILTERS)].some(match => {
+    const qualified = QUALIFIER.exec(match[0]);
+    return accept(qualified ? (qualified[1] ?? qualified[2]) : undefined);
+  });
+}
 
 export const normalizeSql = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -175,55 +202,89 @@ export const normalizeSql = (text: string) => text.replace(/\s+/g, ' ').trim();
  */
 export const SCOPE_HELPERS = ['ticketAccessSql', 'ticketReadScope', 'alertScope'] as const;
 
-/** Identifiers in `source` assigned from a recognised scope helper (or an import alias of one). */
+/** Every `name = …` (also `let name: T = …`) in `source`: the index where each right-hand side starts. */
+function assignments(source: string, name: string): number[] {
+  const pattern = new RegExp(String.raw`\b${name}\s*(?::\s*[\w[\]<>]+\s*)?=(?![=>])\s*`, 'g');
+  return [...source.matchAll(pattern)].map(match => match.index + match[0].length);
+}
+
+/**
+ * Identifiers in `source` assigned from a recognised scope helper (or an import alias of one). I-3 (revisión F0b
+ * r1): the name counts only if EVERY assignment to it in the file calls a helper and its `.sql` is never assigned,
+ * so `const scope = { sql: 'TRUE' }` in a new function of the same file makes every `${scope.sql}` of it unscoped.
+ */
 export function scopeVariables(source: string): Set<string> {
   const helpers = new Set<string>(SCOPE_HELPERS);
   for (const match of source.matchAll(/\b(\w+)\s+as\s+(\w+)/g)) if (helpers.has(match[1])) helpers.add(match[2]);
   const names = new Set<string>();
   for (const match of source.matchAll(/\b(\w+)\s*=\s*(\w+)\(/g)) if (helpers.has(match[2])) names.add(match[1]);
+  for (const name of names) {
+    const helperCall = (start: number) => helpers.has(/^(?:await\s+)?(\w+)\(/.exec(source.slice(start))?.[1] ?? '');
+    if (!assignments(source, name).every(helperCall) || new RegExp(String.raw`\b${name}\.sql\s*=(?![=>])`).test(source))
+      names.delete(name);
+  }
   return names;
 }
 
 /**
- * The right-hand side of `name = …` in `source`, when it is a string/template literal, an array literal or
- * `other.join(…)`. Used to resolve `${where}`-style interpolations to the text that defines them (one file only).
+ * The right-hand side of every `name = …` in `source`: the text when it is a string/template literal, an array
+ * literal or `other.join(…)`; `null` for anything else (a ternary, a call…), which can never count as scoped. Used to
+ * resolve `${where}`-style interpolations to the text that defines them (one file only).
  */
-function definitions(source: string, name: string): string[] {
-  const found: string[] = [];
-  for (const match of source.matchAll(new RegExp(String.raw`\b${name}\s*(?::\s*[\w[\]<>]+\s*)?=(?![=>])\s*`, 'g'))) {
-    const start = match.index + match[0].length,
-      first = source[start];
+function definitions(source: string, name: string): (string | null)[] {
+  return assignments(source, name).map(start => {
+    const first = source[start];
     if (first === '`' || first === "'" || first === '"') {
       const literal = stringLiterals(source.slice(start))[0];
-      if (literal) found.push(literal.text.replace(/⟦(\d+)⟧/g, (_, n) => `\${${literal.expressions[Number(n)]}}`));
-    } else if (first === '[') found.push(source.slice(start, source.indexOf(']', start) + 1));
-    else {
-      const joined = /^(\w+)\.join\(/.exec(source.slice(start));
-      if (joined) found.push(`\${${joined[1]}}`);
+      return literal ? literal.text.replace(/⟦(\d+)⟧/g, (_, n) => `\${${literal.expressions[Number(n)]}}`) : null;
     }
-  }
-  return found;
+    if (first === '[') return source.slice(start, source.indexOf(']', start) + 1);
+    const joined = /^(\w+)\.join\(/.exec(source.slice(start));
+    return joined ? `\${${joined[1]}}` : null;
+  });
 }
 
-function hasScope(text: string, expressions: string[], source: string, scopes: Set<string>, depth = 0): boolean {
-  if (OWNER_FILTER.test(text)) return true;
+function hasScope(
+  text: string,
+  expressions: string[],
+  source: string,
+  scopes: Set<string>,
+  accept: Qualifiers = undefined,
+  depth = 0,
+): boolean {
+  if (ownerFilter(text, accept)) return true;
   if (depth > 3) return false;
   return [...text.matchAll(/⟦(\d+)⟧/g)].some(match =>
-    expressionScoped(expressions[Number(match[1])] ?? '', source, scopes, depth),
+    expressionScoped(expressions[Number(match[1])] ?? '', source, scopes, accept, depth),
   );
 }
 
-function expressionScoped(raw: string, source: string, scopes: Set<string>, depth: number): boolean {
+/**
+ * Whether an interpolation is a scope: `${x.sql}` of a recognised helper, or `${name}` whose definitions in the file
+ * are ALL scoped (I-3: `every`, not `some`; a name without any definition in the file is not scoped).
+ */
+function expressionScoped(
+  raw: string,
+  source: string,
+  scopes: Set<string>,
+  accept: Qualifiers,
+  depth: number,
+): boolean {
   const expression = raw.trim();
   const scoped = /^(\w+)\.sql$/.exec(expression);
   if (scoped) return scopes.has(scoped[1]);
   if (!/^\w+$/.test(expression)) return false;
-  return definitions(source, expression).some(text => {
-    if (text.startsWith('['))
-      return [...text.matchAll(/\b(\w+)\.sql\b/g)].some(match => scopes.has(match[1])) || OWNER_FILTER.test(text);
-    const nested = stringLiterals(`\`${text}\``)[0];
-    return nested ? hasScope(nested.text, nested.expressions, source, scopes, depth + 1) : false;
-  });
+  const found = definitions(source, expression);
+  return (
+    found.length > 0 &&
+    found.every(text => {
+      if (text === null) return false;
+      if (text.startsWith('['))
+        return [...text.matchAll(/\b(\w+)\.sql\b/g)].some(match => scopes.has(match[1])) || ownerFilter(text, accept);
+      const nested = stringLiterals(`\`${text}\``)[0];
+      return nested ? hasScope(nested.text, nested.expressions, source, scopes, accept, depth + 1) : false;
+    })
+  );
 }
 
 /** From `start`, the text up to the parenthesis that closes the enclosing group (or the end). */
@@ -239,7 +300,57 @@ function enclosing(text: string, start: number): string {
   return text.slice(start);
 }
 
+/**
+ * I-2 (revisión F0b r1): the text after the WHERE at parenthesis depth 0 of a write's segment, or null. A WHERE inside
+ * a subquery of the SET (or of anything else) is at depth ≥ 1 and is not the write's own WHERE.
+ */
+function topLevelWhere(segment: string): string | null {
+  let depth = 0;
+  for (let position = 0; position < segment.length; position++) {
+    const char = segment[position];
+    if (char === "'") {
+      const close = segment.indexOf("'", position + 1);
+      position = close < 0 ? segment.length : close;
+    } else if (char === '(') depth++;
+    else if (char === ')') depth--;
+    else if (
+      depth === 0 &&
+      /^WHERE\b/i.test(segment.slice(position, position + 6)) &&
+      !/\w/.test(segment[position - 1] ?? '')
+    )
+      return segment.slice(position + 5);
+  }
+  return null;
+}
+
+/** `clause` without its parenthesised subqueries: each `(SELECT …)` or `(WITH …)` becomes `()`. */
+function withoutSubqueries(clause: string): string {
+  const opening = /\(\s*(?:SELECT|WITH)\b/iy;
+  let result = '';
+  for (let position = 0; position < clause.length; position++) {
+    opening.lastIndex = position;
+    if (!opening.test(clause)) {
+      result += clause[position];
+      continue;
+    }
+    let depth = 0,
+      end = position;
+    for (; end < clause.length; end++) {
+      if (clause[end] === '(') depth++;
+      else if (clause[end] === ')' && --depth === 0) break;
+    }
+    result += '()';
+    position = end;
+  }
+  return result;
+}
+
 const tableName = String.raw`(?:"([A-Za-z0-9_]+)"|([A-Za-z_][A-Za-z0-9_]*))`;
+/** `UPDATE <table> [[AS] alias]` or `DELETE FROM <table> [[AS] alias]`: groups 1 verb, 2–3 table, 4 alias. */
+const WRITE = new RegExp(
+  String.raw`\b(UPDATE|DELETE\s+FROM)\s+${tableName}(?:\s+(?:AS\s+)?(?!(?:SET|WHERE|USING|RETURNING|FROM)\b)([A-Za-z_][A-Za-z0-9_]*))?`,
+  'gi',
+);
 
 /** Statements in one file that touch a table with "ownerId" without a recognised scope filter. */
 export function scanSource(file: string, source: string, tables: Set<string>): SqlFinding[] {
@@ -251,13 +362,15 @@ export function scanSource(file: string, source: string, tables: Set<string>): S
     const text = literal.text,
       sql = normalizeSql(text);
     const name = (match: RegExpMatchArray) => match[2] ?? match[3];
-    // Writes: each UPDATE/DELETE target needs the filter in its own segment (its WHERE, up to its closing paren).
-    for (const match of text.matchAll(new RegExp(String.raw`\b(UPDATE|DELETE\s+FROM)\s+${tableName}`, 'gi'))) {
+    // Writes: each UPDATE/DELETE target needs the filter in its own WHERE: the one at depth 0 of its segment (up to
+    // its closing paren), outside subqueries, on the target's alias or name or unqualified (I-2).
+    for (const match of text.matchAll(WRITE)) {
       const table = name(match);
       if (!tables.has(table)) continue;
-      const segment = enclosing(text, match.index);
-      const where = /\bWHERE\b([\s\S]*)$/i.exec(segment);
-      if (!where || !hasScope(where[1], literal.expressions, source, scopes))
+      const target = (match[4] ?? table).toLowerCase();
+      const accept = (qualifier: string | undefined) => qualifier === undefined || qualifier.toLowerCase() === target;
+      const where = topLevelWhere(enclosing(text, match.index));
+      if (where === null || !hasScope(withoutSubqueries(where), literal.expressions, source, scopes, accept))
         findings.push({
           file,
           line: literal.line,

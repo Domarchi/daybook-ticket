@@ -28,7 +28,12 @@ const OPERATOR =
 const PROVIDER =
   'Clave global del proveedor de correo (providerId o id del evento firmado): la fila se busca por ella y el código compara su ownerId con el de la ruta o la salida antes de actuar.';
 
-const SQL_EXCEPTIONS_CEILING = 43;
+const PUSH_JOIN =
+  'Cancela entregas push de una suscripción de la propia cuenta: la tabla destino (pushDeliveries d) se ata por d."subscriptionId"=s.id a una suscripción filtrada por s."ownerId" y s."memberId" del contexto, pero d no lleva filtro propio (I-2). Sin fuga mientras cada entrega tenga el ownerId de su suscripción (no hay clave foránea compuesta); agregar d."ownerId"=$4 queda para F0c.';
+const PUSH_DELIVERIES_WITH_MAIL =
+  'UPDATE "pushDeliveries" d SET status = \'cancelled\', "leaseUntil" = NULL, "updatedAt" = $1 FROM "pushSubscriptions" s, "mailOutbox" o';
+
+const SQL_EXCEPTIONS_CEILING = 47;
 /**
  * Lista CONGELADA (mismo patrón que FROZEN de tenant-isolation.test.ts). Cada entrada: archivo, comienzo de la
  * sentencia normalizada (espacios colapsados; `⟦n⟧` es un `${…}`), cuántas sentencias empiezan así y el motivo.
@@ -203,6 +208,21 @@ const SQL_EXCEPTIONS: SqlException[] = [
     reason: `Respaldo automático de la plataforma: toma como actor al propietario del espacio daybook. ${PLATFORM_JOB}`,
   },
   // M-1 (auditoría): las 59 escrituras y relecturas por id sin "ownerId" se corrigieron en F0b y ya no están aquí.
+  // — I-2 (revisión F0b r1): escrituras acotadas solo a través de otra tabla o de una subconsulta. Sin fuga hoy; la
+  //   corrección en lib/ (filtro propio en la tabla destino) queda registrada para F0c en docs/AISLAMIENTO.md —
+  { file: 'lib/push.ts', sql: PUSH_DELIVERIES_WITH_MAIL, reason: PUSH_JOIN },
+  { file: 'lib/push-registration-compat.ts', sql: PUSH_DELIVERIES_WITH_MAIL, reason: PUSH_JOIN },
+  {
+    file: 'lib/push.ts',
+    sql: 'UPDATE "pushDeliveries" d SET status = \'cancelled\', "leaseUntil" = NULL, "updatedAt" = $1 FROM "pushSubscriptions" s WHERE d."subscriptionId" = s.id',
+    reason: PUSH_JOIN,
+  },
+  {
+    file: 'lib/ticket-presence.ts',
+    sql: 'DELETE FROM "ticketPresence" WHERE ctid IN (SELECT ctid FROM "ticketPresence" WHERE "ownerId"=$1',
+    reason:
+      'Limpieza acotada de presencias vencidas: el DELETE se ata por ctid a filas de la misma tabla que la subconsulta elige con el "ownerId" del contexto, en la misma sentencia. El DELETE no lleva filtro propio (I-2); agregar AND "ownerId"=$1 queda para F0c.',
+  },
 ];
 
 const root = join(import.meta.dirname, '..');
@@ -233,7 +253,7 @@ const problems = (override: Record<string, string> = {}) =>
   sqlExceptionProblems(scanAll(override), SQL_EXCEPTIONS, SQL_EXCEPTIONS_CEILING);
 
 test('every SQL statement on a table with ownerId filters by it, or is a frozen exception', () => {
-  assert.equal(SQL_EXCEPTIONS_CEILING, 43);
+  assert.equal(SQL_EXCEPTIONS_CEILING, 47);
   assert.deepEqual(problems(), []);
 });
 
@@ -284,6 +304,13 @@ test('the heuristic accepts ownerId, organizationId and recognised scopes, and r
     `tx.query('INSERT INTO tickets ("ownerId",subject) VALUES ($1,$2)', [ownerId, subject])`,
     `tx.query('SELECT * FROM "authUser" WHERE id=$1', [id])`,
     `// tx.query('UPDATE tickets SET status=$1 WHERE id=$2', [a, b]) en un comentario no cuenta`,
+    // Writes: the filter in the top-level WHERE, on the target's alias, its own name or unqualified.
+    `tx.query('UPDATE tickets t SET status=$1 WHERE t.id=$2 AND t."ownerId"=$3', [s, id, o])`,
+    `tx.query('UPDATE "ticketTasks" SET status=$1 WHERE id=$2 AND "ticketTasks"."ownerId"=$3', [s, id, o])`,
+    `tx.query('UPDATE tickets SET "customerCompanyId"=(SELECT "customerCompanyId" FROM members WHERE id=$2 AND "ownerId"=$3) WHERE id=$1 AND "ownerId"=$3', [id, m, o])`,
+    `tx.query('UPDATE "ticketTasks" k SET status=$2 FROM tickets t WHERE k."ownerId"=$1 AND t."ownerId"=k."ownerId" AND t.id=k."ticketId"', [o, s])`,
+    `tx.query('DELETE FROM "ticketTasks" AS k USING tickets t WHERE k."ownerId"=$1 AND t.id=k."ticketId"', [o])`,
+    `tx.query('UPDATE tickets SET status=$1 WHERE (id=$2 AND "ownerId"=$3)', [s, id, o])`,
   ];
   for (const source of accepted) assert.deepEqual(scan(source), [], source);
   const rejected: [string, string[]][] = [
@@ -312,6 +339,51 @@ test('the heuristic accepts ownerId, organizationId and recognised scopes, and r
     // \`.sql\` of something that is not a recognised scope does not count.
     [
       `const scope = myOwnFilter(access); db().prepare(\`SELECT * FROM tickets t WHERE \${scope.sql}\`)`,
+      ['read tickets'],
+    ],
+    // I-2 (revisión F0b r1): the filter of a subquery in the SET is not the WHERE of the UPDATE.
+    [
+      `tx.query('UPDATE tickets SET "customerCompanyId"=(SELECT "customerCompanyId" FROM members WHERE id=$2 AND "ownerId"=$3) WHERE id=$1', [id, m, o])`,
+      ['update tickets'],
+    ],
+    // I-2: nor is a filter inside a subquery of the WHERE, unqualified as it is.
+    [
+      `tx.query('UPDATE tickets SET status=$2 WHERE id IN (SELECT "ticketId" FROM messages WHERE "ownerId"=$1)', [o, s])`,
+      ['update tickets'],
+    ],
+    // I-2: UPDATE … FROM other WHERE other."ownerId" scopes the other table, not the target.
+    [
+      `tx.query('UPDATE "ticketTasks" k SET status=$2 FROM tickets t WHERE t."ownerId"=$1 AND k."ticketId"=t.id', [o, s])`,
+      ['update ticketTasks'],
+    ],
+    [
+      `tx.query('UPDATE "ticketTasks" SET status=$2 FROM tickets WHERE tickets."ownerId"=$1 AND "ticketTasks"."ticketId"=tickets.id', [o, s])`,
+      ['update ticketTasks'],
+    ],
+    [
+      `tx.query('DELETE FROM "ticketTasks" k USING tickets t WHERE t."ownerId"=$1 AND k."ticketId"=t.id', [o])`,
+      ['delete ticketTasks'],
+    ],
+    // I-3: one unscoped definition of a name anywhere in the file makes every \${name} unscoped (every, not some).
+    [
+      `const scope = ticketReadScope(access); const filters = [scope.sql]; const where = filters.join(' AND ');
+       db().prepare(\`SELECT * FROM tickets t WHERE \${where}\`);
+       function report() { const where = 'TRUE'; return db().prepare(\`SELECT count(*) FROM tickets t WHERE \${where}\`); }`,
+      ['read tickets', 'read tickets'],
+    ],
+    [
+      `const scope = ticketReadScope(access); db().prepare(\`SELECT * FROM tickets t WHERE \${scope.sql}\`);
+       function report() { const scope = { sql: 'TRUE', values: [] }; return db().prepare(\`SELECT count(*) FROM tickets t WHERE \${scope.sql}\`); }`,
+      ['read tickets', 'read tickets'],
+    ],
+    [
+      `let where = '"ownerId"=$1'; if (all) where = flag ? 'TRUE' : 'FALSE';
+       tx.query(\`SELECT * FROM tickets WHERE \${where}\`, values)`,
+      ['read tickets'],
+    ],
+    [
+      `const scope = ticketReadScope(access); scope.sql = 'TRUE';
+       db().prepare(\`SELECT * FROM tickets t WHERE \${scope.sql}\`)`,
       ['read tickets'],
     ],
   ];
@@ -345,6 +417,13 @@ test('removing a real ownerId filter makes the check fail with that statement', 
       'FROM tickets t WHERE TRUE`',
       /^SQL sin "ownerId" \(read tickets\) en lib\/ticket-search\.ts:\d+: /,
     ],
+    // I-2: the filter moved into a subquery of the WHERE no longer binds the row being updated.
+    [
+      'lib/workspaces.ts',
+      `WHERE "workspaceId"=$1 AND "ownerId"=$2',`,
+      `WHERE "workspaceId"=$1 AND id IN (SELECT id FROM "workspaceProfiles" WHERE "ownerId"=$2)',`,
+      /^SQL sin "ownerId" \(update workspaceProfiles\) en lib\/workspaces\.ts:\d+: UPDATE "workspaceProfiles" SET "brandName"/,
+    ],
   ];
   for (const [file, needle, replacement, expected] of cases) {
     const found = problems(mutated(file, needle, replacement));
@@ -362,6 +441,22 @@ export async function matrix(tx: PoolClient) {
   assert.deepEqual(problems({ [file]: extra }), [
     `SQL sin "ownerId" (read tickets) en ${file}:${extra.split('\n').length - 1}: SELECT t.department, t.priority, count(*) FROM tickets t GROUP BY 1, 2`,
   ]);
+});
+
+test('a new function that redefines where as TRUE fails, also in a file where where is already scoped', () => {
+  // I-3 (revisión F0b r1): lib/ticket-search.ts already defines `where = filters.join(' AND ')` from scope.sql.
+  const file = 'lib/ticket-search.ts';
+  const extra = `${read(file)}
+export async function unscopedReport() {
+  const where = 'TRUE';
+  return db().prepare(\`SELECT t.department, count(*)::int AS total FROM tickets t WHERE \${where} GROUP BY 1\`).all();
+}`;
+  const found = problems({ [file]: extra });
+  // The new statement, and the two that use the scoped \`where\` of getTicketPage: the name is no longer trustworthy.
+  assert.equal(found.length, 3, found.join('\n'));
+  for (const problem of found)
+    assert.match(problem, /^SQL sin "ownerId" \(read tickets\) en lib\/ticket-search\.ts:\d+: /);
+  assert.ok(found.some(problem => problem.includes(`:${extra.split('\n').length - 1}: SELECT t.department, count(*)`)));
 });
 
 test('the exception list is exact and its ceiling can only go down', () => {
