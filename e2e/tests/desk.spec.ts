@@ -500,6 +500,132 @@ test.describe('the support desk', () => {
     );
   });
 
+  // Dashboard, parte 1: every card opens its queue with the same number, whatever the inbox had saved; «Prioridad
+  // alta» lists the open high/urgent tickets and links to the filtered inbox; the scope switches to «Mis tickets»;
+  // availability lives in Configuración. Captures in light, dark and on a phone.
+  test('Resumen: cards open their queue with the same count, with «Prioridad alta»', async ({ page }, testInfo) => {
+    const priority = page.getByRole('combobox', { name: 'Prioridad', exact: true });
+    const setPriority = async (label: string, value: string) => {
+      await page.goto('/');
+      await page.getByRole('link', { name: SUBJECT }).click();
+      await priority.selectOption({ label });
+      await expect(page.getByRole('status').filter({ hasText: 'Prioridad actualizada' })).toBeVisible();
+      await expect(priority).toHaveValue(value);
+    };
+    // The ticket of this run is open and assigned to the owner (earlier tests): make it urgent for «Prioridad alta».
+    await setPriority('Urgente', 'urgent');
+    try {
+      // A filter saved in the inbox (priority «Baja») must not leak into the lists the cards open.
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Filtros' }).click();
+      await page.getByLabel('Filtrar por prioridad').selectOption('low');
+      await expect(page.locator('.filter-button .filter-dot')).toHaveCount(1);
+
+      const tabs = page.locator('.queue-tabs');
+      const listTotal = page.locator('.ticket-pagination > span');
+      const openFromCard = async (label: string, tab: RegExp) => {
+        await page.goto('/?view=overview');
+        await expect(page.getByRole('heading', { name: 'Resumen', level: 1 })).toBeVisible();
+        const button = page.locator('.stats').getByRole('button', { name: label, exact: true });
+        const card = page.locator('.stat-card').filter({ has: button });
+        const value = Number(await card.locator('strong').innerText());
+        expect(Number.isInteger(value)).toBe(true);
+        await button.click();
+        await expect(page.getByRole('heading', { name: 'Bandeja de entrada', level: 1 })).toBeVisible();
+        await expect(page).toHaveURL(/\/$/);
+        await expect(tabs.getByRole('button', { name: tab })).toHaveAttribute('aria-pressed', 'true');
+        await expect(listTotal).toHaveText(new RegExp(`^${value} resultados? · `));
+        return value;
+      };
+
+      const scope = page.getByRole('group', { name: 'Alcance del Resumen' });
+      await page.goto('/?view=overview');
+      await scope.getByRole('button', { name: 'Todo el espacio' }).click();
+      await expect(scope.getByRole('button', { name: 'Todo el espacio' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(scope.getByRole('button', { name: 'Mis tickets' })).toHaveAttribute('aria-pressed', 'false');
+      const cards: [string, RegExp][] = [
+        ['Sin asignar', /^Sin asignar/],
+        ['En proceso', /^En proceso/],
+        ['Solucionados', /^Solucionados/],
+        ['SLA vencido', /^SLA vencido/],
+      ];
+      for (const [label, tab] of cards) await openFromCard(label, tab);
+      // The saved «Baja» is gone: the card left only its own queue.
+      await expect(page.locator('.filter-button .filter-dot')).toHaveCount(0);
+
+      // The Resumen: no availability panel, no «Últimos tickets», «Prioridad alta» with this ticket.
+      await page.goto('/?view=overview');
+      const main = page.locator('main');
+      await expect(main.getByRole('heading', { name: 'Tu disponibilidad' })).toHaveCount(0);
+      await expect(main.locator('.ops-my-availability')).toHaveCount(0);
+      await expect(main.getByRole('heading', { name: 'Últimos tickets' })).toHaveCount(0);
+      await expect(main.getByRole('heading', { name: 'Distribución por departamento' })).toBeVisible();
+      await expect(main.getByRole('heading', { name: 'Por área' })).toHaveCount(0);
+      const elevated = main.getByRole('region', { name: 'Prioridad alta' });
+      await expect(elevated).toBeVisible();
+      await expect(elevated.getByRole('link', { name: new RegExp(SUBJECT) })).toBeVisible();
+      await expect(elevated.locator('.priority.urgent')).not.toHaveCount(0);
+      await expectNoSeriousViolations(page, 'Resumen');
+      await page.screenshot({ path: testInfo.outputPath('resumen.png'), fullPage: true });
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await expectNoSeriousViolations(page, 'Resumen, oscuro');
+      await page.screenshot({ path: testInfo.outputPath('resumen-oscuro.png'), fullPage: true });
+      await page.emulateMedia({ colorScheme: 'light' });
+
+      // «Ver N tickets en la bandeja»: active high/urgent tickets, the same N.
+      const showAll = elevated.getByRole('button', { name: /^Ver \d+ tickets? en la bandeja$/ });
+      const elevatedTotal = Number((await showAll.innerText()).match(/\d+/)?.[0]);
+      expect(elevatedTotal).toBeGreaterThan(0);
+      await showAll.click();
+      await expect(tabs.getByRole('button', { name: /^Activos/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByLabel('Filtrar por prioridad')).toHaveValue('elevated');
+      await expect(listTotal).toHaveText(new RegExp(`^${elevatedTotal} resultados? · `));
+      await expect(page.getByRole('link', { name: SUBJECT })).toBeVisible();
+
+      // «Mis tickets»: the owner holds this ticket. Nothing of hers is unassigned; the lists add agent=<her>.
+      await page.goto('/?view=overview');
+      await scope.getByRole('button', { name: 'Mis tickets' }).click();
+      await expect(scope.getByRole('button', { name: 'Mis tickets' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('.stat-card').filter({ hasText: 'Sin asignar' }).locator('strong')).toHaveText('0');
+      await expect(elevated.getByRole('link', { name: new RegExp(SUBJECT) })).toBeVisible();
+      await page.reload();
+      await expect(scope.getByRole('button', { name: 'Mis tickets' })).toHaveAttribute('aria-pressed', 'true');
+      expect(await openFromCard('En proceso', /^En proceso/)).toBeGreaterThan(0);
+      await expect(page.getByRole('link', { name: SUBJECT })).toBeVisible();
+      await openFromCard('Sin asignar', /^Sin asignar/);
+
+      // On a phone: two cards per row, the scope full width, nothing sideways.
+      await page.setViewportSize({ width: 375, height: 812 });
+      await page.goto('/?view=overview');
+      await expect(elevated).toBeVisible();
+      const mineBox = (await scope.getByRole('button', { name: 'Mis tickets' }).boundingBox())!;
+      expect(mineBox.height).toBeGreaterThanOrEqual(44);
+      const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(sideways).toBeLessThanOrEqual(0);
+      await expectNoSeriousViolations(page, 'Resumen en el teléfono');
+      await page.screenshot({ path: testInfo.outputPath('resumen-telefono.png'), fullPage: true });
+      await page.setViewportSize({ width: 1280, height: 720 });
+
+      // Availability: in Configuración, reached from the rail.
+      await page.goto('/?view=overview');
+      await page.locator('#daybook-navigation').getByRole('button', { name: 'Mi disponibilidad' }).click();
+      await expect(page).toHaveURL(/view=account/);
+      await expect(page.getByRole('heading', { name: 'Tu disponibilidad' })).toBeFocused();
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.emulateMedia({ colorScheme: 'light' });
+      // Leave the next tests as they were: the whole workspace in the Resumen, no inbox filters, normal priority.
+      await page.goto('/?view=overview');
+      const scopes = page.getByRole('group', { name: 'Alcance del Resumen' });
+      await scopes.getByRole('button', { name: 'Todo el espacio' }).click();
+      await page.locator('.stats').getByRole('button', { name: 'Sin asignar', exact: true }).click();
+      const queueTabs = page.locator('.queue-tabs');
+      await queueTabs.getByRole('button', { name: /^Todos/ }).click();
+      await setPriority('Normal', 'normal');
+    }
+  });
+
   test('settings opens by section and the section stays in the address', async ({ page }) => {
     await page.goto('/');
     const settings = page.getByRole('button', { name: 'Ajustes del espacio', exact: true });
