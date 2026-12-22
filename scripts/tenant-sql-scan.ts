@@ -2,7 +2,8 @@
  * F0b — Chequeo estático de SQL sin "ownerId" (prueba 13 de la auditoría). Sin base de datos.
  *
  * Heurística documentada (no es un parser SQL; ver docs/AISLAMIENTO.md):
- * 1. Recorre los literales de texto ('…', "…" y `…`) de lib/**\/*.ts y app/api/**\/route.ts, sin comentarios.
+ * 1. Recorre los literales de texto ('…', "…" y `…`) de lib/**\/*.{ts,tsx} y app/**\/*.{ts,tsx} (sin pruebas ni
+ *    .d.ts), sin comentarios.
  *    En las plantillas, cada `${…}` queda como una marca opaca `⟦n⟧`; su contenido no cuenta como SQL.
  * 2. Un literal es una sentencia si, tras espacios y paréntesis, empieza por SELECT, WITH, UPDATE, DELETE o INSERT.
  *    El SQL armado por concatenación de varios literales solo se ve en la parte que empieza la sentencia.

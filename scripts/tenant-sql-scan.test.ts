@@ -1,6 +1,7 @@
 /**
- * F0b — Prueba 13 de la auditoría: ninguna sentencia SQL de lib/ ni de app/api toca una tabla con "ownerId" sin
- * filtrar por él (o sin pasar por ticketAccessSql/ticketReadScope). Heurística en scripts/tenant-sql-scan.ts.
+ * F0b — Prueba 13 de la auditoría: ninguna sentencia SQL de lib/ ni de app/ (rutas, páginas y componentes de
+ * servidor, .ts y .tsx) toca una tabla con "ownerId" sin filtrar por él (o sin pasar por ticketAccessSql/
+ * ticketReadScope). Heurística en scripts/tenant-sql-scan.ts.
  */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -33,7 +34,7 @@ const PUSH_JOIN =
 const PUSH_DELIVERIES_WITH_MAIL =
   'UPDATE "pushDeliveries" d SET status = \'cancelled\', "leaseUntil" = NULL, "updatedAt" = $1 FROM "pushSubscriptions" s, "mailOutbox" o';
 
-const SQL_EXCEPTIONS_CEILING = 47;
+const SQL_EXCEPTIONS_CEILING = 48;
 /**
  * Lista CONGELADA (mismo patrón que FROZEN de tenant-isolation.test.ts). Cada entrada: archivo, comienzo de la
  * sentencia normalizada (espacios colapsados; `⟦n⟧` es un `${…}`), cuántas sentencias empiezan así y el motivo.
@@ -164,6 +165,12 @@ const SQL_EXCEPTIONS: SqlException[] = [
   },
   { file: 'lib/workspaces.ts', sql: 'SELECT o.id,o.name,m.role,m.id AS "memberId"', reason: IDENTITY },
   {
+    file: 'app/page.tsx',
+    sql: 'SELECT "organizationId" FROM members WHERE "userId"=$1 AND status=\'active\'',
+    reason:
+      'Portada / (componente de servidor, sin workspace en la URL): busca en qué workspaces está activa la identidad global de la sesión (userId de getDaybookUser) para redirigirla al suyo; solo lee organizationId, nunca contenido. Identidad global por diseño (I-4).',
+  },
+  {
     file: 'app/api/account/push/route.ts',
     sql: 'UPDATE "pushSubscriptions" s SET active=false',
     reason: `Cierre de sesión global (manifiesto account/push). ${IDENTITY}`,
@@ -241,10 +248,9 @@ function files(directory: string, accept: (name: string) => boolean): string[] {
   }
   return found.sort();
 }
-const sources = [
-  ...files(join(root, 'lib'), name => name.endsWith('.ts') && !name.endsWith('.test.ts')),
-  ...files(join(root, 'app', 'api'), name => name === 'route.ts'),
-];
+// I-4 (revisión F0b r1): every .ts/.tsx of lib/ and app/ (routes, pages, server components), without tests or .d.ts.
+const sourceFile = (name: string) => /\.tsx?$/.test(name) && !/\.test\.tsx?$|\.d\.ts$/.test(name);
+const sources = [...files(join(root, 'lib'), sourceFile), ...files(join(root, 'app'), sourceFile)];
 const read = (file: string) => readFileSync(join(root, file), 'utf8');
 const scanAll = (override: Record<string, string> = {}): SqlFinding[] =>
   sources.flatMap(file => scanSource(file, override[file] ?? read(file), tables));
@@ -253,7 +259,7 @@ const problems = (override: Record<string, string> = {}) =>
   sqlExceptionProblems(scanAll(override), SQL_EXCEPTIONS, SQL_EXCEPTIONS_CEILING);
 
 test('every SQL statement on a table with ownerId filters by it, or is a frozen exception', () => {
-  assert.equal(SQL_EXCEPTIONS_CEILING, 47);
+  assert.equal(SQL_EXCEPTIONS_CEILING, 48);
   assert.deepEqual(problems(), []);
 });
 
@@ -267,6 +273,12 @@ test('the scan is not empty: it sees the schema tables and hundreds of real stat
     assert.ok(!tables.has(table), table);
   assert.ok(tables.size >= 70, `Tablas con ownerId: ${tables.size}`);
   assert.ok(sources.length >= 300 && sources.some(file => file.startsWith('app/api/')), `${sources.length}`);
+  // I-4 (revisión F0b r1): every .ts/.tsx of app/ (pages and server components, not only app/api/**/route.ts) and
+  // the .tsx of lib/; tests and declarations stay out.
+  for (const file of ['app/page.tsx', 'app/layout.tsx', 'app/manifest.ts', 'app/api/tickets/route.ts'])
+    assert.ok(sources.includes(file), file);
+  assert.ok(sources.filter(file => file.startsWith('app/') && file.endsWith('.tsx')).length >= 50);
+  assert.ok(!sources.some(file => /\.test\.tsx?$|\.d\.ts$/.test(file)));
   const statements = sources.reduce((sum, file) => sum + countStatements(read(file)), 0);
   assert.ok(statements >= 800, `Sentencias analizadas: ${statements}`);
 });
@@ -440,6 +452,19 @@ export async function matrix(tx: PoolClient) {
 }`;
   assert.deepEqual(problems({ [file]: extra }), [
     `SQL sin "ownerId" (read tickets) en ${file}:${extra.split('\n').length - 1}: SELECT t.department, t.priority, count(*) FROM tickets t GROUP BY 1, 2`,
+  ]);
+});
+
+test('a server component that queries a table with ownerId without the filter fails (app/**/*.tsx)', () => {
+  // I-4: a new panel written as a server component in app/ is scanned like lib/.
+  const file = 'app/page.tsx';
+  const extra = `${read(file)}
+export async function OpenTickets() {
+  const rows = await getDatabase().prepare('SELECT count(*)::int AS total FROM tickets WHERE status=$1').bind('open').all();
+  return <p>{rows.results.length}</p>;
+}`;
+  assert.deepEqual(problems({ [file]: extra }), [
+    `SQL sin "ownerId" (read tickets) en ${file}:${extra.split('\n').length - 2}: SELECT count(*)::int AS total FROM tickets WHERE status=$1`,
   ]);
 });
 
