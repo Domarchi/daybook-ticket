@@ -439,6 +439,17 @@ test('F0b canary: aggregates are compared by exact value, not only by text', () 
   assert.match(body, /elevated: await getTicketPage\(actor, elevatedQuery\)/);
   assert.match(body, /\['urgent', A\.tickets\.own2, A\.ownerId\]/);
   assert.match(body, /assert\.equal\(all\.total, counts\[field\]/);
+  // «Prioridad alta» of «Mis tickets» by value (r2, I-2): getElevatedTickets with { mine: true } against the list of
+  // A's visible tickets assigned to the actor, and the feed's two lists (all and mine), not crossed.
+  assert.match(body, /const mineOf = \(actor, rows\) => rows\.filter\(row => row\.assigneeMemberId === actor\.member\.id\);/);
+  assert.match(body, /mine: await getElevatedTickets\(actor, \{ mine: true \}\)/);
+  assert.match(body, /mine: elevatedListOf\(mineOf\(actor, rows\)\)/);
+  const feedCall = body.slice(body.indexOf("await canary('getTicketFeed'"), body.indexOf("await canary('getContactPage'"));
+  assert.match(feedCall, /elevated: actor\.role === 'client' \? null : elevatedListsOf\(actor, rows\)/);
+  assert.match(feedCall, /all: feed\.elevatedTickets\.all\.map\(ticket => ticket\.id\)/);
+  assert.match(feedCall, /mine: feed\.elevatedTickets\.mine\.map\(ticket => ticket\.id\)/);
+  assert.match(CANARY_EXACT_READS.getElevatedTickets, /mine: true/);
+  assert.match(CANARY_EXACT_READS.getTicketFeed, /elevatedTickets/);
   assert.match(body, /"dueAt"=\$5,priority=\$6 WHERE id=\$7 AND "ownerId"=\$8/, 'removeCanary restaura la prioridad');
   // B is distinguishable in aggregates: its own department with its marker, other states and an assignee A lacks.
   assert.match(databaseSource, /own1: \{ department: `\$\{s\.marker\} depto`/);

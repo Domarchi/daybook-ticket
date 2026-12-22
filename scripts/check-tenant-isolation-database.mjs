@@ -1646,8 +1646,10 @@ try {
       };
       // «Prioridad alta»: the CURRENT priority, high or urgent, of a ticket still open (Dashboard 1).
       const elevatedOf = rows => active(rows).filter(row => ['high', 'urgent'].includes(row.priority));
+      /** «Mis tickets»: the visible tickets assigned to the actor. */
+      const mineOf = (actor, rows) => rows.filter(row => row.assigneeMemberId === actor.member.id);
       const ticketCountsOf = (actor, rows, at = new Date().toISOString()) => {
-        const mine = rows.filter(row => row.assigneeMemberId === actor.member.id);
+        const mine = mineOf(actor, rows);
         return {
           all: rows.length,
           active: active(rows).length,
@@ -1675,6 +1677,11 @@ try {
         const ordered = elevatedOf(rows).sort(byDeadline);
         return ordered.slice(0, 5).map(row => row.id);
       };
+      /** Both «Prioridad alta» lists of the Resumen: the whole workspace and «Mis tickets» (assigned to the actor). */
+      const elevatedListsOf = (actor, rows) => ({
+        all: elevatedListOf(rows),
+        mine: elevatedListOf(mineOf(actor, rows)),
+      });
       const tally = (rows, department) => rows.filter(row => row.department === department).length;
       const departmentsOf = rows => {
         const names = [...new Set(rows.map(row => row.department))].sort();
@@ -1818,12 +1825,21 @@ try {
           assert.equal(mine.total, mineField ? counts[mineField] : 0, `${key}: tarjeta ${field} (míos) ≠ lista`);
         }
       }
-      await canary('getElevatedTickets', staff, actor => getElevatedTickets(actor), {
+      // Both scopes of «Prioridad alta»: the mine list must keep the assignee filter (B's cross ticket is assigned to
+      // A's agent, and A's agent holds one of the three elevated tickets of A, so all ≠ mine for that actor).
+      const bothElevated = async actor => ({
+        all: await getElevatedTickets(actor),
+        mine: await getElevatedTickets(actor, { mine: true }),
+      });
+      await canary('getElevatedTickets', staff, bothElevated, {
         sees: staff,
         refused: clients,
         exact: {
-          expected: async actor => elevatedListOf(await visibleTickets(actor)),
-          actual: tickets => tickets.map(ticket => ticket.id),
+          expected: async actor => elevatedListsOf(actor, await visibleTickets(actor)),
+          actual: read => ({
+            all: read.all.map(ticket => ticket.id),
+            mine: read.mine.map(ticket => ticket.id),
+          }),
         },
       });
       await canary('getTicketDepartments', everyone, actor => getTicketDepartments(actor), {
@@ -1844,6 +1860,8 @@ try {
               counts: ticketCountsOf(actor, rows),
               departments: departmentsOf(rows),
               alerts: await alertsOf(actor),
+              // A client's feed carries no «Prioridad alta» at all.
+              elevated: actor.role === 'client' ? null : elevatedListsOf(actor, rows),
             };
           },
           actual: feed => ({
@@ -1852,6 +1870,13 @@ try {
             counts: feed.ticketCounts,
             departments: [...feed.ticketDepartments].sort(byKey('department')),
             alerts: alertsActual(feed.alertsPage),
+            elevated:
+              feed.elevatedTickets === undefined
+                ? null
+                : {
+                    all: feed.elevatedTickets.all.map(ticket => ticket.id),
+                    mine: feed.elevatedTickets.mine.map(ticket => ticket.id),
+                  },
           }),
         },
       });
