@@ -149,6 +149,141 @@ export const CANARY_READS: readonly string[] = [
   'readRecap',
 ];
 
+/**
+ * F0b canario de agregados. El texto no basta: un conteo, una suma o una lista de departamentos inflada por B no lleva
+ * el marcador de B. Estas lecturas se comparan además por VALOR EXACTO (`exact:` en el caso) con lo esperado solo con
+ * datos de A, calculado ANTES de la lectura con SQL propio filtrado por el "ownerId" de A y, para tickets, por el
+ * alcance del actor con canAccessTicket (la regla en TypeScript que access-rule-equivalence iguala al SQL); nunca con
+ * la función de lib bajo prueba. Para que B se note en esos valores, sus tickets tienen un departamento propio con su
+ * marcador, estados (solucionado, cerrado), prioridades y un responsable que A no tiene; y el caso siembra filas de B
+ * que apuntan a ids de A (ticket pedido por A.own1 en la empresa 1 de A y asignado al agente de A, resolución atribuida
+ * al agente y a la empresa de A, informe mensual archivado en la empresa de A, alerta dirigida al agente de A), porque
+ * varios agregados filtran también por empresa, responsable, solicitante o destinatario de A.
+ * Clave: lectura. Valor: qué se compara y cómo se calcula lo esperado.
+ */
+export const CANARY_EXACT_READS: Record<string, string> = {
+  getTicketPage: 'total e ids: tickets con "ownerId" de A filtrados por canAccessTicket del actor.',
+  getTicketCounts:
+    'Los ocho contadores (all, active, unassigned, inProgress, resolved, closed, mine, overdue) sobre los tickets de A visibles para el actor.',
+  getTicketDepartments: 'Departamento y total por departamento de los tickets de A visibles para el actor.',
+  getTicketFeed:
+    'ids, total, contadores y departamentos como arriba, y las alertas (ids y unreadCount) como getAlertsPage.',
+  getContactPage:
+    'total de solicitantes y, por correo, cuántos tickets y cuántos activos tiene entre los tickets de A visibles para el equipo.',
+  getAlertsPage:
+    'ids y unreadCount: mailOutbox de A dirigido al actor, sobre un ticket que canAccessTicket le deja ver, no leído y posterior a alertsActivatedAt de A.',
+  getAgentMetrics:
+    'Por integrante del equipo de A: currentOpen, publicReplies, resolutions, slaMet y slaBreached; y unattributedResolutions e historicalResolvedWithoutMeasurement, con SQL sobre tickets, messages y ticketSlaOutcomes de A en el período.',
+  getCompanyOperationalReport:
+    'created, currentUnassigned, currentInProgress, currentOverdue, unknownResolved, resolutions y publicReplies de los tickets de A de su empresa 1 en el período.',
+  listMonthlyReports: 'ids de companyMonthlyReports de A en su empresa 1.',
+  getMonthlyReport:
+    'Los mismos contadores que el informe operativo, para el mes del informe (monthlyReportPeriod), sobre lo que había al guardarlo.',
+  createBusinessExport:
+    'Filas por tabla de BUSINESS_EXPORT_TABLES (count por "ownerId" de A, adjuntos solo attached) y los ids de archivos, contados antes de exportar.',
+  previewCampaign:
+    'audience, mail y portal (integrantes activos de A con cuenta, sin prueba) e ids de todas las empresas de A.',
+  listFulfillments: 'counts.all e ids de los ticketFulfillment de A.',
+  getSatisfactionReport:
+    'invitations, responses y averageScore de ticketSatisfaction de A en el período, y los ids de resolutor y empresa agrupados.',
+  previewUnclassified: 'total e ids de los tickets de A sin "categorySource".',
+  getMailStatus: 'Conteo de mailOutbox de A por estado (los estados con al menos uno).',
+  listNotifications: 'ids de todas las filas de mailOutbox de A (menos de 50, el tope de la lista).',
+  getSecurityHealth: 'Conteos por estado de mailOutbox y de inboundMailJobs de A.',
+  readDeskSummary:
+    'activos, sin_asignar, en_proceso y vencidos de los tickets abiertos (ni solucionados ni cerrados) de A visibles para el actor.',
+};
+
+const TICKET_RECORD =
+  'Lee un ticket de A por id, o lo que cuelga de él: no hay suma ni conteo que B pueda inflar sin traer una fila suya, y cada fila de B lleva su marcador o un id de B que el canario prohíbe.';
+const ROW_LIST =
+  'Devuelve filas completas, no sumas: cada fila de B que se colara trae su marcador en el nombre o el texto, o un id de B que el canario prohíbe.';
+const ONE_ROW_CONFIG =
+  'Configuración o estado de una sola fila por el "ownerId" del actor, sin sumas: una fila de B traería otro valor con su marcador u ownerId, que el canario prohíbe.';
+const UNSEEDED =
+  'Lista o agregado sobre tablas que la prueba no siembra en ningún workspace (automatización, recordatorios de servicio, solicitudes de acceso, trabajos programados, correo entrante): lo esperado es vacío o 0 en A y en B, así que comparar el valor no distinguiría una fuga; queda el texto.';
+const textOnly = (reason: string, names: string[]) => names.map(name => [name, reason] as const);
+
+/** F0b: lecturas del canario que solo se comprueban por texto, con su motivo. */
+export const CANARY_TEXT_ONLY_READS: Record<string, string> = Object.fromEntries([
+  ...textOnly(TICKET_RECORD, [
+    'getTicket',
+    'getConversationPage',
+    'getMessageContext',
+    'searchTicketMessages',
+    'getTicketFiles',
+    'getTicketFollowers',
+    'readTicketPresence',
+    'readPublicTicketProgress',
+    'ticketEvents',
+    'ticketMailDelivery',
+    'getTicketSatisfaction',
+    'readTicketOrganization',
+    'listTicketTasks',
+    'listTicketRelations',
+    'listTicketEquipment',
+    'equipmentHistory',
+    'readFulfillment',
+    'readTicketServiceContext',
+    'assetTicketHistory',
+    'readSuggestions',
+    'readRecap',
+  ]),
+  ...textOnly(ROW_LIST, [
+    'readOrganizationCatalog',
+    'savedTicketViews',
+    'getSavedReplies',
+    'getCustomerCompanies',
+    'getCustomerCompany',
+    'getMember',
+    'notificationRecipients',
+    'listAssignmentRules',
+    'listAgentAvailability',
+    'listKnowledge',
+    'getKnowledge',
+    'knowledgeWorkspaceArticles',
+    'listLegacyKnowledge',
+    'getLegacyKnowledge',
+    'listEquipment',
+    'listOwnEquipment',
+    'portalNotices',
+    'listCampaigns',
+    'listControlAccounts',
+    'listInvitationAccounts',
+    'listOwnFulfillments',
+    'listServiceContext',
+    'listSecurityAudit',
+  ]),
+  ...textOnly(ONE_ROW_CONFIG, [
+    'getAutomationSettings',
+    'getServiceReminderConfig',
+    'getServicePolicy',
+    'getEscalationPolicy',
+    'getNotificationConfig',
+    'getEvolutionFeatures',
+    'getSettings',
+    'workspaceDeliveryContext',
+    'workspaceBrandByOwner',
+    'readLogo',
+    'getPushSubscriptionStatus',
+  ]),
+  ...textOnly(UNSEEDED, [
+    'listAutomationRules',
+    'listAutomationRuleVersions',
+    'listTaskTemplates',
+    'listAutomationExecutions',
+    'listServiceReminders',
+    'listServicePolicies',
+    'readAccessRequests',
+    'getReminderHealth',
+    'inboundMailHealth',
+  ]),
+  [
+    'listControlJobs',
+    'Solo entrega frases («N correos en cola») y estados de trabajos sin filas de la prueba; el conteo de mailOutbox de A por estado, de donde sale esa cola, se compara exacto en getMailStatus y getSecurityHealth.',
+  ],
+]);
+
 /** Lecturas de lib que el canario no ejecuta, con su motivo. */
 export const CANARY_EXCLUDED: Record<string, string> = {
   getTicketFeedVersion:
@@ -499,7 +634,7 @@ export const COVERED_ISOLATION_TESTS: { audit: number; cases: string[]; scope: s
     audit: 7,
     cases: ['ticket-search-and-counts', 'agent-metrics', 'business-export', 'canary-reads'],
     scope:
-      'Búsqueda, conteos, contactos, métricas por agente y exportación del negocio, con el marcador de B; y el canario: cada lectura de CANARY_READS (alertas, informes mensuales, conocimiento, Bita, organización, tareas, relaciones, respuestas guardadas…) como owner, admin, agente, cliente own y manager de A, sin marcador ni ids de B y con el de A.',
+      'Búsqueda, conteos, contactos, métricas por agente y exportación del negocio, con el marcador de B; y el canario: cada lectura de CANARY_READS (alertas, informes mensuales, conocimiento, Bita, organización, tareas, relaciones, respuestas guardadas…) como owner, admin, agente, cliente own y manager de A, sin marcador ni ids de B y con el de A. Los agregados de CANARY_EXACT_READS (conteos, departamentos, feed, alertas, métricas, informes, exportación…) se comparan además por valor exacto con lo calculado solo con datos de A.',
   },
   { audit: 10, cases: ['business-export'], scope: 'Exportación del negocio de A: 0 filas ni archivos de B.' },
   {

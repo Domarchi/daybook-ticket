@@ -8,8 +8,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import test from 'node:test';
 import {
+  CANARY_EXACT_READS,
   CANARY_EXCLUDED,
   CANARY_READS,
+  CANARY_TEXT_ONLY_READS,
   COVERED_ISOLATION_TESTS,
   ISOLATION_DATABASE_CHECK,
   auditCoverageProblems,
@@ -367,6 +369,60 @@ test('F0b canary: every listed lib read runs as each actor of A, never returns B
   assert.match(body, /createMonthlyReport\(B\.actors\.admin/);
   // The seed of the canary is removed by the case itself, before other-workspace-unchanged compares B.
   assert.match(body, /finally \{\s*await removeCanary\(\);/);
+});
+
+test('F0b canary: aggregates are compared by exact value, not only by text', () => {
+  const body = caseBody('canary-reads');
+  // Every canary read is classified once: exact value, or text only with its reason.
+  for (const name of CANARY_READS)
+    assert.equal(
+      Number(name in CANARY_EXACT_READS) + Number(name in CANARY_TEXT_ONLY_READS),
+      1,
+      `${name}: debe figurar en CANARY_EXACT_READS o en CANARY_TEXT_ONLY_READS, y solo en una`,
+    );
+  for (const name of [...Object.keys(CANARY_EXACT_READS), ...Object.keys(CANARY_TEXT_ONLY_READS)])
+    assert.ok(CANARY_READS.includes(name), `${name} no es una lectura del canario`);
+  for (const [name, how] of Object.entries(CANARY_EXACT_READS))
+    assert.ok(how.length >= 30, `Falta cómo se calcula lo esperado de ${name}`);
+  for (const [name, reason] of Object.entries(CANARY_TEXT_ONLY_READS))
+    assert.ok(reason.length >= 30, `Falta el motivo de ${name} (solo texto)`);
+  // At least the ticket counts, the departments and the metrics and reports.
+  for (const name of [
+    'getTicketCounts',
+    'getTicketDepartments',
+    'getTicketFeed',
+    'getAgentMetrics',
+    'getCompanyOperationalReport',
+    'getMonthlyReport',
+    'listMonthlyReports',
+    'getSatisfactionReport',
+    'getAlertsPage',
+    'createBusinessExport',
+  ])
+    assert.ok(name in CANARY_EXACT_READS, `${name} debe compararse por valor exacto`);
+  // The case declares `exact:` in exactly the reads the manifest lists as exact.
+  const calls = body.split(/await canary\(\s*/).slice(1);
+  const withExact = calls
+    .filter(call => /\bexact: \{/.test(call))
+    .map(call => /^'([A-Za-z]+)'/.exec(call)?.[1])
+    .sort();
+  assert.deepEqual(withExact, Object.keys(CANARY_EXACT_READS).sort());
+  // The expectation is computed before the read, from A's ownerId, and compared with deepEqual.
+  assert.match(
+    body,
+    /const expected = exact \? await exact\.expected\(A\.actors\[key\]\) : undefined;\s*const result = await read/,
+  );
+  assert.match(body, /assert\.deepEqual\(\s*exact\.actual\(result, A\.actors\[key\]\),\s*expected,/);
+  assert.match(body, /filter\(row => canAccessTicket\(actor, row\)\)/);
+  // B is distinguishable in aggregates: its own department with its marker, other states and an assignee A lacks.
+  assert.match(databaseSource, /own1: \{ department: `\$\{s\.marker\} depto`/);
+  assert.match(databaseSource, /status: 'resolved' \}/);
+  assert.match(databaseSource, /status: 'closed' \}/);
+  // And rows of B that point at ids of A, so filters by A's company, assignee or requester do not hide a leak.
+  for (const needle of ['requester.id', 'A.companies[0]', 'agent.id', 'B.canary.crossReport', 'B.canary.crossMail'])
+    assert.ok(body.includes(needle), `El canario no siembra la fila cruzada de B: ${needle}`);
+  assert.match(body, /if \(B\.cross\) await pool\.query\('DELETE FROM tickets WHERE id=\$1 AND "ownerId"=\$2'/);
+  assert.match(body, /for \(const row of A\.shapedFrom \?\? \[\]\)/);
 });
 
 test('justifications describe what the code really does', () => {
