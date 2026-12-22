@@ -3,6 +3,7 @@ import type { NotificationEvent } from './mail';
 import { REMINDER_REASON_LABELS } from './reminders-policy';
 import { ESCALATION_LABELS } from './escalation-policy';
 import { buildInvitationEmail, DAYBOOK_MARK_CID, DAYBOOK_MARK_PNG_BASE64 } from './invitation-email';
+import { MAIL_CREDIT, mailLogoAttachment, type MailBrand } from './mail-brand';
 
 export type MailEnvironment = 'production' | 'qa';
 export interface MailPayload {
@@ -78,8 +79,11 @@ export function buildMailPayload(input: {
   expiresAt?: string | null;
   /** Bounced-invitation alerts only: the address that could not be reached. */
   bouncedEmail?: string | null;
+  /** Marca por empresa: a corporate workspace's own colours, name and logo (lib/mail-brand.ts). Absent → Daybook's. */
+  brand?: MailBrand | null;
 }): MailPayload {
-  const brand = (input.brandName || 'Daybook Ticket').slice(0, 120);
+  const look = input.brand ?? null;
+  const brand = (look?.name || input.brandName || 'Daybook Ticket').slice(0, 120);
   if (
     (input.event === 'invitation' || input.event === 'invitation_reminder') &&
     input.expiresAt &&
@@ -93,10 +97,11 @@ export function buildMailPayload(input: {
       expiresAt: input.expiresAt,
       siteUrl: new URL(input.url).origin,
       // A Daybook-branded space («Servicios Daybook») would repeat the name: it is said once, in the signature.
-      organization: /daybook/i.test(brand) ? null : brand,
-      signature: /daybook/i.test(brand) ? 'El equipo Daybook' : brand,
+      organization: !look && /daybook/i.test(brand) ? null : brand,
+      signature: !look && /daybook/i.test(brand) ? 'El equipo Daybook' : brand,
       // App mail comes from the notification sender; replies do not reach whoever invited.
       replyable: false,
+      ...(look ? { brand: look } : {}),
     });
     return {
       from: input.from,
@@ -104,14 +109,21 @@ export function buildMailPayload(input: {
       subject: mail.subject,
       text: mail.text,
       html: mail.html,
-      attachments: [
-        {
-          filename: 'daybook.png',
-          content: DAYBOOK_MARK_PNG_BASE64,
-          content_type: 'image/png',
-          content_id: DAYBOOK_MARK_CID,
-        },
-      ],
+      // The company's email carries the company's logo (or none: its name is written instead), never Daybook's.
+      ...(look
+        ? mailLogoAttachment(look).length
+          ? { attachments: mailLogoAttachment(look) }
+          : {}
+        : {
+            attachments: [
+              {
+                filename: 'daybook.png',
+                content: DAYBOOK_MARK_PNG_BASE64,
+                content_type: 'image/png',
+                content_id: DAYBOOK_MARK_CID,
+              },
+            ],
+          }),
       tags: [
         { name: 'app', value: 'daybook_ticket' },
         { name: 'environment', value: input.environment },
@@ -123,7 +135,7 @@ export function buildMailPayload(input: {
     brand === 'Daybook Ticket'
       ? 'DAYBOOK<br><span style="font-size:12px;letter-spacing:3px;color:#efc56e">TICKET</span>'
       : escapeMailHtml(brand);
-  const ticket = input.ticketId ? `Ticket #${input.ticketId}` : 'Daybook Ticket';
+  const ticket = input.ticketId ? `Ticket #${input.ticketId}` : look ? brand : 'Daybook Ticket';
   const copy: Record<NotificationEvent, { heading: string; body: string; action: string }> = {
     member_mentioned: {
       heading: 'Te mencionaron en una nota interna',
@@ -156,7 +168,7 @@ export function buildMailPayload(input: {
       action: 'Ver ticket',
     },
     invitation: {
-      heading: 'Bienvenido a Daybook Ticket',
+      heading: look ? `Te damos la bienvenida a ${brand}` : 'Bienvenido a Daybook Ticket',
       body: 'Tu acceso está listo. Activa tu cuenta con este mismo correo para comunicarte con nuestro equipo de soporte.',
       action: 'Activar mi cuenta',
     },
@@ -167,7 +179,7 @@ export function buildMailPayload(input: {
     },
     invitation_bounced: {
       heading: 'Una invitación no se pudo entregar',
-      body: 'El correo de invitación rebotó: la dirección no existe o no recibe mensajes. Daybook no volverá a escribirle. Corrige el correo en Equipo y clientes y vuelve a invitar a esa persona.',
+      body: `El correo de invitación rebotó: la dirección no existe o no recibe mensajes. ${look ? 'El sistema' : 'Daybook'} no volverá a escribirle. Corrige el correo en Equipo y clientes y vuelve a invitar a esa persona.`,
       action: 'Revisar cuenta',
     },
     password_reset: {
@@ -235,7 +247,25 @@ export function buildMailPayload(input: {
         `<tr><td style="padding:6px 12px 6px 0;color:#69675f;font-size:14px;vertical-align:top">${escapeMailHtml(label)}</td><td style="padding:6px 0;color:#11120f;font-size:14px;font-weight:600">${escapeMailHtml(value)}</td></tr>`,
     )
     .join('');
-  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeMailHtml(message.heading)}</title></head><body style="margin:0;padding:0;background-color:#f7f8f9;color:#11120f;font-family:Arial,Helvetica,sans-serif"><div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${escapeMailHtml(message.body)}</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f7f8f9"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background-color:#ffffff;border:1px solid #d9dbdc;border-radius:16px;overflow:hidden"><tr><td bgcolor="#11120f" style="padding:24px;background-color:#11120f"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="60" style="vertical-align:middle"><img src="cid:${LOGO_CID}" width="48" height="48" alt="" style="display:block;border:0;width:48px;height:48px"></td><td style="vertical-align:middle;color:#ffffff;font-size:23px;font-weight:700;letter-spacing:2px">${brandHeader}</td></tr></table></td></tr><tr><td style="padding:32px 24px"><p style="margin:0 0 12px;color:#805a0e;font-size:12px;font-weight:700;letter-spacing:1px">TU SOPORTE, CONECTADO</p><h1 style="margin:0 0 16px;color:#11120f;font-size:25px;line-height:1.25">${escapeMailHtml(message.heading)}</h1><p style="margin:0 0 24px;color:#45463f;font-size:16px;line-height:1.6">${escapeMailHtml(message.body)}</p>${rows ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 24px">${rows}</table>` : ''}<table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="#efc56e" style="border-radius:8px;background-color:#efc56e"><a href="${safeUrl}" style="display:inline-block;padding:14px 24px;border:1px solid #efc56e;border-radius:8px;color:#11120f;font-size:16px;font-weight:700;text-decoration:none;line-height:20px">${escapeMailHtml(message.action)}</a></td></tr></table><p style="margin:24px 0 0;color:#69675f;font-size:12px;line-height:1.6">Si el botón no funciona, abre este enlace:<br><a href="${safeUrl}" style="color:#805a0e;word-break:break-all">${safeUrl}</a></p></td></tr><tr><td style="padding:20px 24px;border-top:1px solid #d9dbdc;background-color:#fafaf9;color:#69675f;font-size:12px;line-height:1.6">${escapeMailHtml(footer)}<br><strong style="color:#45463f">Daybook Ticket</strong> · Un servicio Daybook</td></tr></table></td></tr></table></body></html>`;
+  // Marca por empresa: a corporate workspace's email wears its header, colour and name; nothing says Daybook
+  // unless it chose the credit line. Without it every value below is the family's, byte for byte as before.
+  const accent = look?.accent ?? '#805a0e',
+    buttonBg = look?.buttonBg ?? '#efc56e',
+    buttonText = look?.buttonText ?? '#11120f',
+    radius = look ? 4 : 8;
+  const company = escapeMailHtml(brand);
+  const headerRow = look
+    ? `<tr><td bgcolor="${look.headerBg}" style="padding:18px 24px;background-color:${look.headerBg};border-bottom:3px solid ${look.headerRule}"><table role="presentation" cellpadding="0" cellspacing="0"><tr>${
+        look.logo
+          ? `<td style="vertical-align:middle;padding-right:12px"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="#ffffff" style="padding:6px 10px;background-color:#ffffff;border-radius:4px"><img src="cid:${look.logo.cid}" width="${look.logo.width}" height="${look.logo.height}" alt="${look.showName ? '' : company}" style="display:block;border:0;width:${look.logo.width}px;height:${look.logo.height}px"></td></tr></table></td>`
+          : ''
+      }${look.showName ? `<td style="vertical-align:middle;color:${look.headerText};font-size:19px;font-weight:700">${company}</td>` : ''}</tr></table></td></tr>`
+    : `<tr><td bgcolor="#11120f" style="padding:24px;background-color:#11120f"><table role="presentation" cellpadding="0" cellspacing="0"><tr><td width="60" style="vertical-align:middle"><img src="cid:${LOGO_CID}" width="48" height="48" alt="" style="display:block;border:0;width:48px;height:48px"></td><td style="vertical-align:middle;color:#ffffff;font-size:23px;font-weight:700;letter-spacing:2px">${brandHeader}</td></tr></table></td></tr>`;
+  const signatureHtml = look
+    ? `<strong style="color:#45463f">${company}</strong>${look.credit ? ` · ${MAIL_CREDIT}` : ''}`
+    : '<strong style="color:#45463f">Daybook Ticket</strong> · Un servicio Daybook';
+  const signatureText = look ? `${brand}${look.credit ? ` · ${MAIL_CREDIT}` : ''}` : `${brand} · Un servicio Daybook`;
+  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeMailHtml(message.heading)}</title></head><body style="margin:0;padding:0;background-color:#f7f8f9;color:#11120f;font-family:Arial,Helvetica,sans-serif"><div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${escapeMailHtml(message.body)}</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f7f8f9"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background-color:#ffffff;border:1px solid #d9dbdc;border-radius:${look ? 6 : 16}px;overflow:hidden">${headerRow}<tr><td style="padding:32px 24px"><p style="margin:0 0 12px;color:${accent};font-size:12px;font-weight:700;letter-spacing:1px">${look ? 'MESA DE AYUDA' : 'TU SOPORTE, CONECTADO'}</p><h1 style="margin:0 0 16px;color:#11120f;font-size:25px;line-height:1.25">${escapeMailHtml(message.heading)}</h1><p style="margin:0 0 24px;color:#45463f;font-size:16px;line-height:1.6">${escapeMailHtml(message.body)}</p>${rows ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 24px">${rows}</table>` : ''}<table role="presentation" cellpadding="0" cellspacing="0"><tr><td bgcolor="${buttonBg}" style="border-radius:${radius}px;background-color:${buttonBg}"><a href="${safeUrl}" style="display:inline-block;padding:14px 24px;border:1px solid ${buttonBg};border-radius:${radius}px;color:${buttonText};font-size:16px;font-weight:700;text-decoration:none;line-height:20px">${escapeMailHtml(message.action)}</a></td></tr></table><p style="margin:24px 0 0;color:#69675f;font-size:12px;line-height:1.6">Si el botón no funciona, abre este enlace:<br><a href="${safeUrl}" style="color:${accent};word-break:break-all">${safeUrl}</a></p></td></tr><tr><td style="padding:20px 24px;border-top:1px solid #d9dbdc;background-color:#fafaf9;color:#69675f;font-size:12px;line-height:1.6">${escapeMailHtml(footer)}<br>${signatureHtml}</td></tr></table></td></tr></table></body></html>`;
   return {
     from: input.from,
     to: [input.to],
@@ -249,12 +279,18 @@ export function buildMailPayload(input: {
             : input.event === 'invitation_bounced'
               ? `Invitación no entregada · ${brand}`
               : `${ticket} · ${brand}`,
-    text: `${message.heading}\n\n${message.body}${metadata.length ? `\n\n${metadata.map(([key, value]) => `${key}: ${value}`).join('\n')}` : ''}\n\n${message.action}: ${input.url}\n\n${footer}\n${brand} · Un servicio Daybook`,
+    text: `${message.heading}\n\n${message.body}${metadata.length ? `\n\n${metadata.map(([key, value]) => `${key}: ${value}`).join('\n')}` : ''}\n\n${message.action}: ${input.url}\n\n${footer}\n${signatureText}`,
     html,
     ...(replyTo ? { reply_to: replyTo } : {}),
-    attachments: [
-      { filename: 'daybook.png', content: LOGO_PNG_BASE64, content_type: 'image/png', content_id: LOGO_CID },
-    ],
+    ...(look
+      ? mailLogoAttachment(look).length
+        ? { attachments: mailLogoAttachment(look) }
+        : {}
+      : {
+          attachments: [
+            { filename: 'daybook.png', content: LOGO_PNG_BASE64, content_type: 'image/png', content_id: LOGO_CID },
+          ],
+        }),
     tags: [
       { name: 'app', value: 'daybook_ticket' },
       { name: 'environment', value: input.environment },

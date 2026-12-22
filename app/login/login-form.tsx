@@ -6,6 +6,9 @@ import { ArrowRight, ShieldCheck, LoaderCircle } from 'lucide-react';
 import Brand from '../brand';
 import { ServiceCounterBackdrop } from '../meson';
 import { safeTicketReturnPath, ticketLoginPath } from '../../lib/return-path';
+import type { LoginBrand } from '../../lib/login-brand';
+import { BrandStyle } from '../brand-style';
+import { CompanyIdentity, DAYBOOK_CREDIT } from '../company-bar';
 import './login.css';
 type Invite = { token: string; email: string; name: string; existingAccount?: boolean };
 export default function LoginForm({
@@ -14,6 +17,7 @@ export default function LoginForm({
   resetToken,
   returnTo = '/',
   recoveryByMail = true,
+  company = null,
 }: {
   invite?: Invite;
   invalidInvite: boolean;
@@ -21,7 +25,11 @@ export default function LoginForm({
   returnTo?: string;
   /** False while recovery mail is off: the page says so before anyone types an address. */
   recoveryByMail?: boolean;
+  /** Marca por empresa: the company whose sign-in this is, when the page may show it (lib/login-brand.ts). */
+  company?: LoginBrand | null;
 }) {
+  // The corporate look replaces Daybook's identity on the page; the family look only brings its colour.
+  const corporate = company?.style === 'corporate' ? company : null;
   const [mode, setMode] = useState<'login' | 'forgot'>('login');
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
@@ -128,18 +136,28 @@ export default function LoginForm({
     }
   }
   return (
-    <div className="auth-shell">
+    <div className="auth-shell" data-brand-style={corporate ? 'corporate' : undefined}>
+      {company && <BrandStyle color={company.color} style={company.style} bar={company.bar} />}
       <header className="auth-topbar">
-        <a href="/login">
-          <Brand />
-        </a>
+        {corporate ? (
+          // Stays on the company's own sign-in: «/login» alone is the shared entrance.
+          <a href={ticketLoginPath(destination)}>
+            <CompanyIdentity name={corporate.name} logo={corporate.logo} showName={corporate.showName} />
+          </a>
+        ) : (
+          <a href="/login">
+            <Brand />
+          </a>
+        )}
       </header>
       <main className="auth-main">
-        <ServiceCounterBackdrop />
+        {!corporate && <ServiceCounterBackdrop />}
         <div className="auth-form-wrap">
-          <div className="auth-icon">
-            <Brand compact large />
-          </div>
+          {!corporate && (
+            <div className="auth-icon">
+              <Brand compact large />
+            </div>
+          )}
           <span className="auth-eyebrow">Acceso seguro</span>
           <h1>{heading}</h1>
           {(secondFactor || invite || resetToken || mode === 'forgot') && (
@@ -301,15 +319,15 @@ export default function LoginForm({
           )}
           <div className="auth-invite-note">
             <ShieldCheck size={17} />
-            <p>El acceso es por invitación: pídesela al equipo de Daybook.</p>
+            <p>El acceso es por invitación: pídesela al equipo de {corporate ? corporate.name : 'Daybook'}.</p>
           </div>
           {/* The owner activates the space once, from the private link the operator hands over (see /setup); the
               question no longer sits on every employee's sign-in. */}
         </div>
       </main>
       <footer className="auth-footer">
-        <span>Daybook Ticket</span>
-        <span>Centro de soporte</span>
+        <span>{corporate ? corporate.name : 'Daybook Ticket'}</span>
+        <span>{corporate ? (corporate.credit ? DAYBOOK_CREDIT : 'Mesa de ayuda') : 'Centro de soporte'}</span>
       </footer>
     </div>
   );

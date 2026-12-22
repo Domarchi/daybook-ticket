@@ -4,7 +4,7 @@ import { readRunState } from '../support/state';
 import { todayIn } from '../../lib/fulfillment-model';
 import { ticketNumber } from '../../lib/ticket-number';
 import { calculateTicketDueAt, readServicePolicySnapshot } from '../../lib/sla-policy';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { BASE_URL, DATABASE_URL, OWNER_EMAIL } from '../support/env';
@@ -681,6 +681,160 @@ test.describe('the support desk', () => {
     await page.getByRole('button', { name: 'Usar el color de Daybook' }).click();
     await save.click();
     await expect(page.getByRole('status').filter({ hasText: 'Marca guardada' })).toBeVisible();
+    await expect(page.locator('style[data-brand-style]')).toHaveCount(0);
+  });
+
+  // Marca por empresa, entrega 4: the sign-in page. An invitation link opens on the inviting company's look; a
+  // workspace's own address shows it to a stranger only when its administrator chose to; the shared entrance and
+  // everything else stay Daybook's.
+  test('the sign-in page wears the company’s brand for its invitations and, when it chose to, at its own address', async ({
+    page,
+    browser,
+  }, testInfo) => {
+    await page.goto('/security');
+    await page.getByLabel('Contraseña actual').fill(readRunState().password);
+    await page.getByRole('button', { name: 'Verificar contraseña' }).click();
+    await expect(page.getByText('Contraseña verificada para esta sesión.')).toBeVisible();
+
+    await page.goto('/?view=settings&section=brand');
+    const save = page.getByRole('button', { name: 'Guardar marca' });
+    const saved = page.getByRole('status').filter({ hasText: 'Marca guardada' });
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="120"><rect x="20" y="30" width="440" height="60" fill="#0f6b4f"/></svg>';
+    await page
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+    await page.locator('.brand-suggestion').getByRole('button', { name: 'Aplicar sugerencia' }).click();
+    await expect(page.getByRole('radio', { name: /^Corporativo/ })).toBeChecked();
+    // The first workspace shares its address with the common entrance: it has no sign-in page of its own to brand.
+    await expect(page.getByRole('checkbox', { name: /Mostrar la marca en la página de ingreso/ })).toHaveCount(0);
+    await expect(page.getByText('Los correos de este espacio también llevan tu marca.')).toBeVisible();
+    await save.click();
+    await expect(saved).toBeVisible();
+
+    const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
+    const token = 'ab'.repeat(32),
+      tokenHash = createHash('sha256').update(token).digest('hex'),
+      memberId = randomUUID(),
+      strangerOwner = `e2e-marca-${randomUUID()}`,
+      now = new Date().toISOString();
+    // A visitor without a session (a new context would otherwise inherit the owner's).
+    const anonymous = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      storageState: { cookies: [], origins: [] },
+    });
+    try {
+      const owner = (
+        await pool.query(
+          `SELECT m."ownerId", m."organizationId", o.name FROM members m JOIN organizations o ON o.id=m."organizationId" WHERE m.email=$1`,
+          [OWNER_EMAIL],
+        )
+      ).rows[0];
+      await pool.query(
+        `INSERT INTO members (id,"organizationId","ownerId",email,name,role,status,"createdAt","updatedAt")
+         VALUES ($1,$2,$3,'invitada.marca@example.test','Irene Invitada','agent','invited',$4,$4)`,
+        [memberId, owner.organizationId, owner.ownerId, now],
+      );
+      await pool.query(
+        `INSERT INTO invitations ("memberId","ownerId","tokenHash","expiresAt","createdAt") VALUES ($1,$2,$3,$4,$5)`,
+        [memberId, owner.ownerId, tokenHash, new Date(Date.now() + 3_600_000).toISOString(), now],
+      );
+      // Another company with an address of its own, which chose to show its brand on its sign-in page.
+      const brand = { color: '#7c3aed', style: 'corporate', bar: 'neutral', login: true };
+      await pool.query(
+        `INSERT INTO organizations (id,"ownerId",name,"createdAt") VALUES ('nortec-e2e',$1,'Nortec',$2)`,
+        [strangerOwner, now],
+      );
+      await pool.query(`INSERT INTO settings ("ownerId",data) VALUES ($1,$2)`, [
+        strangerOwner,
+        JSON.stringify({ brand }),
+      ]);
+
+      // 1. The invitation link: the company's bar with its logo, its colour on the button, and no Daybook.
+      const visitor = await anonymous.newPage();
+      await visitor.goto(`/login?invite=${token}`);
+      const shell = visitor.locator('.auth-shell');
+      await expect(shell).toHaveAttribute('data-brand-style', 'corporate');
+      await expect(visitor).toHaveTitle(`Accede a ${owner.name}`);
+      await expect(visitor.getByRole('heading', { name: 'Activa tu cuenta.' })).toBeVisible();
+      const topbar = visitor.locator('.auth-topbar');
+      await expect(topbar).toHaveCSS('background-color', 'rgb(15, 107, 79)');
+      const logo = topbar.getByRole('img', { name: owner.name });
+      await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(480);
+      expect(await logo.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+      // Daybook's logo, its symbol and its backdrop are gone (the fictitious company's own name may say Daybook).
+      await expect(visitor.locator('.db-lockup, .db-mark, .meson')).toHaveCount(0);
+      await expect(visitor.getByRole('button', { name: 'Activar mi cuenta' })).toHaveCSS(
+        'background-color',
+        'rgb(15, 107, 79)',
+      );
+      await expect(visitor.locator('.auth-footer')).toHaveText(`${owner.name}Mesa de ayuda`);
+      await expect(visitor.locator('.auth-invite-note')).toContainText(`pídesela al equipo de ${owner.name}.`);
+      await expectNoSeriousViolations(visitor, 'Ingreso con la marca de la empresa');
+      await visitor.screenshot({ path: testInfo.outputPath('ingreso-invitacion.png') });
+      await visitor.emulateMedia({ colorScheme: 'dark' });
+      await expect(visitor.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await expectNoSeriousViolations(visitor, 'Ingreso con la marca de la empresa, oscuro');
+      await visitor.screenshot({ path: testInfo.outputPath('ingreso-invitacion-oscuro.png') });
+      await visitor.emulateMedia({ colorScheme: 'light' });
+      await visitor.setViewportSize({ width: 375, height: 812 });
+      await expect(topbar).toBeVisible();
+      expect(
+        await visitor.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0);
+      await visitor.screenshot({ path: testInfo.outputPath('ingreso-invitacion-telefono.png') });
+      await visitor.setViewportSize({ width: 1280, height: 800 });
+
+      // 2. The shared entrance is nobody's, with or without the first workspace named in the return path.
+      for (const address of ['/login', '/login?return_to=%2F%3Fticket%3D1']) {
+        await visitor.goto(address);
+        await expect(shell).not.toHaveAttribute('data-brand-style', /./);
+        await expect(visitor).toHaveTitle('Accede a Daybook Ticket');
+        await expect(visitor.getByRole('img', { name: 'Daybook Ticket' })).toBeVisible();
+        await expect(visitor.locator('style[data-brand-style]')).toHaveCount(0);
+      }
+
+      // 3. A workspace's own address: its name and colour for anyone, because it chose to…
+      await visitor.goto('/w/nortec-e2e');
+      await expect(visitor).toHaveURL(/\/login\?return_to=%2Fw%2Fnortec-e2e$/);
+      await expect(shell).toHaveAttribute('data-brand-style', 'corporate');
+      await expect(visitor).toHaveTitle('Accede a Nortec');
+      await expect(topbar.locator('.company-name')).toHaveText('Nortec');
+      await expect(topbar.locator('.company-mark')).toHaveText('N');
+      await expect(visitor.getByRole('button', { name: 'Entrar a mi espacio' })).toHaveCSS(
+        'background-color',
+        'rgb(124, 58, 237)',
+      );
+      await expectNoSeriousViolations(visitor, 'Ingreso de un espacio con su marca');
+      await visitor.screenshot({ path: testInfo.outputPath('ingreso-espacio.png') });
+      // …and Daybook's page, indistinguishable from an address that does not exist, when it did not.
+      await pool.query(`UPDATE settings SET data=$2 WHERE "ownerId"=$1`, [
+        strangerOwner,
+        JSON.stringify({ brand: { ...brand, login: false } }),
+      ]);
+      for (const address of ['/w/nortec-e2e', '/w/no-existe-e2e']) {
+        await visitor.goto(address);
+        await expect(visitor).toHaveURL(/\/login\?return_to=/);
+        await expect(shell).not.toHaveAttribute('data-brand-style', /./);
+        await expect(visitor).toHaveTitle('Accede a Daybook Ticket');
+        await expect(visitor.getByRole('img', { name: 'Daybook Ticket' })).toBeVisible();
+      }
+    } finally {
+      await anonymous.close();
+      await pool.query(`DELETE FROM invitations WHERE "memberId"=$1`, [memberId]);
+      await pool.query(`DELETE FROM members WHERE id=$1`, [memberId]);
+      await pool.query(`DELETE FROM settings WHERE "ownerId"=$1`, [strangerOwner]);
+      await pool.query(`DELETE FROM organizations WHERE id='nortec-e2e'`);
+      await pool.end();
+    }
+
+    // Back to the family look, without the logo.
+    await page.goto('/?view=settings&section=brand');
+    await page.getByRole('button', { name: 'Quitar logo' }).click();
+    await page.getByRole('radio', { name: /^Daybook/ }).check();
+    await page.getByRole('button', { name: 'Usar el color de Daybook' }).click();
+    await save.click();
+    await expect(saved).toBeVisible();
     await expect(page.locator('style[data-brand-style]')).toHaveCount(0);
   });
 

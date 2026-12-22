@@ -56,12 +56,13 @@ test('the rail brand block and the sign-in card use the shared classes', async (
     /<div className="db-brand-block db-on-dark">\s*<button className="brand" onClick=\{\(\) => go\('inbox'\)\}>\s*<Brand dark \/>\s*<\/button>\s*<\/div>/,
   );
   const login = await read('app/login/login-form.tsx');
-  assert.match(login, /<header className="auth-topbar">\s*<a href="\/login">\s*<Brand \/>/);
+  // (A company's own sign-in swaps this for its identity: scripts/marca-ingreso-correos.test.ts.)
+  assert.match(login, /<a href="\/login">\s*<Brand \/>/);
   assert.match(login, /<div className="auth-icon">\s*<Brand compact large \/>/);
   assert.match(login, /<span className="auth-eyebrow">Acceso seguro<\/span>/);
   assert.match(
     login,
-    /<footer className="auth-footer">\s*<span>Daybook Ticket<\/span>\s*<span>Centro de soporte<\/span>/,
+    /<footer className="auth-footer">\s*<span>\{corporate \? corporate\.name : 'Daybook Ticket'\}<\/span>\s*<span>\{corporate \? [^}]+ : 'Centro de soporte'\}<\/span>/,
   );
   const portal = await read('app/client-portal.tsx');
   // Daybook's logo, unless the workspace chose the corporate look (marca por empresa): then, the company's identity.

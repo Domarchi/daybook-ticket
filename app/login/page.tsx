@@ -1,21 +1,44 @@
+import { cache } from 'react';
 import { getDatabase } from '../../db';
 import { readInvitation } from '../../lib/invitations';
 import LoginForm from './login-form';
 import { safeTicketReturnPath } from '../../lib/return-path';
 import { recoveryMailConfigured } from '../../lib/mail';
+import { loginCompany } from '../../lib/brand-identity';
+import { workspaceIdFromPath } from '../../lib/workspace-model';
 export const dynamic = 'force-dynamic';
-export const metadata = {
-  title: 'Accede a Daybook Ticket',
-  referrer: 'no-referrer',
-  robots: { index: false, follow: false },
-};
-export default async function Login({
-  searchParams,
-}: {
-  searchParams: Promise<{ invite?: string; token?: string; reset?: string; return_to?: string }>;
-}) {
+
+type Query = { invite?: string; token?: string; reset?: string; return_to?: string };
+
+/**
+ * Who the page is for: the invitation, when the link carries a valid one, and the company whose sign-in this is
+ * (lib/login-brand.ts decides what a visitor without a session may see of it, before the logo is read). Read once
+ * per request: the title and the page share it.
+ */
+const resolve = cache(async (invite: string | undefined, returnPath: string | undefined) => {
+  const database = getDatabase();
+  const invitation = invite ? await readInvitation(database, invite) : null;
+  const returnTo = safeTicketReturnPath(returnPath);
+  const company = invitation
+    ? await loginCompany(database, { via: 'invitation', ownerId: invitation.ownerId })
+    : returnTo.startsWith('/w/')
+      ? await loginCompany(database, { via: 'address', workspaceId: workspaceIdFromPath(returnTo) })
+      : null;
+  return { invitation, returnTo, company };
+});
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Query> }) {
   const query = await searchParams;
-  const invitation = query.invite ? await readInvitation(getDatabase(), query.invite) : null;
+  const { company } = await resolve(query.invite, query.return_to);
+  return {
+    title: company?.style === 'corporate' ? `Accede a ${company.name}` : 'Accede a Daybook Ticket',
+    referrer: 'no-referrer',
+    robots: { index: false, follow: false },
+  };
+}
+export default async function Login({ searchParams }: { searchParams: Promise<Query> }) {
+  const query = await searchParams;
+  const { invitation, returnTo, company } = await resolve(query.invite, query.return_to);
   return (
     <LoginForm
       invite={
@@ -30,8 +53,9 @@ export default async function Login({
       }
       invalidInvite={Boolean(query.invite && !invitation)}
       resetToken={query.reset === '1' ? query.token : undefined}
-      returnTo={safeTicketReturnPath(query.return_to)}
+      returnTo={returnTo}
       recoveryByMail={recoveryMailConfigured()}
+      company={company}
     />
   );
 }

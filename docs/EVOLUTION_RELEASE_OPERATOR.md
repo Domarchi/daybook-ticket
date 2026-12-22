@@ -139,6 +139,8 @@ La gramática adicional rechaza escrituras de datos en la migración, `DO`, cons
 - **Compatibilidad del código:** el código funciona con o sin la tabla. Sin ella, leer el logo responde «sin logo» y subirlo responde 503 «Los logos todavía no están disponibles», sin afectar el resto de los ajustes. Volver a un despliegue anterior no exige revertir 0021.
 - **Ensayo local** (19 dic 2026, PostgreSQL 17 desechable y vacío, operador real, desde 0020): la auditoría mostró 0021 como única pendiente; el ensayo en seco dio `PASS` y no dejó la tabla; la aplicación dio `PASS` con el diario en 22 filas y 82 tablas preservadas; la auditoría posterior dio `already_applied_no_changes`.
 - **En la ventana:** se aplica sola con `--through=0021` ([VENTANA_0021.md](VENTANA_0021.md)). El envoltorio privado `prod-run.sh` debe admitir ese prefijo.
+- **Aplicada en producción** el 20 de diciembre de 2026 (19:40 UTC), con respaldo previo y auditoría posterior `already_applied_no_changes`.
+- **Quién lee el logo además del escritorio:** los correos del espacio y su página de ingreso (`lib/brand-identity.ts`), solo con el estilo corporativo. Ninguno falla si la tabla falta: escriben el nombre de la empresa.
 
 Las tres excepciones estructurales estrechas son:
 

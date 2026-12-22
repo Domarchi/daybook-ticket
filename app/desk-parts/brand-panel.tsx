@@ -27,7 +27,7 @@ const DAYBOOK_TONES: { light: BrandTones; dark: BrandTones } = {
 const DEFAULT_PICK = '#1d4ed8';
 
 /** What the form sends: the brand's choices and, only when it changed, the new logo (or null to remove it). */
-export type BrandSave = Pick<BrandSettings, 'color' | 'style' | 'bar' | 'credit' | 'showName'> & {
+export type BrandSave = Pick<BrandSettings, 'color' | 'style' | 'bar' | 'credit' | 'showName' | 'login'> & {
   logoUpload?: string | null;
 };
 
@@ -51,6 +51,7 @@ export function BrandPanel({
   const [bar, setBar] = useState(stored.bar);
   const [credit, setCredit] = useState(stored.credit);
   const [showName, setShowName] = useState(stored.showName);
+  const [login, setLogin] = useState(stored.login);
   // The logo being chosen: a new one prepared in this browser, or the stored one marked to be removed.
   const [picked, setPicked] = useState<PreparedLogo | null>(null);
   const [removed, setRemoved] = useState(false);
@@ -58,7 +59,11 @@ export function BrandPanel({
   const [reading, setReading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   // From the address, the same on the server and in the browser, so hydration matches.
-  const storedLogo = companyLogo(stored, workspaceIdFromPath(usePathname() ?? '/'));
+  const workspaceId = workspaceIdFromPath(usePathname() ?? '/');
+  const storedLogo = companyLogo(stored, workspaceId);
+  // The first workspace shares its address («/») with the common entrance: only a workspace with an address of
+  // its own («/w/…») has a sign-in page to put its name on.
+  const ownAddress = workspaceId !== 'daybook';
   const shownLogo = picked
     ? { src: `data:image/png;base64,${picked.base64}`, width: picked.width, height: picked.height }
     : removed
@@ -79,6 +84,7 @@ export function BrandPanel({
       bar !== stored.bar ||
       credit !== stored.credit ||
       showName !== stored.showName ||
+      login !== stored.login ||
       logoChanged);
   const suggestion = picked?.suggestion;
   const chooseFile = async (file: File | undefined) => {
@@ -111,6 +117,7 @@ export function BrandPanel({
             bar,
             credit,
             showName,
+            login,
             ...(picked ? { logoUpload: picked.base64 } : removed && stored.logo ? { logoUpload: null } : {}),
           },
         }).then(saved => {
@@ -329,9 +336,26 @@ export function BrandPanel({
                   <small>Una línea al pie de la página. Apagado, Daybook no aparece en ninguna parte.</small>
                 </span>
               </label>
+              {ownAddress && (
+                <label className="notification-recipient">
+                  <input type="checkbox" checked={login} onChange={event => setLogin(event.target.checked)} />
+                  <span>
+                    <strong>Mostrar la marca en la página de ingreso</strong>
+                    <small>
+                      Quien abra la dirección de este espacio sin haber iniciado sesión verá el nombre, el color y el
+                      logo de tu empresa. Apagado, esa página es la de Daybook. Los enlaces de invitación siempre
+                      muestran tu marca.
+                    </small>
+                  </span>
+                </label>
+              )}
               <p className="brand-color-note">
                 El menú, las formas y los botones cambian al elegir. La barra con el nombre de tu empresa aparece al
                 guardar.
+              </p>
+              <p className="brand-color-note">
+                Los correos de este espacio también llevan tu marca. El logo va en ellos si pesa hasta 64 KB; si pesa
+                más, se escribe el nombre.
               </p>
             </>
           )}

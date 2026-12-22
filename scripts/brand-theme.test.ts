@@ -156,6 +156,7 @@ test('Marca is a section of every workspace and a workspace starts without a col
     credit: false,
     logo: null,
     showName: true,
+    login: false,
   });
   for (const businessWorkspace of [false, true])
     assert.ok(availableSettingsSections({ organization: false, backups: false, businessWorkspace }).includes('brand'));
@@ -186,6 +187,7 @@ test('a stored brand is completed on read: old rows only have the colour, unknow
     credit: false,
     logo: null,
     showName: true,
+    login: false,
   });
   assert.deepEqual(normalizeBrand({ color: '#1D4ED8' }), {
     color: '#1d4ed8',
@@ -194,6 +196,7 @@ test('a stored brand is completed on read: old rows only have the colour, unknow
     credit: false,
     logo: null,
     showName: true,
+    login: false,
   });
   assert.deepEqual(normalizeBrand({ color: 'red', style: 'corporate', bar: 'brand', credit: true }), {
     color: null,
@@ -202,6 +205,7 @@ test('a stored brand is completed on read: old rows only have the colour, unknow
     credit: true,
     logo: null,
     showName: true,
+    login: false,
   });
   assert.deepEqual(normalizeBrand({ style: '}body{', bar: 7, credit: 'yes' }), normalizeBrand(null));
 });
