@@ -599,7 +599,7 @@ test.describe('the support desk', () => {
       // The pressed tab is that list, with the same number as the link and the list (not «Activos» with all of them).
       const elevatedTab = tabs.getByRole('button', { name: /^Prioridad alta/ });
       await expect(elevatedTab).toHaveAttribute('aria-pressed', 'true');
-      await expect(elevatedTab.locator('span')).toHaveText(String(elevatedTotal));
+      await expect(elevatedTab.locator('.db-cifra')).toHaveText(String(elevatedTotal));
       await expect(tabs.getByRole('button', { name: /^Activos/ })).toHaveCount(0);
       await expect(page.getByLabel('Filtrar por prioridad')).toHaveValue('elevated');
       await expect(listTotal).toHaveText(new RegExp(`^${elevatedTotal} resultados? · `));
@@ -623,6 +623,7 @@ test.describe('the support desk', () => {
       const statsBox = (await page.locator('.stats').boundingBox())!;
       const lastBox = (await statCards.last().boundingBox())!;
       expect(Math.abs(lastBox.x + lastBox.width - (statsBox.x + statsBox.width))).toBeLessThanOrEqual(1);
+      await capture('resumen-mis-tickets.png');
       await expect(elevated.getByRole('link', { name: new RegExp(SUBJECT) })).toBeVisible();
       await page.reload();
       await expect(scope.getByRole('button', { name: 'Mis tickets' })).toHaveAttribute('aria-pressed', 'true');
