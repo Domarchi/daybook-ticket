@@ -25,8 +25,8 @@ export interface TicketCounts {
   /** «Prioridad alta»: not finished and high or urgent now (queue=open&priority=elevated). */
   elevated: number;
   /**
-   * The Resumen's «Mis tickets»: the same cards with agent=<me>. «Sin asignar» is always 0 there (a ticket of mine has
-   * a responsible), so it has no field.
+   * The Resumen's «Mis tickets»: the same cards with agent=<me>. «Sin asignar» has no field: a ticket of mine has a
+   * responsible, so that scope does not show the card (lib/overview-cards.ts).
    */
   mineInProgress: number;
   mineResolved: number;

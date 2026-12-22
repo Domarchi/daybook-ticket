@@ -1,5 +1,6 @@
-// Dashboard, parte 1 (pantallas): las 4 tarjetas del Resumen son botones que abren su cola con el mismo número,
-// el alcance «Mis tickets» / «Todo el espacio», el bloque «Prioridad alta», y la limpieza: sin «Últimos tickets» ni
+// Dashboard, parte 1 (pantallas): las tarjetas del Resumen son botones que abren su cola con el mismo número,
+// el alcance «Mis tickets» (3 tarjetas, sin «Sin asignar») / «Todo el espacio» (4), el bloque «Prioridad alta», y
+// la limpieza: sin «Últimos tickets» ni
 // la disponibilidad en el Resumen (queda en Configuración, con acceso directo desde el riel).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,6 +10,7 @@ import {
   OVERVIEW_CARDS,
   OVERVIEW_SCOPES,
   isOverviewScope,
+  overviewCards,
   overviewCount,
   overviewFilters,
 } from '../lib/overview-cards';
@@ -44,14 +46,37 @@ test('las 4 tarjetas llevan a las colas existentes, en orden, y el número es el
   for (const card of [...OVERVIEW_CARDS, ELEVATED_CARD]) assert.ok(isTicketQueue(card.queue), card.queue);
   const workspace = OVERVIEW_CARDS.map(card => overviewCount(counts, card, 'all'));
   assert.deepEqual(workspace, [5, 7, 6, 3]);
-  // «Mis tickets»: what is assigned to me. Nothing of mine is unassigned.
-  const mine = OVERVIEW_CARDS.map(card => overviewCount(counts, card, 'mine'));
-  assert.deepEqual(mine, [0, 2, 1, 1]);
+  // «Mis tickets»: what is assigned to me.
+  const mine = overviewCards('mine').map(card => overviewCount(counts, card, 'mine'));
+  assert.deepEqual(mine, [2, 1, 1]);
   assert.equal(overviewCount(counts, ELEVATED_CARD, 'all'), 4);
   assert.equal(overviewCount(counts, ELEVATED_CARD, 'mine'), 1);
   // A feed without the new fields (an older server mid-deploy) reads 0, never NaN.
   assert.equal(overviewCount({ unassigned: 2 }, ELEVATED_CARD, 'all'), 0);
   assert.equal(overviewCount({}, OVERVIEW_CARDS[0], 'all'), 0);
+});
+
+test('con «Mis tickets» no hay tarjeta «Sin asignar» (un ticket propio siempre tiene responsable)', () => {
+  assert.deepEqual(
+    overviewCards('mine').map(card => card.label),
+    ['En proceso', 'Solucionados', 'SLA vencido'],
+  );
+  assert.deepEqual(overviewCards('all'), OVERVIEW_CARDS);
+  // Every card left in «Mis tickets» has its own counter: none is a hard-coded 0.
+  for (const card of overviewCards('mine')) assert.ok(card.mine, card.label);
+  // The view draws the cards of the scope, and a grid of three when «Sin asignar» is not there (no empty slot on
+  // the desktop and no orphan on the phone).
+  const inbox = read('app/desk-parts/inbox-view.tsx'),
+    css = read('app/adentro.css');
+  assert.match(inbox, /const cards = overviewCards\(scope\);/);
+  assert.match(inbox, /<div className=\{cards\.length === 3 \? 'stats is-three' : 'stats'\}>/);
+  assert.match(inbox, /\{cards\.map\(card => \(\s*<Stat/);
+  assert.doesNotMatch(inbox, /siempre tienen responsable/, 'sin la explicación del 0');
+  assert.match(css, /\.stats\.is-three \{\s*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
+  assert.match(
+    css,
+    /@media \(max-width: 1000px\) \{[\s\S]*?\.stats\.is-three > :last-child \{\s*grid-column: 1 \/ -1;\s*\}/,
+  );
 });
 
 test('el clic deja solo los filtros de la cola: la lista no arrastra filtros guardados que cambien el número', () => {
@@ -117,7 +142,7 @@ test('el Resumen: tarjetas con botón real, alcance con aria-pressed y sin dispo
   assert.match(overview, /Distribución por departamento/);
   assert.doesNotMatch(overview, /Por área/, '«Por área» necesita F1/F2');
   // Every card opens its queue: a real button in the card (shared Stat), with its number and detail described.
-  assert.match(inbox, /OVERVIEW_CARDS\.map\(card => \(\s*<Stat/);
+  assert.match(inbox, /cards\.map\(card => \(\s*<Stat/);
   assert.match(inbox, /onClick=\{\(\) => openOverviewList\(card\)\}/);
   assert.match(
     shared,

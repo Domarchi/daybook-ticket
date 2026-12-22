@@ -31,7 +31,7 @@ type CountField =
 export interface OverviewTarget {
   queue: TicketQueue;
   priority: TicketPriorityFilter;
-  /** The counter with the whole workspace, and with agent=<me> (null: always 0, a ticket of mine has a responsible). */
+  /** The counter with the whole workspace, and with agent=<me> (null: the card is not shown in «Mis tickets»). */
   all: CountField;
   mine: CountField | null;
 }
@@ -45,6 +45,13 @@ export const OVERVIEW_CARDS: readonly OverviewCard[] = [
   { label: 'Solucionados', queue: 'resolved', priority: 'all', all: 'resolved', mine: 'mineResolved' },
   { label: 'SLA vencido', queue: 'overdue', priority: 'all', all: 'overdue', mine: 'mineOverdue' },
 ];
+/**
+ * The cards of a scope. «Mis tickets» leaves out «Sin asignar»: a ticket of mine always has a responsible, so the
+ * card would only ever read 0. «Todo el espacio» shows all four.
+ */
+export function overviewCards(scope: OverviewScope): readonly OverviewCard[] {
+  return scope === 'mine' ? OVERVIEW_CARDS.filter(card => card.mine) : OVERVIEW_CARDS;
+}
 /** «Prioridad alta»: still open (queue «open» = not finished) and high or urgent now. */
 export const ELEVATED_CARD: OverviewTarget = {
   queue: 'open',

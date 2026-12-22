@@ -25,8 +25,8 @@ import { useMediaQuery } from '@/hooks/use-media-query';
 import { useOverviewScope } from '@/hooks/use-overview-scope';
 import {
   ELEVATED_CARD,
-  OVERVIEW_CARDS,
   OVERVIEW_SCOPES,
+  overviewCards,
   overviewCount,
   overviewFilters,
   type OverviewScope,
@@ -98,16 +98,12 @@ function BulkFinishButton({
   );
 }
 /** How each card of the Resumen looks: the icon and colour of the Stat system, and its line under the number. */
-type CardLook = { icon: ReactNode; color: string; detail: (n: number, scope: OverviewScope) => string };
+type CardLook = { icon: ReactNode; color: string; detail: (n: number) => string };
 const CARD_LOOK: Record<string, CardLook> = {
   unassigned: {
     icon: <Clock3 size={19} />,
     color: 'amber',
-    detail: (n, scope) => {
-      // «Mis tickets» are assigned to me: none of them is waiting for a responsible.
-      if (scope === 'mine') return 'Tus tickets siempre tienen responsable';
-      return n ? 'Esperan un responsable' : 'Todo tiene responsable';
-    },
+    detail: n => (n ? 'Esperan un responsable' : 'Todo tiene responsable'),
   },
   inprogress: { icon: <Inbox size={19} />, color: 'blue', detail: () => 'Con alguien trabajando en ellos' },
   resolved: { icon: <CheckCircle2 size={19} />, color: 'green', detail: () => 'Tickets solucionados' },
@@ -275,6 +271,8 @@ export function InboxView({
     updateTeamFilters(overviewFilters(target, scope, viewerId));
     setSelected([]);
   };
+  // «Mis tickets» has three cards (no «Sin asignar»): the grid then lays out three, not four with a gap.
+  const cards = overviewCards(scope);
   // The pressed tab of a queue without a tab of its own (below); «Prioridad alta» when the list is that link's.
   const extraQueue =
     queue === ELEVATED_CARD.queue && priority === ELEVATED_CARD.priority
@@ -316,14 +314,14 @@ export function InboxView({
             ))}
           </div>
           {/* Each card opens its queue with the same number (lib/overview-cards.ts): a real button over the card. */}
-          <div className="stats">
-            {OVERVIEW_CARDS.map(card => (
+          <div className={cards.length === 3 ? 'stats is-three' : 'stats'}>
+            {cards.map(card => (
               <Stat
                 key={card.queue}
                 label={card.label}
                 value={overviewCount(counts, card, scope)}
                 icon={CARD_LOOK[card.queue].icon}
-                detail={CARD_LOOK[card.queue].detail(overviewCount(counts, card, scope), scope)}
+                detail={CARD_LOOK[card.queue].detail(overviewCount(counts, card, scope))}
                 color={CARD_LOOK[card.queue].color}
                 onClick={() => openOverviewList(card)}
               />

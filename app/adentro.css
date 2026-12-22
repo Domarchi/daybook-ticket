@@ -219,7 +219,7 @@
 
 /* ---- Resumen: alcance, tarjetas que abren su cola y «Prioridad alta» (Dashboard, parte 1) ----
    El alcance es un par de botones con aria-pressed pintados como el control segmentado de Configuración (44 px). Las
-   cuatro tarjetas son enlaces: el borde toma el color de su cifra al pasar. Todo con tokens, en claro y en oscuro. */
+   tarjetas (cuatro, o tres con «Mis tickets») son enlaces: el borde toma el color de su cifra al pasar. Todo con tokens, en claro y en oscuro. */
 .overview-scope {
   display: inline-grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -258,6 +258,19 @@
 .overview-scope > button:focus-visible {
   outline: 2px solid var(--db-focus);
   outline-offset: -3px;
+}
+/* «Mis tickets» no muestra «Sin asignar»: las tres tarjetas llenan la fila en escritorio y, cuando caben dos por fila
+   (tableta y teléfono), la tercera ocupa la fila entera en lugar de quedar sola a media fila. */
+.stats.is-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 1000px) {
+  .stats.is-three {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stats.is-three > :last-child {
+    grid-column: 1 / -1;
+  }
 }
 .stat-card.is-link {
   cursor: pointer;

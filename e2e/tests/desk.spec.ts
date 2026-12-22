@@ -557,6 +557,10 @@ test.describe('the support desk', () => {
       const role = page.locator('#daybook-navigation .db-rail-account__role');
       await expect(role).toHaveText('Admin de empresa (propietario)');
       expect(await role.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      // «Todo el espacio» has the four cards, «Sin asignar» among them.
+      const cardButtons = page.locator('.stats .stat-card-link');
+      await expect(page.locator('.stats').getByRole('button', { name: 'Sin asignar', exact: true })).toBeVisible();
+      await expect(cardButtons).toHaveCount(4);
       const cards: [string, RegExp][] = [
         ['Sin asignar', /^Sin asignar/],
         ['En proceso', /^En proceso/],
@@ -606,22 +610,42 @@ test.describe('the support desk', () => {
       await expect(tabs.getByRole('button', { name: /^Todos/ })).toHaveAttribute('aria-pressed', 'false');
       await expect(listTotal).toHaveText(new RegExp(`^${elevatedTotal} resultados? · `));
 
-      // «Mis tickets»: the owner holds this ticket. Nothing of hers is unassigned; the lists add agent=<her>.
+      // «Mis tickets»: the owner holds this ticket and the lists add agent=<them>. A ticket of one's own always has a
+      // responsible, so there is no «Sin asignar» card: three cards, side by side in one row on the desktop.
       await page.goto('/?view=overview');
       await scope.getByRole('button', { name: 'Mis tickets' }).click();
       await expect(scope.getByRole('button', { name: 'Mis tickets' })).toHaveAttribute('aria-pressed', 'true');
-      await expect(page.locator('.stat-card').filter({ hasText: 'Sin asignar' }).locator('strong')).toHaveText('0');
+      await expect(page.locator('.stats').getByRole('button', { name: 'Sin asignar', exact: true })).toHaveCount(0);
+      await expect(cardButtons).toHaveText(['En proceso', 'Solucionados', 'SLA vencido']);
+      const statCards = page.locator('.stats > .stat-card');
+      const rowTops = await statCards.evaluateAll(els => els.map(el => Math.round(el.getBoundingClientRect().top)));
+      expect(new Set(rowTops).size).toBe(1);
+      const statsBox = (await page.locator('.stats').boundingBox())!;
+      const lastBox = (await statCards.last().boundingBox())!;
+      expect(Math.abs(lastBox.x + lastBox.width - (statsBox.x + statsBox.width))).toBeLessThanOrEqual(1);
       await expect(elevated.getByRole('link', { name: new RegExp(SUBJECT) })).toBeVisible();
       await page.reload();
       await expect(scope.getByRole('button', { name: 'Mis tickets' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.locator('.stats').getByRole('button', { name: 'Sin asignar', exact: true })).toHaveCount(0);
       expect(await openFromCard('En proceso', /^En proceso/)).toBeGreaterThan(0);
       await expect(page.getByRole('link', { name: SUBJECT })).toBeVisible();
-      await openFromCard('Sin asignar', /^Sin asignar/);
 
-      // On a phone: two cards per row, the scope full width, nothing sideways.
+      // On a phone («Mis tickets» stays chosen): two cards in the first row and the third across the whole row, the
+      // scope full width, nothing sideways.
       await page.setViewportSize({ width: 375, height: 812 });
       await page.goto('/?view=overview');
       await expect(elevated).toBeVisible();
+      await expect(statCards).toHaveCount(3);
+      const phoneStats = (await page.locator('.stats').boundingBox())!;
+      const [first, second, third] = await statCards.evaluateAll(els =>
+        els.map(el => {
+          const box = el.getBoundingClientRect();
+          return { top: Math.round(box.top), width: box.width };
+        }),
+      );
+      expect(first.top).toBe(second.top);
+      expect(third.top).toBeGreaterThan(first.top);
+      expect(Math.abs(third.width - phoneStats.width)).toBeLessThanOrEqual(1);
       const mineBox = (await scope.getByRole('button', { name: 'Mis tickets' }).boundingBox())!;
       expect(mineBox.height).toBeGreaterThanOrEqual(44);
       const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
