@@ -548,6 +548,10 @@ test.describe('the support desk', () => {
       await scope.getByRole('button', { name: 'Todo el espacio' }).click();
       await expect(scope.getByRole('button', { name: 'Todo el espacio' })).toHaveAttribute('aria-pressed', 'true');
       await expect(scope.getByRole('button', { name: 'Mis tickets' })).toHaveAttribute('aria-pressed', 'false');
+      // The owner's role reads whole at the foot of the rail (two lines), not «Admin de empresa (…».
+      const role = page.locator('#daybook-navigation .db-rail-account__role');
+      await expect(role).toHaveText('Admin de empresa (propietario)');
+      expect(await role.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       const cards: [string, RegExp][] = [
         ['Sin asignar', /^Sin asignar/],
         ['En proceso', /^En proceso/],

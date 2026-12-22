@@ -51,6 +51,13 @@ test('cada pantalla que muestra el rol usa el rótulo común, y ninguna conserva
   }
 });
 
+test('el rol del pie del riel se lee entero: pasa a dos líneas en lugar de cortarse', () => {
+  // riel.css (@daybook/design) cuts the name and the role with an ellipsis; «Admin de empresa (propietario)» and
+  // «Usuario gestor de su empresa cliente» would read «Admin de empresa (…», close to the admin's label.
+  const css = read('app/globals.css');
+  assert.match(css, /\.sidebar \.db-rail-account__role\{white-space:normal;overflow-wrap:anywhere\}/);
+});
+
 test('la consola del operador no cambia', () => {
   const operator = read('app/operator/page.tsx');
   assert.doesNotMatch(operator, /role-labels|ROLE_LABELS|memberRoleLabel/);
