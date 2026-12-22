@@ -138,7 +138,6 @@ export const CANARY_READS: readonly string[] = [
   'getReminderHealth',
   'getEvolutionFeatures',
   'getSettings',
-  'inboundMailHealth',
   'workspaceDeliveryContext',
   'workspaceBrandByOwner',
   'readLogo',
@@ -159,6 +158,9 @@ export const CANARY_READS: readonly string[] = [
  * que apuntan a ids de A (ticket pedido por A.own1 en la empresa 1 de A y asignado al agente de A, resolución atribuida
  * al agente y a la empresa de A, informe mensual archivado en la empresa de A, alerta dirigida al agente de A), porque
  * varios agregados filtran también por empresa, responsable, solicitante o destinatario de A.
+ * Las de una sola fila por "ownerId" (getAutomationSettings, getEscalationPolicy, getEvolutionFeatures,
+ * getNotificationConfig, workspaceDeliveryContext, workspaceBrandByOwner) detectan la falta del filtro cuando la primera
+ * fila de la tabla no es la de A: el canario siembra B antes que A, pero el orden físico no está garantizado.
  * Clave: lectura. Valor: qué se compara y cómo se calcula lo esperado.
  */
 export const CANARY_EXACT_READS: Record<string, string> = {
@@ -192,6 +194,21 @@ export const CANARY_EXACT_READS: Record<string, string> = {
   getSecurityHealth: 'Conteos por estado de mailOutbox y de inboundMailJobs de A.',
   readDeskSummary:
     'activos, sin_asignar, en_proceso y vencidos de los tickets abiertos (ni solucionados ni cerrados) de A visibles para el actor.',
+  // I-5 (revisión F0b r1): configuration seeded in A and B with different values (seedConfig, crossConfig).
+  getAutomationSettings:
+    'enabled, activatedAt, version y updatedAt de la fila de automationSettings de A (versión 3; la de B es 7). Además, el control positivo: el marcador de A en automationJobHealth.',
+  listServicePolicies:
+    'ids de las servicePolicies de A y el id de su política por defecto; B tiene la suya por defecto y otra para la empresa 1 de A.',
+  getServicePolicy:
+    'Para la empresa 1 de A: id null, override false y sourceScopeKey default (hereda la política por defecto de A). B tiene una política exacta para esa misma empresa de A: si se colara, la respuesta traería su id.',
+  getEscalationPolicy:
+    'enabled, minutos, destinatarios (el admin de A), activatedAt y versión de la fila de escalationSettings de A; la de B tiene otros minutos, versión y su propio admin.',
+  getEvolutionFeatures: 'version de evolutionFeatures de A (1); B tiene las mismas funciones con versión 2.',
+  getNotificationConfig: 'ownerId de la configuración devuelta: debe ser el de A.',
+  workspaceDeliveryContext: 'workspaceId: el id de la organización de A, leído de organizations por su "ownerId".',
+  workspaceBrandByOwner: 'workspaceId: el id de la organización de A, leído de organizations por su "ownerId".',
+  getPushSubscriptionStatus:
+    'subscriptionId de cada persona de A en dos endpoints: en el propio, el id de su suscripción en A (control positivo); en el otro, null, aunque B tiene ahí una suscripción a nombre de esa persona de A.',
 };
 
 const TICKET_RECORD =
@@ -199,9 +216,9 @@ const TICKET_RECORD =
 const ROW_LIST =
   'Devuelve filas completas, no sumas: cada fila de B que se colara trae su marcador en el nombre o el texto, o un id de B que el canario prohíbe.';
 const ONE_ROW_CONFIG =
-  'Configuración o estado de una sola fila por el "ownerId" del actor, sin sumas: una fila de B traería otro valor con su marcador u ownerId, que el canario prohíbe.';
-const UNSEEDED =
-  'Lista o agregado sobre tablas que la prueba no siembra en ningún workspace (automatización, recordatorios de servicio, solicitudes de acceso, trabajos programados, correo entrante): lo esperado es vacío o 0 en A y en B, así que comparar el valor no distinguiría una fuga; queda el texto.';
+  'Una sola fila por el "ownerId" del actor (clave primaria), sin sumas. El canario siembra esa fila en B, con su marcador, ANTES que la de A (seedConfig), y exige el marcador de A (control positivo): sin el filtro, la lectura tomaría la primera fila de la tabla, la de B o la de otro workspace, y fallaría. No lo detectaría solo si la fila de A quedara primera en la tabla, lo que el orden de la siembra evita en la base desechable pero no garantiza.';
+const SEEDED_ROWS =
+  'Devuelve filas completas. El canario siembra una fila con marcador en A (control positivo) y otra en B; y, donde la lectura tiene un segundo filtro (regla, organización, destinatario), la de B apunta al id de A, así que solo el "ownerId" la deja fuera (seedConfig, crossConfig).';
 const textOnly = (reason: string, names: string[]) => names.map(name => [name, reason] as const);
 
 /** F0b: lecturas del canario que solo se comprueban por texto, con su motivo. */
@@ -254,29 +271,14 @@ export const CANARY_TEXT_ONLY_READS: Record<string, string> = Object.fromEntries
     'listServiceContext',
     'listSecurityAudit',
   ]),
-  ...textOnly(ONE_ROW_CONFIG, [
-    'getAutomationSettings',
-    'getServiceReminderConfig',
-    'getServicePolicy',
-    'getEscalationPolicy',
-    'getNotificationConfig',
-    'getEvolutionFeatures',
-    'getSettings',
-    'workspaceDeliveryContext',
-    'workspaceBrandByOwner',
-    'readLogo',
-    'getPushSubscriptionStatus',
-  ]),
-  ...textOnly(UNSEEDED, [
+  ...textOnly(ONE_ROW_CONFIG, ['getServiceReminderConfig', 'getReminderHealth', 'getSettings', 'readLogo']),
+  ...textOnly(SEEDED_ROWS, [
     'listAutomationRules',
     'listAutomationRuleVersions',
     'listTaskTemplates',
     'listAutomationExecutions',
     'listServiceReminders',
-    'listServicePolicies',
     'readAccessRequests',
-    'getReminderHealth',
-    'inboundMailHealth',
   ]),
   [
     'listControlJobs',
@@ -321,6 +323,8 @@ export const CANARY_EXCLUDED: Record<string, string> = {
     'Clase tenant-key: la clave del formulario fija el workspace; su caso «la clave de A solo devuelve A» sigue pendiente en F0b.',
   readInvitation:
     'Busca una invitación por hash de token, sin actor; la aceptación cruzada se prueba en check-commercial-workspaces.',
+  inboundMailHealth:
+    'NO CUBIERTA (I-5, revisión F0b r1): lee inboundMailJobs por "ownerId" y entorno, y la prueba no siembra trabajos de correo entrante en ningún workspace; en A y en B devolvería vacío, así que no podría ver una fuga. El conteo de inboundMailJobs por estado se compara exacto en getSecurityHealth, también vacío. Pendiente en F0c.',
 };
 
 const PENDING_FEATURE =
@@ -634,7 +638,7 @@ export const COVERED_ISOLATION_TESTS: { audit: number; cases: string[]; scope: s
     audit: 7,
     cases: ['ticket-search-and-counts', 'agent-metrics', 'business-export', 'canary-reads'],
     scope:
-      'Búsqueda, conteos, contactos, métricas por agente y exportación del negocio, con el marcador de B; y el canario: cada lectura de CANARY_READS (alertas, informes mensuales, conocimiento, Bita, organización, tareas, relaciones, respuestas guardadas…) como owner, admin, agente, cliente own y manager de A, sin marcador ni ids de B y con el de A. Los agregados de CANARY_EXACT_READS (conteos, departamentos, feed, alertas, métricas, informes, exportación…) se comparan además por valor exacto con lo calculado solo con datos de A.',
+      'Búsqueda, conteos, contactos, métricas por agente y exportación del negocio, con el marcador de B; y el canario: cada lectura de CANARY_READS (alertas, informes mensuales, conocimiento, Bita, organización, tareas, relaciones, respuestas guardadas…) como owner, admin, agente, cliente own y manager de A, sin marcador ni ids de B y con el de A. Los agregados de CANARY_EXACT_READS (conteos, departamentos, feed, alertas, métricas, informes, exportación…) se comparan además por valor exacto con lo calculado solo con datos de A. La configuración, la automatización, las políticas, las solicitudes de acceso, las suscripciones push y los recordatorios de servicio tienen fila de A y de B (seedConfig), y fila de B apuntando a ids de A donde hay un segundo filtro (crossConfig). Las lecturas de una sola fila por ownerId detectan la fuga solo si la primera fila de la tabla no es la de A (B se siembra antes).',
   },
   { audit: 10, cases: ['business-export'], scope: 'Exportación del negocio de A: 0 filas ni archivos de B.' },
   {
@@ -683,7 +687,7 @@ export const PENDING_ISOLATION_TESTS: { audit: number; reason: string }[] = [
   {
     audit: 7,
     reason:
-      'El canario no ejecuta las lecturas de CANARY_EXCLUDED (identidad global, respaldo de plataforma, almacenamiento privado, clave del formulario) ni escrituras con ids de B como marcar alertas leídas; tampoco cruza clientes de la misma empresa en cada lectura.',
+      'El canario no ejecuta las lecturas de CANARY_EXCLUDED (identidad global, respaldo de plataforma, almacenamiento privado, clave del formulario, salud del correo entrante sin trabajos sembrados) y 8 de sus lecturas no tienen control positivo (presencia, progreso, encuesta, entrega de correo, sugerencias y resumen del ticket, destinatarios de avisos y comunicados del portal); tampoco ejecuta escrituras con ids de B como marcar alertas leídas; tampoco cruza clientes de la misma empresa en cada lectura.',
   },
   { audit: 8, reason: 'Correo entrante firmado de A con ticket de B: requiere el flujo de correo entrante completo.' },
   {

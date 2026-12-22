@@ -339,7 +339,8 @@ test('F0b canary: every listed lib read runs as each actor of A, never returns B
   // The list in the manifest is exactly the reads the case declares, in order, and the case really calls each one.
   const declared = [...body.matchAll(/canary\(\s*'([A-Za-z]+)'/g)].map(match => match[1]);
   assert.deepEqual(declared, [...CANARY_READS]);
-  assert.ok(CANARY_READS.length >= 60, `Lecturas del canario: ${CANARY_READS.length}`);
+  // m-3 (revisión F0b r1): the exact number, not a floor. Removing a read means editing this line in the same PR.
+  assert.equal(CANARY_READS.length, 83, `Lecturas del canario: ${CANARY_READS.length}`);
   for (const name of CANARY_READS) assert.match(body, new RegExp(`\\b${name}\\(`), `El canario no llama ${name}`);
   // What stays out is explicit, reasoned and not also claimed as covered.
   for (const [name, reason] of Object.entries(CANARY_EXCLUDED)) {
@@ -364,6 +365,23 @@ test('F0b canary: every listed lib read runs as each actor of A, never returns B
     'ticketOrganization',
     'mailOutbox',
     'evolutionFeatures',
+    // I-5 (revisión F0b r1): the configuration, automation and request tables the base seed leaves empty.
+    'automationSettings',
+    'automationJobHealth',
+    'automationRules',
+    'automationRuleVersions',
+    'taskTemplates',
+    'automationEvents',
+    'automationExecutions',
+    'servicePolicies',
+    'escalationSettings',
+    'accessRequests',
+    'workspaceLogos',
+    'pushSubscriptions',
+    'serviceContextReminders',
+    'serviceContextJobHealth',
+    'notificationJobHealth',
+    'settings',
   ])
     assert.ok(body.includes(`INSERT INTO "${table}"`), `El canario no siembra ${table}`);
   assert.match(body, /createMonthlyReport\(B\.actors\.admin/);
@@ -423,6 +441,73 @@ test('F0b canary: aggregates are compared by exact value, not only by text', () 
     assert.ok(body.includes(needle), `El canario no siembra la fila cruzada de B: ${needle}`);
   assert.match(body, /if \(B\.cross\) await pool\.query\('DELETE FROM tickets WHERE id=\$1 AND "ownerId"=\$2'/);
   assert.match(body, /for \(const row of A\.shapedFrom \?\? \[\]\)/);
+});
+
+test('F0b canary: every read has a positive control and B has rows those reads could leak', () => {
+  // I-5 (revisión F0b r1): a read that returns nothing in A proves nothing. Each call checks A's marker (`sees:`) or
+  // compares the value computed only from A (`exact:`); the only exception is listed here with its reason.
+  const TICKET_SIDE =
+    'Lee algo que cuelga del ticket de A (presencia, progreso, encuesta, entrega, sugerencias, resumen); la prueba solo comprueba que no aparezca B, no que aparezca algo de A. Control positivo pendiente en F0c.';
+  const WITHOUT_POSITIVE_CONTROL: Record<string, string> = {
+    listControlJobs: 'Solo frases y estados; su origen se compara exacto en getMailStatus y getSecurityHealth.',
+    readTicketPresence: TICKET_SIDE,
+    readPublicTicketProgress: TICKET_SIDE,
+    getTicketSatisfaction: TICKET_SIDE,
+    ticketMailDelivery: TICKET_SIDE,
+    readSuggestions: TICKET_SIDE,
+    readRecap: TICKET_SIDE,
+    notificationRecipients:
+      'Destinatarios de avisos de A; la prueba solo comprueba que no aparezca B, no que aparezca alguien de A. Control positivo pendiente en F0c.',
+    portalNotices:
+      'Comunicados vigentes para el actor; la prueba solo comprueba que no aparezca B, no que aparezca uno de A. Control positivo pendiente en F0c.',
+  };
+  const body = caseBody('canary-reads');
+  const calls = body.split(/await canary\(\s*/).slice(1);
+  const unchecked = calls
+    .filter(call => !/\b(sees|exact):/.test(call))
+    .map(call => /^'([A-Za-z]+)'/.exec(call)?.[1])
+    .sort();
+  assert.deepEqual(unchecked, Object.keys(WITHOUT_POSITIVE_CONTROL).sort());
+  // The reads Strange listed as unable to see a leak are now seeded in B (or point at ids of A) and checked in A.
+  for (const name of [
+    'getAutomationSettings',
+    'listAutomationRules',
+    'listAutomationRuleVersions',
+    'listTaskTemplates',
+    'listAutomationExecutions',
+    'listServiceReminders',
+    'listServicePolicies',
+    'getServicePolicy',
+    'getEscalationPolicy',
+    'readAccessRequests',
+    'getReminderHealth',
+    'getEvolutionFeatures',
+    'readLogo',
+    'getPushSubscriptionStatus',
+    'getServiceReminderConfig',
+    'getNotificationConfig',
+    'getSettings',
+    'workspaceDeliveryContext',
+    'workspaceBrandByOwner',
+  ]) {
+    assert.ok(CANARY_READS.includes(name), `${name} debe seguir en el canario`);
+    assert.ok(!/no siembra|vacío o 0 en A y en B/.test(CANARY_TEXT_ONLY_READS[name] ?? ''), name);
+  }
+  // What the canary cannot seed leaves it, with its reason, and is not claimed as covered.
+  assert.ok(CANARY_EXCLUDED.inboundMailHealth, 'inboundMailHealth debe figurar excluida con su motivo');
+  assert.ok(!Object.values(CANARY_TEXT_ONLY_READS).some(reason => /no siembra en ningún workspace/.test(reason)));
+  // Rows of B pointing at ids of A, so the second filter (rule, organization, member, recipient) cannot hide a leak.
+  for (const needle of [
+    'B.canary.crossVersion',
+    'B.canary.crossPolicy',
+    'B.canary.crossRequest',
+    'B.canary.crossPush',
+    'B.canary.crossReminders',
+  ])
+    assert.ok(body.includes(needle), `El canario no siembra la fila cruzada de B: ${needle}`);
+  // One-row reads: B is seeded BEFORE A, so an unfiltered first row is B's (or a third workspace's), never A's.
+  assert.match(body, /await seedConfig\(B\);\s*await seedConfig\(A\);/);
+  assert.match(body, /await plant\(B\);\s*await plant\(A\);/);
 });
 
 test('justifications describe what the code really does', () => {

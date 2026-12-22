@@ -119,7 +119,8 @@ import { getMailStatus, listNotifications } from '../lib/mail.ts';
 import { getNotificationConfig } from '../lib/notification-config.ts';
 import { getReminderHealth } from '../lib/reminders.ts';
 import { getEvolutionFeatures } from '../lib/evolution-features.ts';
-import { inboundMailHealth } from '../lib/inbound-email-jobs.ts';
+import { createLegacyServicePolicySnapshot } from '../lib/sla-policy.ts';
+import { DEFAULT_SETTINGS } from '../lib/types.ts';
 import { workspaceDeliveryContext } from '../lib/workspace-delivery.ts';
 import { workspaceBrandByOwner } from '../lib/brand-identity.ts';
 import { readLogo } from '../lib/brand-logo-store.ts';
@@ -205,6 +206,23 @@ const A = scope('a'),
 const owners = [A.ownerId, B.ownerId];
 /** What the canary-reads case seeds (and the reads it runs may add), in an order its foreign keys allow deleting. */
 const CANARY_TABLES = [
+  // I-5 (revisión F0b r1): configuration, automation and request rows of seedConfig and crossConfig.
+  'automationExecutions',
+  'automationEvents',
+  'automationRuleVersions',
+  'automationRules',
+  'taskTemplates',
+  'automationSettings',
+  'automationJobHealth',
+  'servicePolicies',
+  'escalationSettings',
+  'accessRequests',
+  'workspaceLogos',
+  'pushSubscriptions',
+  'serviceContextReminders',
+  'serviceContextJobHealth',
+  'notificationJobHealth',
+  'settings',
   'ticketFollowers',
   'ticketAssetLinks',
   'ticketFulfillment',
@@ -1179,9 +1197,10 @@ try {
         requestType: randomUUID(),
         mails: everyone.map(() => randomUUID()),
       };
-      // The functions these reads need are on (the routes check them; some lib reads check them too).
+      // The functions these reads need are on (the routes check them; some lib reads check them too). The same
+      // features in A and B, so each has its own version: getEvolutionFeatures compares A's by exact value.
       await pool.query(
-        'INSERT INTO "evolutionFeatures"("ownerId","featuresJson",version,"updatedAt") VALUES($1,$2,1,$3)',
+        'INSERT INTO "evolutionFeatures"("ownerId","featuresJson",version,"updatedAt") VALUES($1,$2,$3,$4)',
         [
           s.ownerId,
           JSON.stringify({
@@ -1191,6 +1210,7 @@ try {
             automation: true,
             knowledge: true,
           }),
+          s === B ? 2 : 1,
           now,
         ],
       );
@@ -1252,9 +1272,212 @@ try {
         [ticket, s.ownerId, `${s.marker} entrega`, now],
       );
     };
+    // I-5 (revisión F0b r1): the configuration, automation and request reads had no row of B to leak.
+    const OWN_PUSH = 'https://push.example.test/qa-canary-own',
+      CROSS_PUSH = 'https://push.example.test/qa-canary-cross';
+    const policy = createLegacyServicePolicySnapshot(DEFAULT_SETTINGS.slaHours);
+    const insertVersion =
+      'INSERT INTO "automationRuleVersions"(id,"ownerId","ruleId",version,"snapshotJson","changedByMemberId","createdAt") VALUES($1,$2,$3,$4,$5,$6,$7)';
+    const insertPolicy =
+      'INSERT INTO "servicePolicies"(id,"ownerId","scopeKey","customerCompanyId","calendarJson","slaHoursJson",version,"createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8)';
+    const insertRequest =
+      'INSERT INTO "accessRequests"(id,"ownerId","organizationId",source,"externalId",name,"companyName",status,"createdAt","updatedAt") VALUES($1,$2,$3,\'form\',$4,$5,$6,\'pending\',$7,$7)';
+    const insertPush =
+      'INSERT INTO "pushSubscriptions"(id,"ownerId","memberId",endpoint,p256dh,auth,active,"createdAt","updatedAt") VALUES($1,$2,$3,$4,\'qa-canary\',\'qa-canary\',true,$5,$5)';
+    const insertReminder =
+      'INSERT INTO "serviceContextReminders"(id,"ownerId","companyId","recipientMemberId","entityKind","entityId","entityName","dateValue",stage,"activationAt","createdAt") VALUES($1,$2,$3,$4,\'asset\',$5,$6,$7,7,$8,$8)';
+    /**
+     * One row per workspace in each table the base seed leaves empty, with the workspace's marker or a value only it
+     * has (version 7 in B, 3 in A). Called for B BEFORE A: a one-row read by the "ownerId" primary key that lost its
+     * filter takes the first row of the table, which is then B's (or a third workspace's, never A's in a disposable
+     * database), and the positive control on A's marker or value fails.
+     */
+    const seedConfig = async s => {
+      const admin = s.actors.admin.member.id,
+        agent = s.actors.agent.member.id,
+        mark = s === B ? 7 : 3;
+      Object.assign(s.canary, {
+        automationRule: randomUUID(),
+        ruleVersion: randomUUID(),
+        template: randomUUID(),
+        automationEvent: randomUUID(),
+        execution: randomUUID(),
+        policy: randomUUID(),
+        request: randomUUID(),
+        push: everyone.map(() => randomUUID()),
+        reminders: staff.map(() => randomUUID()),
+      });
+      await pool.query('INSERT INTO "settings"("ownerId",data) VALUES($1,$2)', [
+        s.ownerId,
+        JSON.stringify({ brandName: `${s.marker} marca` }),
+      ]);
+      await pool.query(
+        'INSERT INTO "automationSettings"("ownerId",enabled,"activatedAt",version,"updatedAt") VALUES($1,false,NULL,$2,$3)',
+        [s.ownerId, mark, now],
+      );
+      await pool.query(
+        'INSERT INTO "automationJobHealth"("ownerId","lastErrorCode","processedEvents","updatedAt") VALUES($1,$2,$3,$4)',
+        [s.ownerId, `${s.marker} automatización`, mark, now],
+      );
+      // Disabled: no event of the case may trigger it. Its conditions take the schema defaults.
+      await pool.query(
+        'INSERT INTO "automationRules"(id,"ownerId",name,"conditionsJson","actionsJson","referencesHash",enabled,position,version,archived,"enabledAt","updatedByMemberId","createdAt","updatedAt") VALUES($1,$2,$3,\'{}\',$4,\'qa-canary\',false,0,1,false,NULL,$5,$6,$6)',
+        [
+          s.canary.automationRule,
+          s.ownerId,
+          `${s.marker} regla`,
+          JSON.stringify({ department: `${s.marker} depto` }),
+          admin,
+          now,
+        ],
+      );
+      await pool.query(insertVersion, [
+        s.canary.ruleVersion,
+        s.ownerId,
+        s.canary.automationRule,
+        1,
+        JSON.stringify({ name: `${s.marker} regla v1` }),
+        admin,
+        now,
+      ]);
+      await pool.query(
+        'INSERT INTO "taskTemplates"(id,"ownerId",name,"itemsJson",version,archived,"updatedByMemberId","createdAt","updatedAt") VALUES($1,$2,$3,$4,1,false,$5,$6,$6)',
+        [
+          s.canary.template,
+          s.ownerId,
+          `${s.marker} plantilla`,
+          JSON.stringify([{ title: `${s.marker} paso` }]),
+          admin,
+          now,
+        ],
+      );
+      // Already processed ('done'): nothing picks it up.
+      await pool.query(
+        'INSERT INTO "automationEvents"(id,"ownerId","ticketId","operationKey","eventKind","actorMemberId","requestHash","activationVersion",status,"nextAttemptAt","createdAt","updatedAt") VALUES($1,$2,$3,$4,\'ticket_created\',$5,\'qa-canary\',1,\'done\',$6,$6,$6)',
+        [s.canary.automationEvent, s.ownerId, s.tickets.own1, `qa-canary:${s.marker}`, agent, now],
+      );
+      await pool.query(
+        'INSERT INTO "automationExecutions"(id,"ownerId","eventId","ticketId","ruleId","ruleKey","ruleVersion","ruleName",status,"summaryJson","createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,\'qa-canary\',1,$6,\'applied\',$7,$8,$8)',
+        [
+          s.canary.execution,
+          s.ownerId,
+          s.canary.automationEvent,
+          s.tickets.own1,
+          s.canary.automationRule,
+          `${s.marker} regla`,
+          JSON.stringify({ note: `${s.marker} resumen` }),
+          now,
+        ],
+      );
+      await pool.query(insertPolicy, [
+        s.canary.policy,
+        s.ownerId,
+        'default',
+        null,
+        JSON.stringify(policy.calendar),
+        JSON.stringify(policy.slaHours),
+        mark,
+        now,
+      ]);
+      // Disabled; each workspace has its own minutes, version and recipient (its admin).
+      await pool.query(
+        'INSERT INTO "escalationSettings"("ownerId",enabled,"unansweredMinutes","overdueMinutes","recipientMemberIdsJson","activatedAt",version,"updatedAt") VALUES($1,false,$2,$3,$4,NULL,$5,$6)',
+        [s.ownerId, 60 * mark, 10 * mark, JSON.stringify([admin]), mark, now],
+      );
+      await pool.query(insertRequest, [
+        s.canary.request,
+        s.ownerId,
+        s.organizationId,
+        randomUUID(),
+        `${s.marker} solicitud`,
+        `${s.marker} empresa solicitada`,
+        now,
+      ]);
+      // readLogo returns the stored text as is; no read of the case decodes it (the brand is not corporate).
+      await pool.query(
+        'INSERT INTO "workspaceLogos"("ownerId",data,bytes,width,height,hash,"createdAt","updatedAt") VALUES($1,$2,1,1,1,$3,$4,$4)',
+        [s.ownerId, `${s.marker} logo`, `qa-canary-${s.label}`, now],
+      );
+      for (const [index, key] of everyone.entries())
+        await pool.query(insertPush, [s.canary.push[index], s.ownerId, s.actors[key].member.id, OWN_PUSH, now]);
+      for (const [index, key] of staff.entries())
+        await pool.query(insertReminder, [
+          s.canary.reminders[index],
+          s.ownerId,
+          s.companies[0],
+          s.actors[key].member.id,
+          s.asset,
+          `${s.marker} recordatorio`,
+          now.slice(0, 10),
+          now,
+        ]);
+      await pool.query('INSERT INTO "serviceContextJobHealth"("ownerId","lastErrorCode") VALUES($1,$2)', [
+        s.ownerId,
+        `${s.marker} recordatorios de servicio`,
+      ]);
+      await pool.query('INSERT INTO "notificationJobHealth"("ownerId","lastErrorCode") VALUES($1,$2)', [
+        s.ownerId,
+        `${s.marker} recordatorios`,
+      ]);
+    };
+    /**
+     * Rows of B that point at ids of A, for the reads with a second filter that would hide a leak on its own: a version
+     * of A's rule, a policy for A's first company, a request filed under A's organization, push subscriptions and
+     * service reminders of A's people. Each carries B's marker or a forbidden id of B.
+     */
+    const crossConfig = async () => {
+      B.canary.crossVersion = randomUUID();
+      await pool.query(insertVersion, [
+        B.canary.crossVersion,
+        B.ownerId,
+        A.canary.automationRule,
+        2,
+        JSON.stringify({ name: `${B.marker} versión cruzada` }),
+        B.actors.admin.member.id,
+        now,
+      ]);
+      B.canary.crossPolicy = randomUUID();
+      await pool.query(insertPolicy, [
+        B.canary.crossPolicy,
+        B.ownerId,
+        A.companies[0],
+        A.companies[0],
+        JSON.stringify(policy.calendar),
+        JSON.stringify(policy.slaHours),
+        1,
+        now,
+      ]);
+      B.canary.crossRequest = randomUUID();
+      await pool.query(insertRequest, [
+        B.canary.crossRequest,
+        B.ownerId,
+        A.organizationId,
+        randomUUID(),
+        `${B.marker} solicitud cruzada`,
+        `${B.marker} empresa cruzada`,
+        now,
+      ]);
+      B.canary.crossPush = everyone.map(() => randomUUID());
+      for (const [index, key] of everyone.entries())
+        await pool.query(insertPush, [B.canary.crossPush[index], B.ownerId, A.actors[key].member.id, CROSS_PUSH, now]);
+      B.canary.crossReminders = staff.map(() => randomUUID());
+      for (const [index, key] of staff.entries())
+        await pool.query(insertReminder, [
+          B.canary.crossReminders[index],
+          B.ownerId,
+          B.companies[0],
+          A.actors[key].member.id,
+          B.asset,
+          `${B.marker} recordatorio cruzado`,
+          now.slice(0, 10),
+          now,
+        ]);
+    };
     try {
-      await plant(A);
       await plant(B);
+      await plant(A);
+      await seedConfig(B);
+      await seedConfig(A);
       await shapeA();
       A.resolved = await resolveOwn2(A, {
         actor: A.actors.agent.member.id,
@@ -1263,6 +1486,7 @@ try {
         score: 5,
       });
       await crossB();
+      await crossConfig();
       A.report = await createMonthlyReport(A.actors.admin, monthly(A));
       B.report = await createMonthlyReport(B.actors.admin, monthly(B));
       const forbidden = [
@@ -1288,6 +1512,20 @@ try {
         B.canary.crossMail,
         B.resolved.outcome,
         B.resolved.survey,
+        B.canary.automationRule,
+        B.canary.ruleVersion,
+        B.canary.template,
+        B.canary.automationEvent,
+        B.canary.execution,
+        B.canary.policy,
+        B.canary.request,
+        ...B.canary.push,
+        ...B.canary.reminders,
+        B.canary.crossVersion,
+        B.canary.crossPolicy,
+        B.canary.crossRequest,
+        ...B.canary.crossPush,
+        ...B.canary.crossReminders,
       ];
       const ran = [];
       /**
@@ -1752,13 +1990,38 @@ try {
       );
 
       // Automation.
-      await canary('getAutomationSettings', admins, actor => getAutomationSettings(actor), { refused: notAdmins });
-      await canary('listAutomationRules', admins, actor => listAutomationRules(actor), { refused: notAdmins });
-      await canary('listAutomationRuleVersions', admins, actor => listAutomationRuleVersions(actor, randomUUID()), {
+      // Each one-row read is compared by value with A's row; B's has another version (seedConfig).
+      const SETTINGS_FIELDS = ['enabled', 'activatedAt', 'version', 'updatedAt'];
+      await canary('getAutomationSettings', admins, actor => getAutomationSettings(actor), {
+        sees: admins,
+        refused: notAdmins,
+        exact: {
+          expected: async () =>
+            pick(
+              (
+                await rowsOf(
+                  'SELECT enabled,"activatedAt",version,"updatedAt" FROM "automationSettings" WHERE "ownerId"=$1',
+                )
+              )[0],
+              SETTINGS_FIELDS,
+            ),
+          actual: result => pick(result.settings, SETTINGS_FIELDS),
+        },
+      });
+      await canary('listAutomationRules', admins, actor => listAutomationRules(actor), {
+        sees: admins,
         refused: notAdmins,
       });
-      await canary('listTaskTemplates', staff, actor => listTaskTemplates(actor), { refused: clients });
+      // A's rule, which also has a version of B pointing at it (crossConfig).
+      await canary(
+        'listAutomationRuleVersions',
+        admins,
+        actor => listAutomationRuleVersions(actor, A.canary.automationRule),
+        { sees: admins, refused: notAdmins },
+      );
+      await canary('listTaskTemplates', staff, actor => listTaskTemplates(actor), { sees: staff, refused: clients });
       await canary('listAutomationExecutions', admins, actor => listAutomationExecutions(actor), {
+        sees: admins,
         refused: notAdmins,
       });
 
@@ -1836,24 +2099,74 @@ try {
         sees: staff,
         refused: clients,
       });
-      await canary('getServiceReminderConfig', staff, actor => getServiceReminderConfig(actor), { refused: clients });
+      await canary('getServiceReminderConfig', staff, actor => getServiceReminderConfig(actor), {
+        sees: staff,
+        refused: clients,
+      });
+      // Each person of A has a reminder of A and one of B addressed to them (crossConfig).
       await canary('listServiceReminders', staff, actor => listServiceReminders(actor, new URLSearchParams()), {
+        sees: staff,
         refused: clients,
       });
       await canary('listServicePolicies', admins, actor => database.transaction(tx => listServicePolicies(tx, actor)), {
         refused: notAdmins,
+        exact: {
+          expected: async () => {
+            const rows = await rowsOf('SELECT id,"scopeKey" FROM "servicePolicies" WHERE "ownerId"=$1');
+            return {
+              ids: rows.map(row => row.id).sort(),
+              defaultId: rows.find(row => row.scopeKey === 'default')?.id ?? null,
+            };
+          },
+          actual: list => ({ ids: list.policies.map(item => item.id).sort(), defaultId: list.defaultPolicy.id }),
+        },
       });
+      // A has only its default policy, so its first company inherits it; B has an exact one for that company.
       await canary(
         'getServicePolicy',
         admins,
         actor => database.transaction(tx => getServicePolicy(tx, actor, A.companies[0])),
-        { refused: notAdmins },
+        {
+          refused: notAdmins,
+          exact: {
+            expected: async () => {
+              const rows = await rowsOf(
+                'SELECT "scopeKey" FROM "servicePolicies" WHERE "ownerId"=$1 AND "scopeKey"=ANY($2::text[])',
+                [A.ownerId, [A.companies[0], 'default']],
+              );
+              assert.deepEqual(
+                rows.map(row => row.scopeKey),
+                ['default'],
+                'A solo tiene su política por defecto',
+              );
+              return { id: null, override: false, sourceScopeKey: 'default' };
+            },
+            actual: view => pick(view, ['id', 'override', 'sourceScopeKey']),
+          },
+        },
       );
+      const ESCALATION_FIELDS = [
+        'enabled',
+        'unansweredMinutes',
+        'overdueMinutes',
+        'recipientMemberIds',
+        'activatedAt',
+        'version',
+      ];
       await canary(
         'getEscalationPolicy',
         admins,
         actor => inTransaction(actor, (tx, fresh) => getEscalationPolicy(tx, requireAdmin(fresh).ownerId)),
-        { refused: notAdmins },
+        {
+          refused: notAdmins,
+          exact: {
+            expected: async () => {
+              const [row] = await rowsOf('SELECT * FROM "escalationSettings" WHERE "ownerId"=$1');
+              return pick({ ...row, recipientMemberIds: JSON.parse(row.recipientMemberIdsJson) }, ESCALATION_FIELDS);
+            },
+            actual: policy => pick(policy, ESCALATION_FIELDS),
+          },
+        },
       );
 
       // Security, access requests and classification.
@@ -1878,7 +2191,11 @@ try {
           actual: health => ({ mail: statusesOf(health.mail), inbound: statusesOf(health.inbound) }),
         },
       });
-      await canary('readAccessRequests', admins, actor => readAccessRequests(actor), { refused: notAdmins });
+      // A's request, and one of B filed under A's organization (crossConfig).
+      await canary('readAccessRequests', admins, actor => readAccessRequests(actor), {
+        sees: admins,
+        refused: notAdmins,
+      });
       await canary('previewUnclassified', admins, actor => previewUnclassified(actor), {
         sees: admins,
         refused: notAdmins,
@@ -1904,16 +2221,57 @@ try {
           actual: list => list.map(item => item.id).sort(),
         },
       });
-      await canary('getNotificationConfig', staff, actor => getNotificationConfig(actor.ownerId));
-      await canary('getReminderHealth', staff, actor => getReminderHealth(actor.ownerId));
-      await canary('getEvolutionFeatures', everyone, actor => getEvolutionFeatures(actor.ownerId));
-      await canary('getSettings', everyone, actor => getSettings(actor.ownerId));
-      await canary('inboundMailHealth', staff, actor => inboundMailHealth(database, actor.ownerId));
-      await canary('workspaceDeliveryContext', everyone, actor => workspaceDeliveryContext(database, actor.ownerId));
-      await canary('workspaceBrandByOwner', everyone, actor => workspaceBrandByOwner(database, actor.ownerId));
-      await canary('readLogo', everyone, actor => readLogo(actor.ownerId));
-      await canary('getPushSubscriptionStatus', everyone, actor =>
-        getPushSubscriptionStatus(actor, 'https://push.example.test/qa-canary'),
+      // The configuration carries the ownerId it belongs to.
+      await canary('getNotificationConfig', staff, actor => getNotificationConfig(actor.ownerId), {
+        exact: {
+          expected: () => ({ ownerId: A.ownerId }),
+          actual: config => ({ ownerId: config.ownerId }),
+        },
+      });
+      await canary('getReminderHealth', staff, actor => getReminderHealth(actor.ownerId), { sees: staff });
+      await canary('getEvolutionFeatures', everyone, actor => getEvolutionFeatures(actor.ownerId), {
+        exact: {
+          expected: async () => ({
+            version: (await rowsOf('SELECT version FROM "evolutionFeatures" WHERE "ownerId"=$1'))[0].version,
+          }),
+          actual: features => ({ version: features.version }),
+        },
+      });
+      await canary('getSettings', everyone, actor => getSettings(actor.ownerId), { sees: everyone });
+      const workspaceOfA = async () => ({
+        workspaceId: (await rowsOf('SELECT id FROM organizations WHERE "ownerId"=$1'))[0].id,
+      });
+      await canary('workspaceDeliveryContext', everyone, actor => workspaceDeliveryContext(database, actor.ownerId), {
+        exact: { expected: workspaceOfA, actual: context => ({ workspaceId: context.workspaceId }) },
+      });
+      await canary('workspaceBrandByOwner', everyone, actor => workspaceBrandByOwner(database, actor.ownerId), {
+        exact: { expected: workspaceOfA, actual: brand => ({ workspaceId: brand.workspaceId }) },
+      });
+      await canary('readLogo', everyone, actor => readLogo(actor.ownerId), { sees: everyone });
+      // Each person of A has a subscription of A on one endpoint, and one of B on another endpoint (crossConfig).
+      const subscriptionOf = async (actor, endpoint) =>
+        (
+          await rowsOf(
+            'SELECT id FROM "pushSubscriptions" WHERE "ownerId"=$1 AND "memberId"=$2 AND endpoint=$3 AND active',
+            [A.ownerId, actor.member.id, endpoint],
+          )
+        )[0]?.id ?? null;
+      await canary(
+        'getPushSubscriptionStatus',
+        everyone,
+        async actor => ({
+          own: await getPushSubscriptionStatus(actor, OWN_PUSH),
+          cross: await getPushSubscriptionStatus(actor, CROSS_PUSH),
+        }),
+        {
+          exact: {
+            expected: async actor => ({
+              own: await subscriptionOf(actor, OWN_PUSH),
+              cross: await subscriptionOf(actor, CROSS_PUSH),
+            }),
+            actual: status => ({ own: status.own.subscriptionId, cross: status.cross.subscriptionId }),
+          },
+        },
       );
 
       // Bita (assistant) reads: the desk summary, suggestions and recap of a ticket.
