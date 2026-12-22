@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import type { MailStatus, Member, MemberRole, Workspace } from '../lib/types';
+import { COMPANY_MANAGER_LABEL, memberRoleLabel, ROLE_LABELS } from '../lib/role-labels';
 import './access-panel.css';
 import './admin-lists.css';
 import { CompaniesPanel, MemberCompanyEditor } from './team-tools';
@@ -40,12 +41,8 @@ import {
   type InviteDraft,
 } from '../lib/verification-resume';
 
-export const ROLE_LABELS: Record<MemberRole, string> = {
-  owner: 'Propietario',
-  admin: 'Administrador',
-  agent: 'Agente',
-  client: 'Cliente',
-};
+// F7: one vocabulary for every screen that shows a role (lib/role-labels.ts).
+export { ROLE_LABELS };
 const shortDateTime = (iso: string) => formatDateTime(iso, 'compact');
 const MEMBER_STATUS = { invited: 'Invitación pendiente', active: 'Activo', revoked: 'Acceso revocado' };
 type Run = (action: () => Promise<unknown>, message: string, undo?: { run: () => void }) => Promise<boolean>;
@@ -426,14 +423,17 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
               )}
               <div className="access-role-help">
                 <p>
-                  <strong>Cliente:</strong> crea tickets y consulta los permitidos según su acceso.
+                  <strong>{ROLE_LABELS.client}:</strong> crea tickets y consulta los permitidos según su acceso.
                 </p>
                 <p>
-                  <strong>Agente:</strong> atiende la bandeja compartida.
+                  <strong>{COMPANY_MANAGER_LABEL}:</strong> además ve los tickets de toda su empresa.
+                </p>
+                <p>
+                  <strong>{ROLE_LABELS.agent}:</strong> atiende la bandeja compartida.
                 </p>
                 {isOwner && (
                   <p>
-                    <strong>Administrador:</strong> además gestiona accesos y configuración.
+                    <strong>{ROLE_LABELS.admin}:</strong> además gestiona accesos y configuración.
                   </p>
                 )}
               </div>
@@ -536,7 +536,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
             >
               <option value="all">Todas las personas</option>
               <option value="staff">Equipo</option>
-              <option value="client">Clientes</option>
+              <option value="client">Usuarios</option>
               <option value="invited">Invitaciones pendientes</option>
             </select>
           </div>
@@ -583,7 +583,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                     <td data-label="Rol">
                       <span className="access-role">
                         <ShieldCheck size={14} aria-hidden="true" />
-                        {ROLE_LABELS[member.role]}
+                        {memberRoleLabel(member)}
                       </span>
                     </td>
                     <td data-label="Empresa">
@@ -621,7 +621,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                           </span>
                         </button>
                       ) : member.role === 'owner' ? (
-                        <span className="access-protected">Propietario</span>
+                        <span className="access-protected">{ROLE_LABELS.owner}</span>
                       ) : null}
                     </td>
                   </tr>

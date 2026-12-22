@@ -4,7 +4,7 @@ import { workspaceHome } from '@/lib/workspace-model';
 import { LifeBuoy, LogOut } from 'lucide-react';
 import { useEffect } from 'react';
 import { type Workspace } from '../../lib/types';
-import { ROLE_LABELS } from '../access-panel';
+import { memberRoleLabel } from '../../lib/role-labels';
 import { ThemeChoice, type ThemePreference } from '../evolution-controls';
 import { MyAvailabilityPanel } from '../operations-settings';
 import { SecurityCenter, SecurityHealthPanel } from '../security-center';
@@ -82,7 +82,7 @@ export function AccountView({
           </div>
           <div>
             <dt>Rol</dt>
-            <dd>{ROLE_LABELS[viewer.role]}</dd>
+            <dd>{memberRoleLabel(viewer)}</dd>
           </div>
         </dl>
       </section>

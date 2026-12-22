@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { type Workspace } from '../../lib/types';
-import { ROLE_LABELS } from '../access-panel';
+import { memberRoleLabel } from '../../lib/role-labels';
 import Brand from '../brand';
 import Link from 'next/link';
 import { cloneElement, useEffect, useRef, type ReactElement, type ReactNode } from 'react';
@@ -257,7 +257,7 @@ export function Sidebar({
           <span className="db-rail-account__text">
             <strong className="db-rail-account__name">{viewerName}</strong>
             <small className="db-rail-account__role">
-              {data.viewer ? ROLE_LABELS[data.viewer.role] : 'Preparando acceso'}
+              {data.viewer ? memberRoleLabel(data.viewer) : 'Preparando acceso'}
             </small>
           </span>
           {data.viewer && <ThemeCycleButton theme={theme} onChoose={onChooseTheme} />}

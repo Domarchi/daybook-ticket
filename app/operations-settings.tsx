@@ -23,6 +23,7 @@ import type { ServiceCalendar } from '@/lib/sla-policy';
 import type { AssignmentRule } from '@/lib/automatic-assignment';
 import type { AgentAvailability } from '@/lib/assignment-rules';
 import { ClientRequestError } from '@/lib/client-request';
+import { ROLE_LABELS } from '@/lib/role-labels';
 import { ConfirmDialog } from './desk-parts/shared';
 import './operations-settings.css';
 import { EmptyState, SkeletonList } from './estados';
@@ -933,13 +934,7 @@ function RuleEditor({
                   <span>
                     <strong>{member.name}</strong>
                     <small>
-                      {active
-                        ? member.role === 'owner'
-                          ? 'Propietario'
-                          : member.role === 'admin'
-                            ? 'Administrador'
-                            : 'Agente'
-                        : 'Sin acceso activo · quítalo para activar la regla'}
+                      {active ? ROLE_LABELS[member.role] : 'Sin acceso activo · quítalo para activar la regla'}
                     </small>
                   </span>
                 </label>
