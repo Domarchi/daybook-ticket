@@ -583,10 +583,19 @@ test.describe('the support desk', () => {
       const elevatedTotal = Number((await showAll.innerText()).match(/\d+/)?.[0]);
       expect(elevatedTotal).toBeGreaterThan(0);
       await showAll.click();
-      await expect(tabs.getByRole('button', { name: /^Activos/ })).toHaveAttribute('aria-pressed', 'true');
+      // The pressed tab is that list, with the same number as the link and the list (not «Activos» with all of them).
+      const elevatedTab = tabs.getByRole('button', { name: /^Prioridad alta/ });
+      await expect(elevatedTab).toHaveAttribute('aria-pressed', 'true');
+      await expect(elevatedTab.locator('span')).toHaveText(String(elevatedTotal));
+      await expect(tabs.getByRole('button', { name: /^Activos/ })).toHaveCount(0);
       await expect(page.getByLabel('Filtrar por prioridad')).toHaveValue('elevated');
       await expect(listTotal).toHaveText(new RegExp(`^${elevatedTotal} resultados? · `));
       await expect(page.getByRole('link', { name: SUBJECT })).toBeVisible();
+      // A reload keeps the same list: no «Todos» with «Alta o urgente», which would bring in solved and closed tickets.
+      await page.reload();
+      await expect(elevatedTab).toHaveAttribute('aria-pressed', 'true');
+      await expect(tabs.getByRole('button', { name: /^Todos/ })).toHaveAttribute('aria-pressed', 'false');
+      await expect(listTotal).toHaveText(new RegExp(`^${elevatedTotal} resultados? · `));
 
       // «Mis tickets»: the owner holds this ticket. Nothing of hers is unassigned; the lists add agent=<her>.
       await page.goto('/?view=overview');

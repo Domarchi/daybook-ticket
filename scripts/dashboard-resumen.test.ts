@@ -14,6 +14,7 @@ import {
 } from '../lib/overview-cards';
 import { isTicketQueue } from '../lib/ticket-status';
 import { isTicketPriorityFilter } from '../lib/ticket-search-query';
+import { normalizeTeamFilters } from '../hooks/use-team-filters';
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const counts = {
@@ -76,6 +77,26 @@ test('el clic deja solo los filtros de la cola: la lista no arrastra filtros gua
   });
   assert.ok(isTicketPriorityFilter(elevated.priority));
   assert.equal(overviewFilters(ELEVATED_CARD, 'mine', 'member-1').agent, 'member-1');
+});
+
+test('«Ver N tickets en la bandeja»: la pestaña marcada es «Prioridad alta» y sobrevive a la recarga', () => {
+  // After a reload the list is still «Prioridad alta» (active only), never «Todos» with «Alta o urgente», which would
+  // add solved and closed tickets. Only with priority=elevated: an «open» queue saved alone is the old three-state
+  // view and still falls back to «Todos».
+  const elevated = overviewFilters(ELEVATED_CARD, 'all', 'member-1');
+  assert.deepEqual(normalizeTeamFilters(JSON.parse(JSON.stringify(elevated))), elevated);
+  assert.equal(normalizeTeamFilters({ queue: 'open' }).queue, 'all');
+  assert.equal(normalizeTeamFilters({ queue: 'open', priority: 'high' }).queue, 'all');
+  assert.equal(normalizeTeamFilters({ queue: 'pending', priority: 'elevated' }).queue, 'all');
+  // The pressed tab names that list and counts it like every other tab (the whole reach, before other filters):
+  // the same number as the «Prioridad alta» of «Todo el espacio».
+  const inbox = read('app/desk-parts/inbox-view.tsx');
+  assert.match(inbox, /const ELEVATED_TAB = \{ label: 'Prioridad alta', count: 'elevated' \};/);
+  assert.match(
+    inbox,
+    /const extraQueue =\s*queue === ELEVATED_CARD\.queue && priority === ELEVATED_CARD\.priority\s*\? ELEVATED_TAB\s*: Object\.hasOwn\(EXTRA_QUEUES, queue\)\s*\? EXTRA_QUEUES\[queue\]\s*: null;/,
+  );
+  assert.match(inbox, /<Cifra value=\{counts\[extraQueue\.count\] \?\? 0\} \/>/);
 });
 
 test('el alcance tiene dos opciones; «Mi equipo» queda para F4', () => {

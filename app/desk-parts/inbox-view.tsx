@@ -122,6 +122,11 @@ const EXTRA_QUEUES: Record<string, { label: string; count: string }> = {
   overdue: { label: 'SLA vencido', count: 'overdue' },
   open: { label: 'Activos', count: 'active' },
 };
+/**
+ * «Ver N tickets en la bandeja» opens «Activos» with «Alta o urgente»: the pressed tab names that list and counts it
+ * like the other tabs (the whole reach, before any other filter), so it matches the link of «Todo el espacio».
+ */
+const ELEVATED_TAB = { label: 'Prioridad alta', count: 'elevated' };
 const SCOPE_ICONS: Record<OverviewScope, ReactNode> = {
   mine: <UserRound size={16} aria-hidden="true" />,
   all: <Users size={16} aria-hidden="true" />,
@@ -270,6 +275,13 @@ export function InboxView({
     updateTeamFilters(overviewFilters(target, scope, viewerId));
     setSelected([]);
   };
+  // The pressed tab of a queue without a tab of its own (below); «Prioridad alta» when the list is that link's.
+  const extraQueue =
+    queue === ELEVATED_CARD.queue && priority === ELEVATED_CARD.priority
+      ? ELEVATED_TAB
+      : Object.hasOwn(EXTRA_QUEUES, queue)
+        ? EXTRA_QUEUES[queue]
+        : null;
   return (
     <>
       <div className="page-heading">
@@ -379,11 +391,11 @@ export function InboxView({
               ))}
               {/* Queues without a tab of their own, reached from the rail or the Resumen («Activos» is the link of
                   «Prioridad alta»): shown pressed while they are the list. */}
-              {Object.hasOwn(EXTRA_QUEUES, queue) && (
+              {extraQueue && (
                 <button className="active" aria-pressed="true">
-                  {EXTRA_QUEUES[queue].label}
+                  {extraQueue.label}
                   <span>
-                    <Cifra value={counts[EXTRA_QUEUES[queue].count] ?? 0} />
+                    <Cifra value={counts[extraQueue.count] ?? 0} />
                   </span>
                 </button>
               )}
