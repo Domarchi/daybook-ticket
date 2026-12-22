@@ -18,7 +18,14 @@ import {
   type WorkspaceData,
 } from '@/data';
 import { EquipmentTile } from '@/features/equipment-icon';
-import { ACCESS_LABELS, ROLE_LABELS, accessState, canManage } from '@/features/people/model';
+import {
+  ACCESS_LABELS,
+  COMPANY_MANAGER_LABEL,
+  ROLE_LABELS,
+  accessState,
+  canManage,
+  memberRoleLabel,
+} from '@/features/people/model';
 import { Cancelled, useSensitive } from '@/features/reauth';
 import { ago } from '@/format/time';
 import { brand, radius, space, useTheme } from '@/theme';
@@ -159,7 +166,7 @@ function PersonScreen({ data }: { data: WorkspaceData }) {
   return (
     <Screen
       edges={['top', 'left', 'right', 'bottom']}
-      top={<Header title={member.role === 'client' ? 'Cliente' : 'Equipo'} />}
+      top={<Header title={member.role === 'client' ? ROLE_LABELS.client : 'Equipo'} />}
     >
       <Hero>
         <View style={styles.who}>
@@ -172,8 +179,13 @@ function PersonScreen({ data }: { data: WorkspaceData }) {
               {member.email}
             </Txt>
             <Txt variant="meta" style={{ color: brand.creamMuted }}>
-              {member.role === 'client' ? (company ?? 'Sin empresa') : ROLE_LABELS[member.role]}
+              {member.role === 'client' ? (company ?? 'Sin empresa') : memberRoleLabel(member)}
             </Txt>
+            {member.role === 'client' && member.companyAccess === 'manager' ? (
+              <Txt variant="meta" style={{ color: brand.creamMuted }}>
+                {COMPANY_MANAGER_LABEL}
+              </Txt>
+            ) : null}
           </View>
         </View>
       </Hero>
@@ -444,13 +456,13 @@ function RoleSheet({
   return (
     <Sheet visible title="Rol" onClose={onClose}>
       <View style={styles.chips}>
-        <Chip label="Agente" selected={member.role === 'agent'} onPress={() => onPick('agent')} />
+        <Chip label={ROLE_LABELS.agent} selected={member.role === 'agent'} onPress={() => onPick('agent')} />
         {owner ? (
-          <Chip label="Administrador" selected={member.role === 'admin'} onPress={() => onPick('admin')} />
+          <Chip label={ROLE_LABELS.admin} selected={member.role === 'admin'} onPress={() => onPick('admin')} />
         ) : null}
       </View>
       <Txt variant="meta" color="textMuted">
-        Un administrador invita personas y cambia la configuración; un agente atiende tickets.
+        Un admin de empresa invita personas y cambia la configuración; un agente atiende tickets.
       </Txt>
     </Sheet>
   );

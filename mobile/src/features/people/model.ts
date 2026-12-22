@@ -1,12 +1,24 @@
 import type { Member, WorkspaceData } from '@/data';
 import type { BadgeTone } from '@/ui';
 
+/**
+ * How the app names each profile, the same words as the web (lib/role-labels.ts; scripts/mobile-labels.test.ts keeps
+ * them equal). Only words: the roles stay owner, admin, agent and client, and a client with companyAccess='manager'
+ * is the same role with a wider reach.
+ */
 export const ROLE_LABELS = {
-  owner: 'Propietario',
-  admin: 'Administrador',
+  owner: 'Admin de empresa (propietario)',
+  admin: 'Admin de empresa',
   agent: 'Agente',
-  client: 'Cliente',
+  client: 'Usuario',
 } as const;
+export const COMPANY_MANAGER_LABEL = 'Usuario gestor de su empresa cliente';
+
+/** The label of a person: their role, or «Usuario gestor…» for a client who sees all of their company's tickets. */
+export function memberRoleLabel(member: Pick<Member, 'role' | 'companyAccess'>): string {
+  if (member.role === 'client' && member.companyAccess === 'manager') return COMPANY_MANAGER_LABEL;
+  return ROLE_LABELS[member.role];
+}
 
 /** Whether the viewer can invite people and change their access (the server checks it again). */
 export function canManage(role: Member['role']): boolean {
@@ -41,8 +53,10 @@ export function matchPeople(members: Member[], companies: WorkspaceData['compani
     .sort((a, b) => a.name.localeCompare(b.name, 'es'));
 }
 
-/** A person in one line: email, company and, for the team, the role. */
+/** A person in one line: email, company and, for the team or a company manager, the profile. */
 export function personDetail(member: Member, companies: WorkspaceData['companies']): string {
   const company = companies.find(item => item.id === member.customerCompanyId)?.name;
-  return [member.email, member.role === 'client' ? company : ROLE_LABELS[member.role]].filter(Boolean).join(' · ');
+  const label = memberRoleLabel(member);
+  const shown = member.role === 'client' ? [company, label === ROLE_LABELS.client ? null : label] : [label];
+  return [member.email, ...shown].filter(Boolean).join(' · ');
 }

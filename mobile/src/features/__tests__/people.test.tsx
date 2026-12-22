@@ -6,7 +6,7 @@ import { ApiError } from '@/api/client';
 import type { Member } from '@/data';
 import { ThemeProvider } from '@/theme';
 
-import { accessState, canManage, matchPeople, personDetail } from '../people/model';
+import { ROLE_LABELS, accessState, canManage, matchPeople, memberRoleLabel, personDetail } from '../people/model';
 import { Cancelled, useSensitive } from '../reauth';
 
 const mockRequest = jest.fn();
@@ -54,6 +54,24 @@ describe('personas', () => {
     expect(matchPeople(people, companies, '').map(item => item.id)).toEqual(['b', 'a']);
     expect(personDetail(people[0], companies)).toBe('rosa@example.test · Constructora Andes');
     expect(personDetail(people[1], companies)).toBe('ana@example.test · Agente');
+    expect(personDetail(member({ email: 'o@example.test', role: 'owner' }), companies)).toBe(
+      'o@example.test · Admin de empresa (propietario)',
+    );
+    expect(
+      personDetail(member({ email: 'g@example.test', customerCompanyId: 'c1', companyAccess: 'manager' }), companies),
+    ).toBe('g@example.test · Constructora Andes · Usuario gestor de su empresa cliente');
+  });
+
+  it('nombra los perfiles con las palabras de la web, sin cambiar los roles', () => {
+    expect(ROLE_LABELS).toEqual({
+      owner: 'Admin de empresa (propietario)',
+      admin: 'Admin de empresa',
+      agent: 'Agente',
+      client: 'Usuario',
+    });
+    expect(memberRoleLabel(member({ companyAccess: 'manager' }))).toBe('Usuario gestor de su empresa cliente');
+    expect(memberRoleLabel(member({ companyAccess: 'own' }))).toBe('Usuario');
+    expect(memberRoleLabel(member({ role: 'admin', companyAccess: 'manager' }))).toBe('Admin de empresa');
   });
 });
 
