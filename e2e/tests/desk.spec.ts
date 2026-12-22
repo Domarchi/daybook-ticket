@@ -504,6 +504,8 @@ test.describe('the support desk', () => {
   // alta» lists the open high/urgent tickets and links to the filtered inbox; the scope switches to «Mis tickets»;
   // availability lives in Configuración. Captures in light, dark and on a phone.
   test('Resumen: cards open their queue with the same count, with «Prioridad alta»', async ({ page }, testInfo) => {
+    // Recorre las cuatro colas, el alcance, la prioridad y tres capturas: necesita más que el plazo por defecto.
+    test.slow();
     const priority = page.getByRole('combobox', { name: 'Prioridad', exact: true });
     const setPriority = async (label: string, value: string) => {
       await page.goto('/');
