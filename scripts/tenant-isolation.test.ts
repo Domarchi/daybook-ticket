@@ -8,6 +8,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import test from 'node:test';
 import {
+  CANARY_EXACT_READS,
+  CANARY_EXCLUDED,
+  CANARY_READS,
+  CANARY_TEXT_ONLY_READS,
   COVERED_ISOLATION_TESTS,
   ISOLATION_DATABASE_CHECK,
   auditCoverageProblems,
@@ -328,6 +332,223 @@ test('isolation cases also prove A sees its own content (m-2 positive controls)'
     assert.ok(exported.includes(needle), `business-export sin control positivo: ${needle}`);
 });
 
+test('F0b canary: every listed lib read runs as each actor of A, never returns B and sees A', () => {
+  assert.ok(ROUTE_INDEPENDENT_CASES.includes('canary-reads'));
+  assert.ok(COVERED_ISOLATION_TESTS.some(item => item.audit === 7 && item.cases.includes('canary-reads')));
+  const body = caseBody('canary-reads');
+  // The list in the manifest is exactly the reads the case declares, in order, and the case really calls each one.
+  const declared = [...body.matchAll(/canary\(\s*'([A-Za-z]+)'/g)].map(match => match[1]);
+  assert.deepEqual(declared, [...CANARY_READS]);
+  // m-3 (revisión F0b r1): the exact number, not a floor. Removing a read means editing this line in the same PR.
+  assert.equal(CANARY_READS.length, 83, `Lecturas del canario: ${CANARY_READS.length}`);
+  for (const name of CANARY_READS) assert.match(body, new RegExp(`\\b${name}\\(`), `El canario no llama ${name}`);
+  // What stays out is explicit, reasoned and not also claimed as covered.
+  for (const [name, reason] of Object.entries(CANARY_EXCLUDED)) {
+    assert.ok(!CANARY_READS.includes(name), `${name} figura cubierta y excluida a la vez`);
+    assert.ok(reason.length >= 30, `Motivo insuficiente para excluir ${name}`);
+  }
+  for (const name of ['getTicketFeedVersion', 'downloadAttachment', 'workspaceOnboarding', 'listPlatformWorkspaces'])
+    assert.ok(CANARY_EXCLUDED[name], `Falta el motivo de exclusión de ${name}`);
+  // Every actor of A, the marker of B (and its ids) as forbidden text, and the positive control with A's marker.
+  assert.match(body, /const everyone = \[\.\.\.staff, \.\.\.clients\]/);
+  assert.match(body, /const staff = \['owner', 'admin', 'agent'\]/);
+  assert.match(body, /const clients = \['own1', 'manager1'\]/);
+  assert.match(body, /const forbidden = \[\s*B\.marker,\s*B\.ownerId,\s*B\.organizationId,/);
+  assert.match(body, /text\.includes\(A\.marker\)/);
+  // B carries its marker in fields the base seed does not have, and the features those reads need are on.
+  for (const table of [
+    'savedReplies',
+    'ticketTasks',
+    'ticketEvents',
+    'ticketRelations',
+    'workOrganizationCatalog',
+    'ticketOrganization',
+    'mailOutbox',
+    'evolutionFeatures',
+    // I-5 (revisión F0b r1): the configuration, automation and request tables the base seed leaves empty.
+    'automationSettings',
+    'automationJobHealth',
+    'automationRules',
+    'automationRuleVersions',
+    'taskTemplates',
+    'automationEvents',
+    'automationExecutions',
+    'servicePolicies',
+    'escalationSettings',
+    'accessRequests',
+    'workspaceLogos',
+    'pushSubscriptions',
+    'serviceContextReminders',
+    'serviceContextJobHealth',
+    'notificationJobHealth',
+    'settings',
+  ])
+    assert.ok(body.includes(`INSERT INTO "${table}"`), `El canario no siembra ${table}`);
+  assert.match(body, /createMonthlyReport\(B\.actors\.admin/);
+  // The seed of the canary is removed by the case itself, before other-workspace-unchanged compares B.
+  assert.match(body, /finally \{\s*await removeCanary\(\);/);
+});
+
+test('F0b canary: aggregates are compared by exact value, not only by text', () => {
+  const body = caseBody('canary-reads');
+  // Every canary read is classified once: exact value, or text only with its reason.
+  for (const name of CANARY_READS)
+    assert.equal(
+      Number(name in CANARY_EXACT_READS) + Number(name in CANARY_TEXT_ONLY_READS),
+      1,
+      `${name}: debe figurar en CANARY_EXACT_READS o en CANARY_TEXT_ONLY_READS, y solo en una`,
+    );
+  for (const name of [...Object.keys(CANARY_EXACT_READS), ...Object.keys(CANARY_TEXT_ONLY_READS)])
+    assert.ok(CANARY_READS.includes(name), `${name} no es una lectura del canario`);
+  for (const [name, how] of Object.entries(CANARY_EXACT_READS))
+    assert.ok(how.length >= 30, `Falta cómo se calcula lo esperado de ${name}`);
+  for (const [name, reason] of Object.entries(CANARY_TEXT_ONLY_READS))
+    assert.ok(reason.length >= 30, `Falta el motivo de ${name} (solo texto)`);
+  // At least the ticket counts, the departments and the metrics and reports.
+  for (const name of [
+    'getTicketCounts',
+    'getTicketDepartments',
+    'getTicketFeed',
+    'getAgentMetrics',
+    'getCompanyOperationalReport',
+    'getMonthlyReport',
+    'listMonthlyReports',
+    'getSatisfactionReport',
+    'getAlertsPage',
+    'createBusinessExport',
+  ])
+    assert.ok(name in CANARY_EXACT_READS, `${name} debe compararse por valor exacto`);
+  // The case declares `exact:` in exactly the reads the manifest lists as exact.
+  const calls = body.split(/await canary\(\s*/).slice(1);
+  const withExact = calls
+    .filter(call => /\bexact: \{/.test(call))
+    .map(call => /^'([A-Za-z]+)'/.exec(call)?.[1])
+    .sort();
+  assert.deepEqual(withExact, Object.keys(CANARY_EXACT_READS).sort());
+  // The expectation is computed before the read, from A's ownerId, and compared with deepEqual.
+  assert.match(
+    body,
+    /const expected = exact \? await exact\.expected\(A\.actors\[key\]\) : undefined;\s*const result = await read/,
+  );
+  assert.match(body, /assert\.deepEqual\(\s*exact\.actual\(result, A\.actors\[key\]\),\s*expected,/);
+  assert.match(body, /filter\(row => canAccessTicket\(actor, row\)\)/);
+  // B is distinguishable in aggregates: its own department with its marker, other states and an assignee A lacks.
+  assert.match(databaseSource, /own1: \{ department: `\$\{s\.marker\} depto`/);
+  assert.match(databaseSource, /status: 'resolved' \}/);
+  assert.match(databaseSource, /status: 'closed' \}/);
+  // And rows of B that point at ids of A, so filters by A's company, assignee or requester do not hide a leak.
+  for (const needle of ['requester.id', 'A.companies[0]', 'agent.id', 'B.canary.crossReport', 'B.canary.crossMail'])
+    assert.ok(body.includes(needle), `El canario no siembra la fila cruzada de B: ${needle}`);
+  assert.match(body, /if \(B\.cross\) await pool\.query\('DELETE FROM tickets WHERE id=\$1 AND "ownerId"=\$2'/);
+  assert.match(body, /for \(const row of A\.shapedFrom \?\? \[\]\)/);
+});
+
+test('F0b canary: every read has a positive control and B has rows those reads could leak', () => {
+  // I-5 (revisión F0b r1): a read that returns nothing in A proves nothing. Each call checks A's marker (`sees:`) or
+  // compares the value computed only from A (`exact:`); the only exception is listed here with its reason.
+  const TICKET_SIDE =
+    'Lee algo que cuelga del ticket de A (presencia, progreso, encuesta, entrega, sugerencias, resumen); la prueba solo comprueba que no aparezca B, no que aparezca algo de A. Control positivo pendiente en F0c.';
+  const WITHOUT_POSITIVE_CONTROL: Record<string, string> = {
+    // m-8 (revisión F0b r2): listControlJobs has SQL of its own (lib/control-jobs.ts); no other read covers it.
+    listControlJobs:
+      'Solo frases y estados, con SQL propio (salud, configuración, conteo de correo, recordatorios pendientes); ninguna otra lectura lo cubre. Control positivo pendiente en F0c.',
+    readTicketPresence: TICKET_SIDE,
+    readPublicTicketProgress: TICKET_SIDE,
+    getTicketSatisfaction: TICKET_SIDE,
+    ticketMailDelivery: TICKET_SIDE,
+    readSuggestions: TICKET_SIDE,
+    readRecap: TICKET_SIDE,
+    notificationRecipients:
+      'Destinatarios de avisos de A; la prueba solo comprueba que no aparezca B, no que aparezca alguien de A. Control positivo pendiente en F0c.',
+    portalNotices:
+      'Comunicados vigentes para el actor; la prueba solo comprueba que no aparezca B, no que aparezca uno de A. Control positivo pendiente en F0c.',
+  };
+  const body = caseBody('canary-reads');
+  const calls = body.split(/await canary\(\s*/).slice(1);
+  const unchecked = calls
+    .filter(call => !/\b(sees|exact):/.test(call))
+    .map(call => /^'([A-Za-z]+)'/.exec(call)?.[1])
+    .sort();
+  assert.deepEqual(unchecked, Object.keys(WITHOUT_POSITIVE_CONTROL).sort());
+  // The reads Strange listed as unable to see a leak are now seeded in B (or point at ids of A) and checked in A.
+  for (const name of [
+    'getAutomationSettings',
+    'listAutomationRules',
+    'listAutomationRuleVersions',
+    'listTaskTemplates',
+    'listAutomationExecutions',
+    'listServiceReminders',
+    'listServicePolicies',
+    'getServicePolicy',
+    'getEscalationPolicy',
+    'readAccessRequests',
+    'getReminderHealth',
+    'getEvolutionFeatures',
+    'readLogo',
+    'getPushSubscriptionStatus',
+    'getServiceReminderConfig',
+    'getNotificationConfig',
+    'getSettings',
+    'workspaceDeliveryContext',
+    'workspaceBrandByOwner',
+  ]) {
+    assert.ok(CANARY_READS.includes(name), `${name} debe seguir en el canario`);
+    assert.ok(!/no siembra|vacío o 0 en A y en B/.test(CANARY_TEXT_ONLY_READS[name] ?? ''), name);
+  }
+  // What the canary cannot seed leaves it, with its reason, and is not claimed as covered.
+  assert.ok(CANARY_EXCLUDED.inboundMailHealth, 'inboundMailHealth debe figurar excluida con su motivo');
+  assert.ok(!Object.values(CANARY_TEXT_ONLY_READS).some(reason => /no siembra en ningún workspace/.test(reason)));
+  // Rows of B pointing at ids of A, so the second filter (rule, organization, member, recipient) cannot hide a leak.
+  for (const needle of [
+    'B.canary.crossVersion',
+    'B.canary.crossPolicy',
+    'B.canary.crossRequest',
+    'B.canary.crossPush',
+    'B.canary.crossReminders',
+  ])
+    assert.ok(body.includes(needle), `El canario no siembra la fila cruzada de B: ${needle}`);
+  // One-row reads: B is seeded BEFORE A, so an unfiltered first row is B's (or a third workspace's), never A's.
+  assert.match(body, /await seedConfig\(B\);\s*await seedConfig\(A\);/);
+  assert.match(body, /await plant\(B\);\s*await plant\(A\);/);
+});
+
+test('F0b canary (I-7, revisión F0b r2): one-row reads have a foreign row an unfiltered read would return', () => {
+  const body = caseBody('canary-reads');
+  // A's notificationSettings row is created by getTicketFeed in ticket-search-and-counts, long before seedConfig, and
+  // A's organization goes in before B's: only a decoy seeded before seed(A) can precede A's rows in those tables.
+  assert.match(databaseSource, /await seedDecoy\(\);\s*await seed\(A\);\s*await seed\(B\);/);
+  const decoy = databaseSource.slice(databaseSource.indexOf('async function seedDecoy('));
+  const decoyBody = decoy.slice(0, decoy.indexOf('\n}\n'));
+  for (const table of ['organizations', '"workspaceProfiles"', '"settings"', '"notificationSettings"'])
+    assert.ok(decoyBody.includes(`INSERT INTO ${table}`), `El señuelo no siembra ${table}`);
+  // Its ids sort before any random UUID or qa-iso-<label>, so an ordered (merge) join also puts it first.
+  assert.match(databaseSource, /ownerId: `000000000-qa-iso-decoy-\$\{run\}`/);
+  assert.match(databaseSource, /organizationId: `000000000-qa-iso-decoy-org-\$\{run\}`/);
+  assert.match(body, /const forbidden = \[[\s\S]*?DECOY\.marker,\s*DECOY\.ownerId,\s*DECOY\.organizationId,\s*\];/);
+  for (const table of ['notificationSettings', 'settings', 'workspaceProfiles', 'organizations'])
+    assert.ok(
+      databaseSource.includes(`DELETE FROM "${table}" WHERE "ownerId"=$1', [DECOY.ownerId]`),
+      `La limpieza no borra el señuelo de ${table}`,
+    );
+  // serviceContextNotificationSettings: B's row before A's (seedConfig), and the main query compared by exact value.
+  assert.ok(body.includes('INSERT INTO "serviceContextNotificationSettings"'), 'seedConfig no siembra la config.');
+  assert.ok(CANARY_EXACT_READS.getServiceReminderConfig, 'getServiceReminderConfig debe compararse por valor exacto');
+  const tablesStart = databaseSource.indexOf('const CANARY_TABLES');
+  const tables = databaseSource.slice(tablesStart, databaseSource.indexOf('];', tablesStart));
+  assert.ok(tables.includes("'serviceContextNotificationSettings'"), 'CANARY_TABLES no limpia la configuración');
+  // The manifest says the truth about each one: which foreign row precedes A's, and that the order is physical.
+  for (const name of ['getNotificationConfig', 'workspaceDeliveryContext', 'workspaceBrandByOwner'])
+    assert.match(CANARY_EXACT_READS[name] ?? '', /señuelo/, name);
+  assert.match(CANARY_EXACT_READS.getServiceReminderConfig ?? '', /B antes que A/);
+  const manifestSource = readFileSync(join(root, 'scripts', 'tenant-isolation-manifest.ts'), 'utf8');
+  const caveatStart = manifestSource.indexOf('Las de una sola fila');
+  const caveat = manifestSource.slice(caveatStart, manifestSource.indexOf('Clave: lectura', caveatStart));
+  for (const word of ['señuelo', 'getTicketFeed', 'orden físico'])
+    assert.ok(caveat.includes(word), `La salvedad del manifiesto no menciona ${word}`);
+  const seven = COVERED_ISOLATION_TESTS.find(item => item.audit === 7 && item.cases.includes('canary-reads'));
+  assert.match(seven?.scope ?? '', /señuelo/);
+});
+
 test('justifications describe what the code really does', () => {
   const push = TENANT_ISOLATION_MANIFEST['account/push'].justification ?? '';
   assert.ok(push.includes('userId') && !push.includes('ownerId y memberId de la sesión'), push);
@@ -547,4 +768,35 @@ test('a database case that no route or route-independent list references fails',
   assert.deepEqual(tenantIsolationProblems({ ...real(), cases }), [
     'Caso de base de datos sin ruta ni lista independiente: forgotten-case',
   ]);
+});
+
+test('F0c: what F0b leaves pending is written down, with an owner (I-6, revisión F0b r1)', () => {
+  const doc = readFileSync(join(root, 'docs', 'AISLAMIENTO.md'), 'utf8');
+  const section = doc.split(/^## F0c \(pendiente\)$/m)[1]?.split(/^## /m)[0] ?? '';
+  assert.ok(section, 'Falta la sección «## F0c (pendiente)» en docs/AISLAMIENTO.md');
+  assert.match(section, /\*\*Responsable:\*\* Jarvis \(coordinador\)/);
+  for (const item of [
+    'POST de tickets',
+    'POST de mensajes',
+    '/api/workspace',
+    'findIntakeByKeyHash',
+    'cursor',
+    'daybook',
+    'authUser',
+    'Identidad compartida',
+    'listContractDocuments',
+    'inboundMailHealth',
+    'm-1',
+    'm-2',
+    'm-4',
+    'm-5',
+    'm-7',
+    // Menores de la revisión F0b r2.
+    'm-8',
+    'm-9',
+    'm-10',
+    'm-11',
+    'm-12',
+  ])
+    assert.ok(section.includes(item), `F0c no registra: ${item}`);
 });

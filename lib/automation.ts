@@ -451,7 +451,7 @@ export async function patchAutomationRule(access: AccessContext, input: z.output
     const result = publicRule(
       (
         await tx.query(
-          `UPDATE "automationRules" SET name=$1,"conditionsJson"=$2,"actionsJson"=$3,"referencesHash"=$4,enabled=$5,position=$6,archived=$7,version=version+1,"enabledAt"=$8,"updatedByMemberId"=$9,"updatedAt"=$10 WHERE id=$11 RETURNING ${RULE_COLUMNS}`,
+          `UPDATE "automationRules" SET name=$1,"conditionsJson"=$2,"actionsJson"=$3,"referencesHash"=$4,enabled=$5,position=$6,archived=$7,version=version+1,"enabledAt"=$8,"updatedByMemberId"=$9,"updatedAt"=$10 WHERE id=$11 AND "ownerId"=$12 RETURNING ${RULE_COLUMNS}`,
           [
             rule.name,
             JSON.stringify(rule.conditions),
@@ -464,6 +464,7 @@ export async function patchAutomationRule(access: AccessContext, input: z.output
             fresh.member.id,
             now,
             old.id,
+            fresh.ownerId,
           ],
         )
       ).rows[0],
@@ -539,8 +540,8 @@ export async function saveTaskTemplate(
     const now = new Date().toISOString();
     const result = id
       ? await tx.query(
-          `UPDATE "taskTemplates" SET name=$1,"itemsJson"=$2,archived=$3,version=version+1,"updatedByMemberId"=$4,"updatedAt"=$5 WHERE id=$6 RETURNING ${TEMPLATE_COLUMNS}`,
-          [input.name, JSON.stringify(input.items), archived, fresh.member.id, now, id],
+          `UPDATE "taskTemplates" SET name=$1,"itemsJson"=$2,archived=$3,version=version+1,"updatedByMemberId"=$4,"updatedAt"=$5 WHERE id=$6 AND "ownerId"=$7 RETURNING ${TEMPLATE_COLUMNS}`,
+          [input.name, JSON.stringify(input.items), archived, fresh.member.id, now, id, fresh.ownerId],
         )
       : await tx.query(
           `INSERT INTO "taskTemplates" (id,"ownerId",name,"itemsJson","updatedByMemberId","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$6) RETURNING ${TEMPLATE_COLUMNS}`,
@@ -875,8 +876,8 @@ export async function drainAutomationEvents(
         if (!event) return 'empty';
         if (!automationActivationMatches(settings, event)) {
           await tx.query(
-            'UPDATE "automationEvents" SET status=\'cancelled\',"lastErrorCode"=\'activation_changed\',"updatedAt"=$1 WHERE id=$2',
-            [new Date().toISOString(), event.id],
+            'UPDATE "automationEvents" SET status=\'cancelled\',"lastErrorCode"=\'activation_changed\',"updatedAt"=$1 WHERE id=$2 AND "ownerId"=$3',
+            [new Date().toISOString(), event.id, ownerId],
           );
           await execution(tx, event, null, 'skipped', {
             reason: 'La activación cambió; no se ejecutan eventos anteriores.',
@@ -903,8 +904,8 @@ export async function drainAutomationEvents(
           )
         ) {
           await tx.query(
-            'UPDATE "automationEvents" SET status=\'cancelled\',"lastErrorCode"=\'actor_access_changed\',"updatedAt"=$1 WHERE id=$2',
-            [new Date().toISOString(), event.id],
+            'UPDATE "automationEvents" SET status=\'cancelled\',"lastErrorCode"=\'actor_access_changed\',"updatedAt"=$1 WHERE id=$2 AND "ownerId"=$3',
+            [new Date().toISOString(), event.id, ownerId],
           );
           await execution(tx, event, null, 'skipped', { reason: 'El autor ya no tiene acceso al ticket.' });
           return 'done';
@@ -912,9 +913,10 @@ export async function drainAutomationEvents(
         const rule = firstAutomationRule(rules, ticket, event.eventKind, event.createdAt);
         if (!rule) {
           await execution(tx, event, null, 'skipped', { reason: 'Ninguna regla vigente coincide.' });
-          await tx.query('UPDATE "automationEvents" SET status=\'done\',"updatedAt"=$1 WHERE id=$2', [
+          await tx.query('UPDATE "automationEvents" SET status=\'done\',"updatedAt"=$1 WHERE id=$2 AND "ownerId"=$3', [
             new Date().toISOString(),
             event.id,
+            ownerId,
           ]);
           return 'done';
         }
@@ -936,8 +938,8 @@ export async function drainAutomationEvents(
             summary: result.summary.length ? result.summary : ['Sin cambios necesarios.'],
           });
           await tx.query(
-            'UPDATE "automationEvents" SET status=\'done\',attempts=attempts+1,"lastErrorCode"=NULL,"updatedAt"=$1 WHERE id=$2',
-            [new Date().toISOString(), event.id],
+            'UPDATE "automationEvents" SET status=\'done\',attempts=attempts+1,"lastErrorCode"=NULL,"updatedAt"=$1 WHERE id=$2 AND "ownerId"=$3',
+            [new Date().toISOString(), event.id, ownerId],
           );
           await tx.query('RELEASE SAVEPOINT automation_actions');
           return 'done';
@@ -954,13 +956,14 @@ export async function drainAutomationEvents(
                 : 'No se pudo ejecutar la regla. No se guardaron acciones parciales.',
           });
           await tx.query(
-            'UPDATE "automationEvents" SET status=$1,attempts=$2,"nextAttemptAt"=$3,"lastErrorCode"=\'rule_unavailable\',"updatedAt"=$4 WHERE id=$5',
+            'UPDATE "automationEvents" SET status=$1,attempts=$2,"nextAttemptAt"=$3,"lastErrorCode"=\'rule_unavailable\',"updatedAt"=$4 WHERE id=$5 AND "ownerId"=$6',
             [
               final ? 'failed' : 'queued',
               attempts,
               new Date(time.getTime() + (attempts === 1 ? 60 : 300) * 1000).toISOString(),
               time.toISOString(),
               event.id,
+              ownerId,
             ],
           );
           return 'failed';

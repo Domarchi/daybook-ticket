@@ -12,7 +12,7 @@ Daybook Ticket atiende a muchas empresas en una sola base de datos. Este documen
 ## Regla para rutas y consultas nuevas
 
 1. Obtén el contexto con `requireAccess` (y el guard de rol que corresponda); usa su `ownerId`, jamás uno recibido.
-2. Toda consulta a una tabla con `ownerId` filtra por él, **también** los `UPDATE`/`DELETE` por id, aunque antes haya un `SELECT … FOR UPDATE` acotado (el código actual aún tiene excepciones heredadas, hallazgo M-1 de la auditoría; no las copies).
+2. Toda consulta a una tabla con `ownerId` filtra por él, **también** los `UPDATE`/`DELETE` por id, aunque antes haya un `SELECT … FOR UPDATE` acotado (hallazgo M-1 de la auditoría: las 59 sentencias heredadas se corrigieron en F0b y `scripts/tenant-sql-scan.test.ts` impide que vuelvan).
 3. Toda lectura de tickets (y de lo que cuelga de ellos: mensajes, adjuntos, eventos, agregados) pasa por `ticketAccessSql`/`ticketReadScope`, `getTicket` o `lockTicket`. No inventes filtros de cliente sueltos: la regla está en un solo lugar (`canAccessTicket` ≡ `ticketAccessSql`).
 4. Un id del otro workspace responde igual que uno inexistente (404, o 400 si viene dentro de un cuerpo), sin decir «es de otro».
 5. Los ids que llegan en un cuerpo (empresa, miembro, regla) se validan contra el `ownerId` y el `organizationId` del contexto dentro de la misma transacción.
@@ -24,6 +24,25 @@ Daybook Ticket atiende a muchas empresas en una sola base de datos. Este documen
 - `scripts/tenant-isolation.test.ts` (en `npm run test:unit`, sin base) falla si una ruta queda sin clasificar, sobra una entrada, una ruta registrada no es `workspace`, un patrón del registro no despacha su propia ruta o un caso nombrado no existe.
 - La misma prueba **congela** la lista exacta de rutas `pending` y de rutas fuera de `workspace` (con su clase). Una ruta nueva no puede entrar como `pending`, `public`, `other` ni con una clase nueva sin editar esa lista en el mismo PR. El tope `pendingCeiling` debe ser igual al largo de la lista y **solo puede bajar**: al cubrir una ruta se quita de la lista y se baja el tope. Subirlo exige aprobación explícita del revisor de seguridad.
 - `scripts/check-tenant-isolation-database.mjs` (en `DATABASE_CHECKS`; corre **solo** en la base desechable del CI, `assert.ok(databaseCi)`, sin rama QA) siembra dos workspaces con dos customerCompanies cada uno y ejecuta las funciones reales de `lib` con ids cruzados.
+- `scripts/tenant-sql-scan.test.ts` (F0b, prueba 13 de la auditoría; en `npm run test:unit`, sin base) revisa cada sentencia SQL de `lib/**/*.{ts,tsx}` y `app/**/*.{ts,tsx}` (rutas, páginas y componentes de servidor; sin pruebas ni declaraciones). Ver «Chequeo estático de SQL».
+
+## Chequeo estático de SQL (F0b)
+
+Heurística, no un parser SQL (`scripts/tenant-sql-scan.ts`):
+
+- **Tablas con inquilino:** las de `db/schema.ts` y `db/auth-schema.ts` que declaran `ownerId` (hoy 76, con `invitations` del esquema de auth; quedan fuera `inboundMailJobFiles`, `userPreferences` y las de identidad global: `authUser`, `authSession`, `twoFactor`…).
+- **Archivos:** `lib/**/*.{ts,tsx}` y `app/**/*.{ts,tsx}`, sin `*.test.ts(x)` ni `*.d.ts`. Desde la ronda 2 (I-4) entran las páginas y los componentes de servidor de `app/`, no solo `app/api/**/route.ts`: un panel nuevo que consulte la base desde un `.tsx` se revisa igual. Hoy el único SQL fuera de `lib/` y de las rutas es el de la portada `app/page.tsx` (membresías activas por `userId`, identidad global), que figura como excepción.
+- **Sentencias:** literales de texto (`'…'`, `"…"`, `` `…` ``, sin comentarios) que empiezan por `SELECT`, `WITH`, `UPDATE`, `DELETE` o `INSERT`. Cada `${…}` es opaco.
+- **Filtro reconocido:** `"ownerId"` (o `"organizationId"`, que es 1:1 con `ownerId` por `organizations_owner`) comparado con `$n`, `ANY($n)`, `IN ($n…)` o un valor interpolado; o un `${x.sql}` cuyo `x` sale de `ticketAccessSql`, `ticketReadScope` o `alertScope`; o un `${where}` definido en el mismo archivo con uno de esos filtros. `a."ownerId"=b."ownerId"` solo une tablas y **no** cuenta; `"ownerId"<>$1` tampoco.
+- **Nombres por archivo, con `every`:** `${x.sql}` cuenta solo si **todas** las asignaciones de `x` en el archivo llaman a uno de esos ámbitos y nunca se asigna `x.sql`; `${where}` cuenta solo si **todas** sus definiciones en el archivo están acotadas. Una función nueva con `const where = 'TRUE'` o `const scope = { sql: 'TRUE' }` hace fallar ese nombre en todo el archivo, también en las sentencias que ya estaban bien (I-3 de la revisión F0b r1).
+- **Lecturas:** si la sentencia nombra una tabla con inquilino tras `FROM`/`JOIN`, necesita un filtro en algún lugar de su texto.
+- **Escrituras:** cada `UPDATE <tabla>` y `DELETE FROM <tabla>` (también dentro de un `WITH`) necesita el filtro en **su propio** `WHERE`: el de profundidad 0 de su tramo, sin contar sus subconsultas, y con el alias de la tabla destino (o su nombre, si no tiene alias) o sin alias. Así un `UPDATE … WHERE id=$1` falla aunque el `SELECT … FOR UPDATE` previo estuviera acotado (M-1), y tampoco valen una subconsulta en el `SET`, `WHERE id IN (SELECT … WHERE "ownerId"=$1)` ni `UPDATE x … FROM y WHERE y."ownerId"=$1` (I-2).
+- **No ve:** SQL armado dentro de `${…}` o uniendo arreglos, filtros condicionales (`${cond ? 'AND "ownerId"=$2' : ''}` no cuenta) y una `JOIN` sin `ownerId` dentro de una sentencia que sí filtra por otra tabla (el filtro se exige por sentencia, no por tabla). Tampoco ve de dónde sale el valor ni cómo se combina (`… OR "ownerId"=$2`, `"ownerId"=$1 OR TRUE`: eso solo lo detecta la base), los nombres con esquema (`public.tickets`, `UPDATE ONLY`), un parámetro o una desestructuración con el nombre de un ámbito, ni lo que se agrega con `where +=`. **No es una garantía:** es una red para el caso común (m-1 y m-2, pendientes en F0c).
+- **Lista congelada:** `SQL_EXCEPTIONS` en la prueba, con archivo, comienzo de la sentencia, cantidad y motivo. Su tope `SQL_EXCEPTIONS_CEILING` es igual a la suma y **solo puede bajar**: al corregir una sentencia, quítala y baja el tope. Una consulta nueva sin filtro, o una que deja de cumplir, hace fallar la prueba.
+- **Cuadre de parámetros:** la misma prueba exige que cada sentencia con valores literales (`query(sql, [ … ])` o `.bind( … )`, sin `...`) tenga tantos valores como su `$n` más alto.
+- **Mutaciones en memoria:** quitar `AND "ownerId"=$2` de una lectura real, de una escritura real o quitar `${scope.sql}` de los conteos hace fallar la prueba con esa sentencia; también un informe nuevo sin filtro.
+
+Tras corregir M-1 (59 sentencias: 54 `UPDATE` por id y 5 relecturas por id, ahora con `AND "ownerId"=$n` y el `ownerId` que la función ya tenía), la lista tenía 41 excepciones. Al leer también `db/auth-schema.ts` entraron las 2 sentencias de `acceptInvitation` que buscan y marcan la invitación por su `"tokenHash"` único (`lib/invitations.ts`), y la lista quedó en 43. Al exigir el `WHERE` de nivel 0 con el alias de la tabla destino (I-2) entraron 4 escrituras acotadas solo a través de otra tabla o de una subconsulta: 3 `UPDATE "pushDeliveries" d … FROM "pushSubscriptions" s WHERE … s."ownerId"=$4` (`lib/push.ts`, `lib/push-registration-compat.ts`) y el `DELETE FROM "ticketPresence" WHERE ctid IN (SELECT … WHERE "ownerId"=$1)` (`lib/ticket-presence.ts`). No hay fuga hoy; su filtro propio queda en F0c. Al escanear también `app/**/*.{ts,tsx}` (I-4) entró la portada `app/page.tsx`, que busca las membresías activas de la identidad de la sesión por `userId`. La lista tiene 48 excepciones y el tope es 48. Las demás son por diseño: el ámbito todavía no existe (resolver el workspace por la URL, la clave del formulario, el token de invitación, la ruta firmada del correo entrante, la cuenta fija del Centro de control), es una clave global con comprobación en el código (`operations."operationId"`, `providerId` del proveedor de correo), es la identidad global de una persona (auditoría de MFA, cierre de sesión en todas partes, derecho al olvido) o es una tarea de plataforma que elige qué workspaces atender (ticks internos, respaldo automático, consola del operador).
 
 ## Lecturas por espacio fuera del manifiesto: `/login`
 
@@ -45,3 +64,43 @@ Toda lectura nueva sin sesión de datos por espacio debe pasar por esas funcione
 4. Corre `npm run test:unit`. La prueba de base la ejecuta el coordinador con `scripts/ci-local.sh`.
 
 Si una prueba revela una fuga real, no la tapes en la misma entrega: déjala marcada como conocida, descríbela (archivo:línea y escenario) y corrígela en un PR propio.
+
+## F0c (pendiente)
+
+**Responsable:** Jarvis (coordinador). Lo que F0b no entrega, según las revisiones de seguridad F0b r1 (I-6 y menores) y r2 (menores). Ninguno de estos puntos es una fuga conocida; son huecos de la red de pruebas. Un punto sale de esta lista solo cuando su prueba existe y está en verde.
+
+**Pruebas de aislamiento que faltan**
+
+- **Arnés HTTP:** el POST de tickets, el POST de mensajes y `/api/workspace` con un cliente (miembros vacíos), llamados por HTTP con la sesión de A e ids de B en el cuerpo. Hoy la prueba de base ejercita las funciones de `lib`, no las rutas.
+- **Formulario de registro:** `findIntakeByKeyHash` (clase `tenant-key`): la clave del formulario de A solo devuelve cuentas e invitaciones de A. Hoy está en `CANARY_EXCLUDED`.
+- **Cursor de A usado en B:** lista y búsqueda de tickets, conversación y contactos, con un cursor emitido en A.
+- **Respaldo `daybook` con `authUser`:** `getAutomaticBackupStatus` y `downloadAutomaticBackup` solo para el workspace `daybook` con `assertPlatformBackupAccess`, con una identidad real (`authUser`).
+- **Identidad compartida entre A y B:** la misma persona (`userId`) es miembro de los dos workspaces; cada sesión solo ve el workspace de su URL.
+- **Documentos de contrato:** `listContractDocuments` (`service-context/contracts/[id]/documents`), con adjuntos de contrato en almacenamiento privado. Hoy está en `CANARY_EXCLUDED`.
+
+**Canario (prueba 7)**
+
+- `inboundMailHealth` está en `CANARY_EXCLUDED` como no cubierta: la prueba no siembra trabajos de correo entrante. Falta sembrar `inboundMailJobs` en A y en B.
+- 9 lecturas sin control positivo (`WITHOUT_POSITIVE_CONTROL` en `scripts/tenant-isolation.test.ts`): `readTicketPresence`, `readPublicTicketProgress`, `getTicketSatisfaction`, `ticketMailDelivery`, `readSuggestions`, `readRecap`, `notificationRecipients`, `portalNotices` y `listControlJobs` (m-8). Solo comprueban que no aparezca B.
+- Las lecturas de una sola fila por `ownerId` detectan la falta del filtro solo si la primera fila que devuelve la tabla sin filtro no es la de A. Va antes la de B (sembrada antes que A en `seedConfig` y `plant`) o la de un workspace señuelo sin acceso, sembrado antes de `seed(A)` (`organizations` y `notificationSettings`, I-7 de la ronda 2). Depende del orden físico de la tabla o del plan, que Postgres no garantiza.
+
+**Chequeo estático de SQL**
+
+- Filtro propio en las 4 escrituras acotadas solo a través de otra tabla o de una subconsulta: 3 `UPDATE "pushDeliveries" d … FROM "pushSubscriptions" s` y el `DELETE FROM "ticketPresence" WHERE ctid IN (…)`.
+- CODEOWNERS sobre `scripts/tenant-*` (m-3): el tope y la lista «solo bajan» por convención; nadie verificó si `.github/CODEOWNERS` existe.
+
+**Menores de la revisión F0b r1**
+
+- **m-1.** El escáner comprueba que el filtro exista, no de dónde sale el valor ni cómo se combina. Pasan `"ownerId"=$n` con un valor del cuerpo, `… OR "ownerId"=$2`, `"ownerId"=$1 OR TRUE` (solo lo detecta la base) y los filtros tautológicos (`lib/workspaces.ts:236,317`, `lib/invitations.ts:83`, `lib/push.ts:316`, inocuos hoy). El escáner no es una garantía.
+- **m-2.** Pasan los nombres con esquema (`FROM public.tickets`, `UPDATE ONLY tickets`) y las sentencias que no empiezan por `SELECT`, `WITH`, `UPDATE`, `DELETE` o `INSERT` (comentario inicial, `MERGE`, `${base} WHERE …`).
+- **m-4.** Las excepciones se reconocen por prefijo y cantidad: si en el mismo PR se corrige una sentencia y se agrega otra sin filtro con el mismo prefijo, el cambio pasa. Se ve en el diff.
+- **m-5.** El canario no está cerrado sobre las lecturas de `lib`: una función de lectura nueva no necesita figurar en `CANARY_READS` ni en `CANARY_EXCLUDED`.
+- **m-7.** `getEffectiveServicePolicy` está excluida porque «devuelve horas, sin textos»; justo por eso necesita comparar el valor exacto (B con otra política).
+
+**Menores de la revisión F0b r2**
+
+- **m-8.** `listControlJobs` tiene SQL propio (`lib/control-jobs.ts:51-86`, `143-151`: salud, configuración, conteo de correo, recordatorios pendientes y subconsultas). Quitar uno de esos filtros no lo detecta otra lectura. Su motivo en `WITHOUT_POSITIVE_CONTROL` se corrigió y figura entre las 9 lecturas sin control positivo.
+- **m-9.** Los conteos de `getAutomationSettings` (`lib/automation.ts:265`) no ven nada: los eventos de A y de B están en `done`, así que `queued`/`failed` dan 0 con o sin filtro. Falta sembrar eventos pendientes o fallidos en B.
+- **m-10.** `getEvolutionFeatures` se compara solo por `version` (A=1, B=2). Una fila de un tercer workspace con versión 1 que quedara antes en la tabla haría pasar una fuga. Un valor improbable en A lo cerraría (ya se hace así en `serviceContextNotificationSettings`).
+- **m-11.** Con los `.tsx` en el escáner, `stringLiterals` (`scripts/tenant-sql-scan.ts`) no distingue el texto JSX: un apóstrofo en JSX (`<p>Don't</p>`) abre un literal e invierte la paridad del resto del archivo, lo que puede ocultar SQL real. Hoy no hay ninguno en `app/` ni en `lib/`.
+- **m-12.** La prueba de control positivo (`scripts/tenant-isolation.test.ts`, `WITHOUT_POSITIVE_CONTROL`) es textual: busca `sees:` o `exact:` en cualquier parte del tramo hasta la siguiente llamada, comentarios incluidos.

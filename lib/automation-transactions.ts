@@ -27,6 +27,10 @@ export async function internalOperation<T>(
     throw new ApiError(409, 'Esta operación ya se utilizó con otros datos.');
   if (record.resultJson !== 'null') return JSON.parse(record.resultJson) as T;
   const result = await work();
-  await tx.query('UPDATE operations SET "resultJson"=$1 WHERE "operationId"=$2', [JSON.stringify(result), operationId]);
+  await tx.query('UPDATE operations SET "resultJson"=$1 WHERE "operationId"=$2 AND "ownerId"=$3', [
+    JSON.stringify(result),
+    operationId,
+    access.ownerId,
+  ]);
   return result;
 }

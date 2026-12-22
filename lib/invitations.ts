@@ -76,10 +76,11 @@ export async function acceptInvitation(database: Database, token: string, user: 
     ).rows[0];
     if (!identity) throw new ApiError(403, 'Verifica tu identidad antes de aceptar.');
     const now = new Date().toISOString();
-    await tx.query('UPDATE members SET "userId"=$1,status=\'active\',"updatedAt"=$2 WHERE id=$3', [
+    await tx.query('UPDATE members SET "userId"=$1,status=\'active\',"updatedAt"=$2 WHERE id=$3 AND "ownerId"=$4', [
       user.userId,
       now,
       invitation.memberId,
+      invitation.ownerId,
     ]);
     await tx.query('UPDATE invitations SET "acceptedAt"=$1,"acceptedUserId"=$2 WHERE "tokenHash"=$3', [
       now,

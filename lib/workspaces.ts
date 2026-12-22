@@ -230,7 +230,10 @@ export async function renewPilotOwnerInvitation(
       "UPDATE \"mailOutbox\" SET status='cancelled',\"updatedAt\"=$1 WHERE \"ownerId\"=$2 AND \"recipientMemberId\"=$3 AND event IN ('invitation','invitation_reminder') AND status IN ('queued','awaiting_configuration')",
       [now, profile.ownerId, owner.id],
     );
-    await tx.query('UPDATE "workspaceProfiles" SET version=version+1,"updatedAt"=$1 WHERE "workspaceId"=$2', [now, id]);
+    await tx.query(
+      'UPDATE "workspaceProfiles" SET version=version+1,"updatedAt"=$1 WHERE "workspaceId"=$2 AND "ownerId"=$3',
+      [now, id, profile.ownerId],
+    );
     await auditPilot(tx, profile.ownerId, id, actor);
     return { invitationUrl: invitation.url };
   });
@@ -311,8 +314,8 @@ export async function changePilot(
         throw new ApiError(409, 'Los límites acordados superan la capacidad reservada para pilotos.');
     }
     await tx.query(
-      'UPDATE "workspaceProfiles" SET state=$2,"limitsJson"=$3,version=version+1,"updatedAt"=$4 WHERE "workspaceId"=$1',
-      [id, input.state ?? profile.state, JSON.stringify(limits), new Date().toISOString()],
+      'UPDATE "workspaceProfiles" SET state=$2,"limitsJson"=$3,version=version+1,"updatedAt"=$4 WHERE "workspaceId"=$1 AND "ownerId"=$5',
+      [id, input.state ?? profile.state, JSON.stringify(limits), new Date().toISOString(), profile.ownerId],
     );
     await auditPilot(tx, profile.ownerId, id, actor);
     return { updated: true };
@@ -381,13 +384,15 @@ export async function transferWorkspaceOwner(access: AccessContext, targetId: st
       )
     ).rows[0];
     if (!target) throw new ApiError(400, 'Selecciona una cuenta activa del equipo con MFA y recuperación verificados.');
-    await tx.query('UPDATE members SET role=\'admin\',"updatedAt"=$2 WHERE id=$1', [
+    await tx.query('UPDATE members SET role=\'admin\',"updatedAt"=$2 WHERE id=$1 AND "ownerId"=$3', [
       fresh.member.id,
       new Date().toISOString(),
+      fresh.ownerId,
     ]);
-    await tx.query('UPDATE members SET role=\'owner\',"updatedAt"=$2 WHERE id=$1', [
+    await tx.query('UPDATE members SET role=\'owner\',"updatedAt"=$2 WHERE id=$1 AND "ownerId"=$3', [
       target.id,
       new Date().toISOString(),
+      fresh.ownerId,
     ]);
     await recordSecurityEvent(tx, fresh, 'member_permissions_changed', target.id);
     return { transferred: true };

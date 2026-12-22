@@ -17,19 +17,47 @@ import {
   getCustomerCompanies,
   getCustomerCompany,
   getMember,
+  notificationRecipients,
+  requireAdmin,
+  requireStaff,
   resolveWorkspaceAccess,
   ticketAccessSql,
   validateMemberCompany,
 } from '../lib/access.ts';
-import { getTicket } from '../lib/server.ts';
-import { getTicketCounts, getTicketPage, getConversationPage, getContactPage } from '../lib/ticket-search.ts';
+import { getSettings, getTicket } from '../lib/server.ts';
+import {
+  getTicketCounts,
+  getTicketDepartments,
+  getTicketPage,
+  getConversationPage,
+  getContactPage,
+} from '../lib/ticket-search.ts';
 import { parseTicketSearch } from '../lib/ticket-search-query.ts';
 import { getTicketFeed } from '../lib/ticket-feed.ts';
-import { getMessageContext, searchTicketMessages, getTicketFiles } from '../lib/ticket-collaboration.ts';
+import { getAlertsPage } from '../lib/alerts.ts';
+import {
+  getMessageContext,
+  getTicketFiles,
+  getTicketFollowers,
+  searchTicketMessages,
+} from '../lib/ticket-collaboration.ts';
 import { downloadAttachment, previewAttachment } from '../lib/attachments.ts';
-import { lockTicket, patchTicket } from '../lib/ticket-mutations.ts';
+import { lockAccess, lockTicket, patchTicket, ticketEvents } from '../lib/ticket-mutations.ts';
 import { readTicketPresence, heartbeatTicketPresence } from '../lib/ticket-presence.ts';
-import { savedTicketViews, saveTicketView, deleteTicketView } from '../lib/work-organization.ts';
+import { readPublicTicketProgress } from '../lib/ticket-presence-progress.ts';
+import { ticketMailDelivery } from '../lib/mail-delivery.ts';
+import { getSatisfactionReport, getTicketSatisfaction } from '../lib/satisfaction.ts';
+import {
+  deleteTicketView,
+  listTicketTasks,
+  parseOrganizationCatalogQuery,
+  readOrganizationCatalog,
+  readTicketOrganization,
+  savedTicketViews,
+  saveTicketView,
+} from '../lib/work-organization.ts';
+import { listTicketRelations } from '../lib/ticket-relations.ts';
+import { getSavedReplies } from '../lib/saved-replies.ts';
 import {
   createAssignmentRule,
   deleteAssignmentRule,
@@ -38,10 +66,23 @@ import {
   updateAssignmentRule,
 } from '../lib/assignment-rules.ts';
 import { getAgentMetrics } from '../lib/agent-metrics.ts';
-import { parseMetricsQuery } from '../lib/agent-metrics-model.ts';
-import { listLegacyKnowledge, getLegacyKnowledge } from '../lib/knowledge.ts';
-import { listEquipment, equipmentHistory } from '../lib/equipment-inventory.ts';
-import { createBusinessExport } from '../lib/business-export.ts';
+import { metricsDate, parseMetricsQuery, shiftMetricsDate } from '../lib/agent-metrics-model.ts';
+import { monthlyReportPeriod } from '../lib/knowledge-model.ts';
+import {
+  createMonthlyReport,
+  getCompanyOperationalReport,
+  getMonthlyReport,
+  listMonthlyReports,
+} from '../lib/company-reports.ts';
+import {
+  getKnowledge,
+  getLegacyKnowledge,
+  knowledgeWorkspaceArticles,
+  listKnowledge,
+  listLegacyKnowledge,
+} from '../lib/knowledge.ts';
+import { listEquipment, equipmentHistory, listOwnEquipment, listTicketEquipment } from '../lib/equipment-inventory.ts';
+import { BUSINESS_EXPORT_TABLES, createBusinessExport } from '../lib/business-export.ts';
 import {
   cancelCampaign,
   dismissPortalNotice,
@@ -51,6 +92,40 @@ import {
   recordOptOut,
 } from '../lib/control-campaigns.ts';
 import { controlMemberAccess } from '../lib/control-access.ts';
+import { listControlAccounts } from '../lib/control-accounts.ts';
+import { listControlJobs } from '../lib/control-jobs.ts';
+import { listInvitationAccounts } from '../lib/invitation-reminders.ts';
+import {
+  getAutomationSettings,
+  listAutomationExecutions,
+  listAutomationRules,
+  listAutomationRuleVersions,
+  listTaskTemplates,
+} from '../lib/automation.ts';
+import { listFulfillments, listOwnFulfillments, readFulfillment } from '../lib/fulfillment.ts';
+import {
+  assetTicketHistory,
+  getServiceReminderConfig,
+  listServiceContext,
+  listServiceReminders,
+  readTicketServiceContext,
+} from '../lib/service-context.ts';
+import { getServicePolicy, listServicePolicies } from '../lib/service-policies.ts';
+import { getEscalationPolicy } from '../lib/escalations.ts';
+import { getSecurityHealth, listSecurityAudit } from '../lib/security.ts';
+import { readAccessRequests } from '../lib/access-requests.ts';
+import { previewUnclassified } from '../lib/ticket-backfill.ts';
+import { getMailStatus, listNotifications } from '../lib/mail.ts';
+import { getNotificationConfig } from '../lib/notification-config.ts';
+import { getReminderHealth } from '../lib/reminders.ts';
+import { getEvolutionFeatures } from '../lib/evolution-features.ts';
+import { createLegacyServicePolicySnapshot } from '../lib/sla-policy.ts';
+import { DEFAULT_SETTINGS } from '../lib/types.ts';
+import { workspaceDeliveryContext } from '../lib/workspace-delivery.ts';
+import { workspaceBrandByOwner } from '../lib/brand-identity.ts';
+import { readLogo } from '../lib/brand-logo-store.ts';
+import { getPushSubscriptionStatus } from '../lib/push.ts';
+import { readDeskSummary, readRecap, readSuggestions } from '../lib/assistant-data.ts';
 import { operatorGranted } from '../lib/workspace-model.ts';
 import { databaseCheckCi } from './database-check-target.mjs';
 import { seedQaWorkspaceProfiles } from './qa-workspace-profile.mjs';
@@ -129,6 +204,55 @@ function scope(label) {
 const A = scope('a'),
   B = scope('b');
 const owners = [A.ownerId, B.ownerId];
+/**
+ * I-7 (revisión F0b r2): a third workspace, seeded BEFORE seed(A), with no members, tickets or access of any kind. A
+ * one-row read by "ownerId" that lost its filter takes the first row of its table; A's organization goes in before
+ * B's and A's notificationSettings row is created by getTicketFeed in ticket-search-and-counts, long before the canary,
+ * so only this decoy precedes A's rows there. Its ids sort before any random UUID and before qa-iso-<label>, so a join
+ * ordered by key (merge join) also puts it first, and it has its own profile and settings for the LEFT JOINs.
+ */
+const DECOY = {
+  ownerId: `000000000-qa-iso-decoy-${run}`,
+  organizationId: `000000000-qa-iso-decoy-org-${run}`,
+  marker: `QA_ISOLATION_DECOY_${run}`,
+};
+/** What the canary-reads case seeds (and the reads it runs may add), in an order its foreign keys allow deleting. */
+const CANARY_TABLES = [
+  // I-5 (revisión F0b r1): configuration, automation and request rows of seedConfig and crossConfig.
+  'automationExecutions',
+  'automationEvents',
+  'automationRuleVersions',
+  'automationRules',
+  'taskTemplates',
+  'automationSettings',
+  'automationJobHealth',
+  'servicePolicies',
+  'escalationSettings',
+  'accessRequests',
+  'workspaceLogos',
+  'pushSubscriptions',
+  'serviceContextReminders',
+  'serviceContextJobHealth',
+  'serviceContextNotificationSettings',
+  'notificationJobHealth',
+  'settings',
+  'ticketFollowers',
+  'ticketAssetLinks',
+  'ticketFulfillment',
+  'ticketRelations',
+  'ticketTasks',
+  'ticketOrganization',
+  'ticketEvents',
+  'mailOutbox',
+  'ticketSatisfaction',
+  'ticketSlaOutcomes',
+  'savedReplies',
+  'companyMonthlyReports',
+  'operations',
+  'workOrganizationRevisions',
+  'workOrganizationCatalog',
+  'evolutionFeatures',
+];
 
 const query = fields => parseTicketSearch(new URLSearchParams(fields));
 const request = workspaceId => new Request(`https://qa.example.test/api/workspaces/${workspaceId}/tickets`);
@@ -144,7 +268,23 @@ async function isolationCase(name, work) {
   passed.push(name);
 }
 
+/**
+ * How each workspace's four tickets look. A keeps the plain shape (all open, unassigned, 'Soporte', 'normal'). B is
+ * distinguishable in aggregates without text too: its own department carrying B's marker, and states, priorities and
+ * an assignee A does not have, so a count, a sum or a department list inflated by B differs from A's exact value.
+ */
+const TICKET_SHAPES = {
+  a: () => ({}),
+  b: s => ({
+    own1: { department: `${s.marker} depto`, priority: 'urgent' },
+    manager1: { department: `${s.marker} depto`, priority: 'high', assignee: s.actors.agent },
+    own2: { department: `${s.marker} depto`, priority: 'low', status: 'resolved' },
+    noCompany: { department: `${s.marker} depto`, priority: 'urgent', status: 'closed' },
+  }),
+};
+
 async function seed(s) {
+  const shapes = TICKET_SHAPES[s.label](s);
   await pool.query('INSERT INTO organizations(id,"ownerId",name,"createdAt") VALUES($1,$2,$3,$4)', [
     s.organizationId,
     s.ownerId,
@@ -176,9 +316,10 @@ async function seed(s) {
   // One ticket per client: own1 and manager1 share company 1, own2 is company 2, noCompany has none.
   for (const key of ['own1', 'manager1', 'own2', 'noCompany']) {
     const requester = s.actors[key];
+    const shape = { department: 'Soporte', status: 'open', priority: 'normal', assignee: null, ...shapes[key] };
     const ticket = (
       await pool.query(
-        'INSERT INTO tickets("ownerId","creationKey",subject,"requesterName","requesterEmail","requesterMemberId","customerCompanyId",department,status,priority,"createdAt","updatedAt","dueAt") VALUES($1,$2,$3,\'QA aislamiento\',$4,$5,$6,\'Soporte\',\'open\',\'normal\',$7,$7,$7) RETURNING id',
+        'INSERT INTO tickets("ownerId","creationKey",subject,"requesterName","requesterEmail","requesterMemberId","customerCompanyId",department,status,priority,"assigneeMemberId",assignee,"createdAt","updatedAt","dueAt") VALUES($1,$2,$3,\'QA aislamiento\',$4,$5,$6,$7,$8,$9,$10,$11,$12,$12,$12) RETURNING id',
         [
           s.ownerId,
           randomUUID(),
@@ -186,6 +327,11 @@ async function seed(s) {
           requester.member.email,
           requester.member.id,
           requester.member.customerCompanyId,
+          shape.department,
+          shape.status,
+          shape.priority,
+          shape.assignee?.member.id ?? null,
+          shape.assignee?.member.name ?? '',
           now,
         ],
       )
@@ -269,6 +415,28 @@ async function seed(s) {
     );
 }
 
+/** The decoy's rows, in the tables the one-row reads of the canary scan (see DECOY). Draft, so no job picks it up. */
+async function seedDecoy() {
+  await pool.query('INSERT INTO organizations(id,"ownerId",name,"createdAt") VALUES($1,$2,$3,$4)', [
+    DECOY.organizationId,
+    DECOY.ownerId,
+    `${DECOY.marker} organización`,
+    now,
+  ]);
+  await pool.query(
+    'INSERT INTO "workspaceProfiles"("workspaceId","ownerId",state,"brandName","limitsJson","createdAt","updatedAt") VALUES($1,$2,\'draft\',$3,\'{}\',$4,$4)',
+    [DECOY.organizationId, DECOY.ownerId, `${DECOY.marker} perfil`, now],
+  );
+  await pool.query('INSERT INTO "settings"("ownerId",data) VALUES($1,$2)', [
+    DECOY.ownerId,
+    JSON.stringify({ brandName: `${DECOY.marker} marca` }),
+  ]);
+  await pool.query(
+    'INSERT INTO "notificationSettings"("ownerId","alertsActivatedAt","remindersEnabled","remindersActivatedAt") VALUES($1,$2,false,NULL)',
+    [DECOY.ownerId, now],
+  );
+}
+
 /** What A must never be able to change in B (and vice versa). */
 async function fingerprint(s) {
   const read = async (sql, values = [s.ownerId]) => (await pool.query(sql, values)).rows;
@@ -297,6 +465,7 @@ async function fingerprint(s) {
 }
 
 try {
+  await seedDecoy();
   await seed(A);
   await seed(B);
   const untouchedB = await fingerprint(B);
@@ -439,10 +608,16 @@ try {
     const agentA = A.actors.agent;
     assert.equal((await getTicketPage(agentA, query({ q: B.marker }))).total, 0);
     assert.equal((await getTicketPage(agentA, query({ q: A.marker }))).total, 4);
-    const counts = await getTicketCounts(agentA);
-    assert.equal(counts.all, 4);
+    // Exact values from A's seed (four open, unassigned 'Soporte' tickets due at seed time): B's four tickets, its
+    // department, states and assignee would change at least one of these numbers.
+    const seeded = { all: 4, active: 4, unassigned: 4, inProgress: 0, resolved: 0, closed: 0, mine: 0, overdue: 4 };
+    assert.deepEqual(await getTicketCounts(agentA), seeded);
+    assert.deepEqual(await getTicketDepartments(agentA), [{ department: 'Soporte', total: 4 }]);
     const feed = await getTicketFeed(agentA);
     assert.deepEqual(ids(feed.tickets), allTicketsOf(A));
+    assert.deepEqual(feed.ticketCounts, seeded);
+    assert.deepEqual(feed.ticketDepartments, [{ department: 'Soporte', total: 4 }]);
+    assert.equal(feed.ticketPage.total, 4);
     assert.ok(!JSON.stringify(feed).includes(B.marker));
     const contacts = await getContactPage(A.actors.admin, 50);
     const emails = contacts.items.map(item => item.email);
@@ -928,6 +1103,1273 @@ try {
     assert.deepEqual(await fingerprint(B), untouchedB, 'Ningún intento desde A cambió comunicados de B.');
   });
 
+  await isolationCase('canary-reads', async () => {
+    // F0b canary: every lib read behind the covered routes, plus the aggregates without an id (overview, metrics,
+    // reports, search, counts, export, alerts), runs as each actor of A. B carries its marker and ids in rows the base
+    // seed lacks; no serialized result may contain them. Ticket, message and article ids are serial integers, left out
+    // of `forbidden` because their digits appear in unrelated text: B's rows still carry B.marker in subject or body.
+    const staff = ['owner', 'admin', 'agent'];
+    const clients = ['own1', 'manager1'];
+    const everyone = [...staff, ...clients];
+    const admins = ['owner', 'admin'];
+    const notAdmins = ['agent', ...clients];
+    const removeCanary = async () => {
+      for (const table of CANARY_TABLES)
+        await pool.query(`DELETE FROM "${table}" WHERE "ownerId"=ANY($1::text[])`, [owners]);
+      if (B.cross) await pool.query('DELETE FROM tickets WHERE id=$1 AND "ownerId"=$2', [B.cross, B.ownerId]);
+      for (const row of A.shapedFrom ?? [])
+        await pool.query(
+          'UPDATE tickets SET department=$1,status=$2,"assigneeMemberId"=$3,assignee=$4,"dueAt"=$5 WHERE id=$6 AND "ownerId"=$7',
+          [row.department, row.status, row.assigneeMemberId, row.assignee, row.dueAt, row.id, A.ownerId],
+        );
+    };
+    const month = shiftMetricsDate(`${metricsDate(new Date()).slice(0, 7)}-01`, -1).slice(0, 7);
+    const monthly = s => ({ operationId: randomUUID(), companyId: s.companies[0], month, includeTests: true });
+    const hours = offset => new Date(Date.parse(now) + offset * 3600000).toISOString();
+    // Alerts planted now, after A's alerts were activated (getTicketFeed in ticket-search-and-counts): they count as unread.
+    const planted = new Date().toISOString();
+    /**
+     * A's tickets take the states the aggregates count (removeCanary restores them): manager1 in progress for A's agent
+     * and due in two days, own2 resolved in a second department carrying A's marker, with a measured resolution that met
+     * its deadline and a survey scored 5. own1 and noCompany stay open, unassigned and overdue.
+     */
+    const shapeA = async () => {
+      A.shapedFrom = (
+        await pool.query(
+          'SELECT id,department,status,"assigneeMemberId",assignee,"dueAt" FROM tickets WHERE "ownerId"=$1 ORDER BY id',
+          [A.ownerId],
+        )
+      ).rows;
+      const agent = A.actors.agent.member;
+      const assign = 'UPDATE tickets SET "assigneeMemberId"=$1,assignee=$2,"dueAt"=$3 WHERE id=$4 AND "ownerId"=$5';
+      await pool.query(assign, [agent.id, agent.name, hours(48), A.tickets.manager1, A.ownerId]);
+      await pool.query('UPDATE tickets SET status=\'resolved\',department=$1 WHERE id=$2 AND "ownerId"=$3', [
+        `${A.marker} depto`,
+        A.tickets.own2,
+        A.ownerId,
+      ]);
+    };
+    /** A measured resolution of own2 and its answered survey. */
+    const resolveOwn2 = async (s, { actor, company, dueAt, score }) => {
+      const outcome = randomUUID(),
+        survey = randomUUID();
+      await pool.query(
+        'INSERT INTO "ticketSlaOutcomes"(id,"ownerId","ticketId","actorMemberId","startedAt","dueAt","resolvedAt","customerCompanyId","policySnapshot") VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL)',
+        [outcome, s.ownerId, s.tickets.own2, actor, hours(-2), dueAt, now, company],
+      );
+      await pool.query(
+        'INSERT INTO "ticketSatisfaction"(id,"ownerId","ticketId","resolutionKey","resolvedAt","requesterMemberId","resolverMemberId","customerCompanyId",score,comment,"submittedAt","createdAt") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$5,$5)',
+        [
+          survey,
+          s.ownerId,
+          s.tickets.own2,
+          outcome,
+          now,
+          s.actors.own2.member.id,
+          s.actors.agent.member.id,
+          s.companies[1],
+          score,
+          `${s.marker} encuesta`,
+        ],
+      );
+      return { outcome, survey };
+    };
+    /**
+     * Rows of B that point at ids of A (a corrupted cross reference, like the ones in assignment-rules-and-availability
+     * and campaigns-and-notices). Most aggregates also filter by A's company, assignee, requester or recipient, so a
+     * missing "ownerId" only shows up with a row of B that matches those too: an open, overdue ticket of B requested by
+     * A.own1, in A's first company and assigned to A's agent; a breached resolution of B attributed to A's agent and
+     * company; a monthly report of B filed under A's company; and an alert of B addressed to A's agent.
+     */
+    const crossB = async () => {
+      const agent = A.actors.agent.member,
+        requester = A.actors.own1.member;
+      B.cross = (
+        await pool.query(
+          'INSERT INTO tickets("ownerId","creationKey",subject,"requesterName","requesterEmail","requesterMemberId","customerCompanyId",department,status,priority,"assigneeMemberId",assignee,"createdAt","updatedAt","dueAt") VALUES($1,$2,$3,\'QA aislamiento\',$4,$5,$6,$7,\'open\',\'urgent\',$8,$9,$10,$10,$10) RETURNING id',
+          [
+            B.ownerId,
+            randomUUID(),
+            `${B.marker} ticket cruzado`,
+            requester.email,
+            requester.id,
+            A.companies[0],
+            `${B.marker} depto`,
+            agent.id,
+            agent.name,
+            now,
+          ],
+        )
+      ).rows[0].id;
+      B.resolved = await resolveOwn2(B, { actor: agent.id, company: A.companies[0], dueAt: hours(-1), score: 1 });
+      B.canary.crossReport = randomUUID();
+      await pool.query(
+        'INSERT INTO "companyMonthlyReports"(id,"ownerId","companyId",month,"payloadJson","payloadHash","createdByMemberId","createdAt") VALUES($1,$2,$3,$4,$5,\'qa-canary\',$6,$7)',
+        [
+          B.canary.crossReport,
+          B.ownerId,
+          A.companies[0],
+          month,
+          JSON.stringify({ note: `${B.marker} informe cruzado` }),
+          B.actors.admin.member.id,
+          now,
+        ],
+      );
+      B.canary.crossMail = randomUUID();
+      await pool.query(
+        'INSERT INTO "mailOutbox"(id,"ownerId","eventKey",event,"recipientMemberId","ticketId",status,"createdAt","updatedAt") VALUES($1,$2,$3,\'ticket_created\',$4,$5,\'accepted\',$6,$6)',
+        [B.canary.crossMail, B.ownerId, `qa-canary:${B.marker}:cross`, agent.id, B.cross, planted],
+      );
+    };
+    const plant = async s => {
+      const ticket = s.tickets.own1,
+        agent = s.actors.agent.member.id;
+      s.canary = {
+        reply: randomUUID(),
+        task: randomUUID(),
+        event: randomUUID(),
+        relation: randomUUID(),
+        tag: randomUUID(),
+        requestType: randomUUID(),
+        mails: everyone.map(() => randomUUID()),
+      };
+      // The functions these reads need are on (the routes check them; some lib reads check them too). The same
+      // features in A and B, so each has its own version: getEvolutionFeatures compares A's by exact value.
+      await pool.query(
+        'INSERT INTO "evolutionFeatures"("ownerId","featuresJson",version,"updatedAt") VALUES($1,$2,$3,$4)',
+        [
+          s.ownerId,
+          JSON.stringify({
+            collaboration: true,
+            organization: true,
+            serviceContext: true,
+            automation: true,
+            knowledge: true,
+          }),
+          s === B ? 2 : 1,
+          now,
+        ],
+      );
+      await pool.query(
+        'INSERT INTO "savedReplies"(id,"ownerId",title,category,body,"createdAt","updatedAt") VALUES($1,$2,$3,\'QA\',$4,$5,$5)',
+        [s.canary.reply, s.ownerId, `${s.marker} respuesta`, `${s.marker} texto guardado`, now],
+      );
+      await pool.query(
+        'INSERT INTO "ticketTasks"(id,"ownerId","ticketId","createdByMemberId","operationId","requestHash",title,"assigneeMemberId","createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,\'qa-canary\',$6,$4,$7,$7)',
+        [s.canary.task, s.ownerId, ticket, agent, randomUUID(), `${s.marker} tarea`, now],
+      );
+      await pool.query(
+        'INSERT INTO "ticketEvents"(id,"ownerId","ticketId","actorMemberId","actorName",action,"beforeValue","afterValue","createdAt") VALUES($1,$2,$3,$4,$5,\'organization\',NULL,$6,$7)',
+        [s.canary.event, s.ownerId, ticket, agent, `${s.marker} evento`, `${s.marker} cambio`, now],
+      );
+      await pool.query(
+        'INSERT INTO "ticketRelations"(id,"ownerId","sourceTicketId","targetTicketId",kind,"createdByMemberId","operationId","requestHash","createdAt","updatedAt") VALUES($1,$2,$3,$4,\'related\',$5,$6,\'qa-canary\',$7,$7)',
+        [s.canary.relation, s.ownerId, ticket, s.tickets.manager1, agent, randomUUID(), now],
+      );
+      for (const [id, kind, label] of [
+        [s.canary.tag, 'tag', 'etiqueta'],
+        [s.canary.requestType, 'requestType', 'tipo'],
+      ])
+        await pool.query(
+          'INSERT INTO "workOrganizationCatalog"(id,"ownerId",kind,name,"definitionJson","createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,$6,$6)',
+          [id, s.ownerId, kind, `${s.marker} ${label}`, JSON.stringify({ name: `${s.marker} ${label}` }), now],
+        );
+      await pool.query(
+        'INSERT INTO "ticketOrganization"("ticketId","ownerId","metadataJson","tagIdsJson","waitReason","updatedAt") VALUES($1,$2,$3,$4,$5,$6)',
+        [
+          ticket,
+          s.ownerId,
+          JSON.stringify({
+            requestType: { id: s.canary.requestType, name: `${s.marker} tipo`, version: 0 },
+            form: null,
+            values: {},
+          }),
+          JSON.stringify([s.canary.tag]),
+          `${s.marker} espera`,
+          now,
+        ],
+      );
+      // One alert per person of the case, on the ticket all of them can open.
+      for (const [index, key] of everyone.entries())
+        await pool.query(
+          'INSERT INTO "mailOutbox"(id,"ownerId","eventKey",event,"recipientMemberId","ticketId",status,"createdAt","updatedAt") VALUES($1,$2,$3,\'ticket_created\',$4,$5,\'accepted\',$6,$6)',
+          [s.canary.mails[index], s.ownerId, `qa-canary:${s.marker}:${key}`, s.actors[key].member.id, ticket, planted],
+        );
+      await pool.query(
+        'INSERT INTO "ticketFollowers"("ownerId","ticketId","memberId","createdAt") VALUES($1,$2,$3,$4)',
+        [s.ownerId, ticket, agent, now],
+      );
+      await pool.query(
+        'INSERT INTO "ticketAssetLinks"("ticketId","assetId","ownerId","createdAt","createdBy") VALUES($1,$2,$3,$4,$5)',
+        [ticket, s.asset, s.ownerId, now, agent],
+      );
+      await pool.query(
+        'INSERT INTO "ticketFulfillment"("ticketId","ownerId",stage,"delayNote","createdAt","updatedAt") VALUES($1,$2,\'requested\',$3,$4,$4)',
+        [ticket, s.ownerId, `${s.marker} entrega`, now],
+      );
+    };
+    // I-5 (revisión F0b r1): the configuration, automation and request reads had no row of B to leak.
+    const OWN_PUSH = 'https://push.example.test/qa-canary-own',
+      CROSS_PUSH = 'https://push.example.test/qa-canary-cross';
+    const policy = createLegacyServicePolicySnapshot(DEFAULT_SETTINGS.slaHours);
+    const insertVersion =
+      'INSERT INTO "automationRuleVersions"(id,"ownerId","ruleId",version,"snapshotJson","changedByMemberId","createdAt") VALUES($1,$2,$3,$4,$5,$6,$7)';
+    const insertPolicy =
+      'INSERT INTO "servicePolicies"(id,"ownerId","scopeKey","customerCompanyId","calendarJson","slaHoursJson",version,"createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$8)';
+    const insertRequest =
+      'INSERT INTO "accessRequests"(id,"ownerId","organizationId",source,"externalId",name,"companyName",status,"createdAt","updatedAt") VALUES($1,$2,$3,\'form\',$4,$5,$6,\'pending\',$7,$7)';
+    const insertPush =
+      'INSERT INTO "pushSubscriptions"(id,"ownerId","memberId",endpoint,p256dh,auth,active,"createdAt","updatedAt") VALUES($1,$2,$3,$4,\'qa-canary\',\'qa-canary\',true,$5,$5)';
+    const insertReminder =
+      'INSERT INTO "serviceContextReminders"(id,"ownerId","companyId","recipientMemberId","entityKind","entityId","entityName","dateValue",stage,"activationAt","createdAt") VALUES($1,$2,$3,$4,\'asset\',$5,$6,$7,7,$8,$8)';
+    /**
+     * One row per workspace in each table the base seed leaves empty, with the workspace's marker or a value only it
+     * has (version 7 in B, 3 in A). Called for B BEFORE A: a one-row read by the "ownerId" primary key that lost its
+     * filter takes the first row of the table, which is then B's (or a third workspace's, never A's in a disposable
+     * database), and the positive control on A's marker or value fails.
+     */
+    const seedConfig = async s => {
+      const admin = s.actors.admin.member.id,
+        agent = s.actors.agent.member.id,
+        mark = s === B ? 7 : 3;
+      Object.assign(s.canary, {
+        automationRule: randomUUID(),
+        ruleVersion: randomUUID(),
+        template: randomUUID(),
+        automationEvent: randomUUID(),
+        execution: randomUUID(),
+        policy: randomUUID(),
+        request: randomUUID(),
+        push: everyone.map(() => randomUUID()),
+        reminders: staff.map(() => randomUUID()),
+      });
+      await pool.query('INSERT INTO "settings"("ownerId",data) VALUES($1,$2)', [
+        s.ownerId,
+        JSON.stringify({ brandName: `${s.marker} marca` }),
+      ]);
+      await pool.query(
+        'INSERT INTO "automationSettings"("ownerId",enabled,"activatedAt",version,"updatedAt") VALUES($1,false,NULL,$2,$3)',
+        [s.ownerId, mark, now],
+      );
+      await pool.query(
+        'INSERT INTO "automationJobHealth"("ownerId","lastErrorCode","processedEvents","updatedAt") VALUES($1,$2,$3,$4)',
+        [s.ownerId, `${s.marker} automatización`, mark, now],
+      );
+      // Disabled: no event of the case may trigger it. Its conditions take the schema defaults.
+      await pool.query(
+        'INSERT INTO "automationRules"(id,"ownerId",name,"conditionsJson","actionsJson","referencesHash",enabled,position,version,archived,"enabledAt","updatedByMemberId","createdAt","updatedAt") VALUES($1,$2,$3,\'{}\',$4,\'qa-canary\',false,0,1,false,NULL,$5,$6,$6)',
+        [
+          s.canary.automationRule,
+          s.ownerId,
+          `${s.marker} regla`,
+          JSON.stringify({ department: `${s.marker} depto` }),
+          admin,
+          now,
+        ],
+      );
+      await pool.query(insertVersion, [
+        s.canary.ruleVersion,
+        s.ownerId,
+        s.canary.automationRule,
+        1,
+        JSON.stringify({ name: `${s.marker} regla v1` }),
+        admin,
+        now,
+      ]);
+      await pool.query(
+        'INSERT INTO "taskTemplates"(id,"ownerId",name,"itemsJson",version,archived,"updatedByMemberId","createdAt","updatedAt") VALUES($1,$2,$3,$4,1,false,$5,$6,$6)',
+        [
+          s.canary.template,
+          s.ownerId,
+          `${s.marker} plantilla`,
+          JSON.stringify([{ title: `${s.marker} paso` }]),
+          admin,
+          now,
+        ],
+      );
+      // Already processed ('done'): nothing picks it up.
+      await pool.query(
+        'INSERT INTO "automationEvents"(id,"ownerId","ticketId","operationKey","eventKind","actorMemberId","requestHash","activationVersion",status,"nextAttemptAt","createdAt","updatedAt") VALUES($1,$2,$3,$4,\'ticket_created\',$5,\'qa-canary\',1,\'done\',$6,$6,$6)',
+        [s.canary.automationEvent, s.ownerId, s.tickets.own1, `qa-canary:${s.marker}`, agent, now],
+      );
+      await pool.query(
+        'INSERT INTO "automationExecutions"(id,"ownerId","eventId","ticketId","ruleId","ruleKey","ruleVersion","ruleName",status,"summaryJson","createdAt","updatedAt") VALUES($1,$2,$3,$4,$5,\'qa-canary\',1,$6,\'applied\',$7,$8,$8)',
+        [
+          s.canary.execution,
+          s.ownerId,
+          s.canary.automationEvent,
+          s.tickets.own1,
+          s.canary.automationRule,
+          `${s.marker} regla`,
+          JSON.stringify({ note: `${s.marker} resumen` }),
+          now,
+        ],
+      );
+      await pool.query(insertPolicy, [
+        s.canary.policy,
+        s.ownerId,
+        'default',
+        null,
+        JSON.stringify(policy.calendar),
+        JSON.stringify(policy.slaHours),
+        mark,
+        now,
+      ]);
+      // Disabled; each workspace has its own minutes, version and recipient (its admin).
+      await pool.query(
+        'INSERT INTO "escalationSettings"("ownerId",enabled,"unansweredMinutes","overdueMinutes","recipientMemberIdsJson","activatedAt",version,"updatedAt") VALUES($1,false,$2,$3,$4,NULL,$5,$6)',
+        [s.ownerId, 60 * mark, 10 * mark, JSON.stringify([admin]), mark, now],
+      );
+      await pool.query(insertRequest, [
+        s.canary.request,
+        s.ownerId,
+        s.organizationId,
+        randomUUID(),
+        `${s.marker} solicitud`,
+        `${s.marker} empresa solicitada`,
+        now,
+      ]);
+      // readLogo returns the stored text as is; no read of the case decodes it (the brand is not corporate).
+      await pool.query(
+        'INSERT INTO "workspaceLogos"("ownerId",data,bytes,width,height,hash,"createdAt","updatedAt") VALUES($1,$2,1,1,1,$3,$4,$4)',
+        [s.ownerId, `${s.marker} logo`, `qa-canary-${s.label}`, now],
+      );
+      for (const [index, key] of everyone.entries())
+        await pool.query(insertPush, [s.canary.push[index], s.ownerId, s.actors[key].member.id, OWN_PUSH, now]);
+      for (const [index, key] of staff.entries())
+        await pool.query(insertReminder, [
+          s.canary.reminders[index],
+          s.ownerId,
+          s.companies[0],
+          s.actors[key].member.id,
+          s.asset,
+          `${s.marker} recordatorio`,
+          now.slice(0, 10),
+          now,
+        ]);
+      await pool.query('INSERT INTO "serviceContextJobHealth"("ownerId","lastErrorCode") VALUES($1,$2)', [
+        s.ownerId,
+        `${s.marker} recordatorios de servicio`,
+      ]);
+      // I-7: getServiceReminderConfig's main query. Disabled (no job picks it up); B's version is 7 and A's a random
+      // one (m-10), so a row of B or of a third workspace taken by an unfiltered read differs from A's exact value.
+      await pool.query(
+        'INSERT INTO "serviceContextNotificationSettings"("ownerId",enabled,"activatedAt",version,"updatedAt") VALUES($1,false,NULL,$2,$3)',
+        [s.ownerId, s === B ? 7 : 1000 + Math.floor(Math.random() * 1_000_000), now],
+      );
+      await pool.query('INSERT INTO "notificationJobHealth"("ownerId","lastErrorCode") VALUES($1,$2)', [
+        s.ownerId,
+        `${s.marker} recordatorios`,
+      ]);
+    };
+    /**
+     * Rows of B that point at ids of A, for the reads with a second filter that would hide a leak on its own: a version
+     * of A's rule, a policy for A's first company, a request filed under A's organization, push subscriptions and
+     * service reminders of A's people. Each carries B's marker or a forbidden id of B.
+     */
+    const crossConfig = async () => {
+      B.canary.crossVersion = randomUUID();
+      await pool.query(insertVersion, [
+        B.canary.crossVersion,
+        B.ownerId,
+        A.canary.automationRule,
+        2,
+        JSON.stringify({ name: `${B.marker} versión cruzada` }),
+        B.actors.admin.member.id,
+        now,
+      ]);
+      B.canary.crossPolicy = randomUUID();
+      await pool.query(insertPolicy, [
+        B.canary.crossPolicy,
+        B.ownerId,
+        A.companies[0],
+        A.companies[0],
+        JSON.stringify(policy.calendar),
+        JSON.stringify(policy.slaHours),
+        1,
+        now,
+      ]);
+      B.canary.crossRequest = randomUUID();
+      await pool.query(insertRequest, [
+        B.canary.crossRequest,
+        B.ownerId,
+        A.organizationId,
+        randomUUID(),
+        `${B.marker} solicitud cruzada`,
+        `${B.marker} empresa cruzada`,
+        now,
+      ]);
+      B.canary.crossPush = everyone.map(() => randomUUID());
+      for (const [index, key] of everyone.entries())
+        await pool.query(insertPush, [B.canary.crossPush[index], B.ownerId, A.actors[key].member.id, CROSS_PUSH, now]);
+      B.canary.crossReminders = staff.map(() => randomUUID());
+      for (const [index, key] of staff.entries())
+        await pool.query(insertReminder, [
+          B.canary.crossReminders[index],
+          B.ownerId,
+          B.companies[0],
+          A.actors[key].member.id,
+          B.asset,
+          `${B.marker} recordatorio cruzado`,
+          now.slice(0, 10),
+          now,
+        ]);
+    };
+    try {
+      await plant(B);
+      await plant(A);
+      await seedConfig(B);
+      await seedConfig(A);
+      await shapeA();
+      A.resolved = await resolveOwn2(A, {
+        actor: A.actors.agent.member.id,
+        company: A.companies[1],
+        dueAt: hours(1),
+        score: 5,
+      });
+      await crossB();
+      await crossConfig();
+      A.report = await createMonthlyReport(A.actors.admin, monthly(A));
+      B.report = await createMonthlyReport(B.actors.admin, monthly(B));
+      const forbidden = [
+        B.marker,
+        B.ownerId,
+        B.organizationId,
+        ...B.companies,
+        ...Object.values(B.actors).flatMap(actor => [actor.member.id, actor.userId]),
+        B.asset,
+        B.view,
+        B.rule,
+        B.campaign,
+        B.attachments.own1,
+        B.report.id,
+        B.canary.reply,
+        B.canary.task,
+        B.canary.event,
+        B.canary.relation,
+        B.canary.tag,
+        B.canary.requestType,
+        ...B.canary.mails,
+        B.canary.crossReport,
+        B.canary.crossMail,
+        B.resolved.outcome,
+        B.resolved.survey,
+        B.canary.automationRule,
+        B.canary.ruleVersion,
+        B.canary.template,
+        B.canary.automationEvent,
+        B.canary.execution,
+        B.canary.policy,
+        B.canary.request,
+        ...B.canary.push,
+        ...B.canary.reminders,
+        B.canary.crossVersion,
+        B.canary.crossPolicy,
+        B.canary.crossRequest,
+        ...B.canary.crossPush,
+        ...B.canary.crossReminders,
+        // I-7: the decoy workspace that precedes A's rows in the one-row tables.
+        DECOY.marker,
+        DECOY.ownerId,
+        DECOY.organizationId,
+      ];
+      const ran = [];
+      /**
+       * Runs `read` as each actor in `keys`: nothing of B, and A's marker for those in `sees` (positive control). With
+       * `exact`, the read's value (counts, sums, ids, departments) must also equal `exact.expected(actor)`, computed
+       * BEFORE the read with SQL of its own filtered by A's "ownerId" and the actor's reach (canAccessTicket), never by
+       * the lib function under test: an aggregate inflated by B fails even when it carries no text of B.
+       */
+      const canary = async (name, keys, read, { sees = [], refused = [], status = 403, exact } = {}) => {
+        for (const key of keys) {
+          const expected = exact ? await exact.expected(A.actors[key]) : undefined;
+          const result = await read(A.actors[key]);
+          const text = JSON.stringify(result ?? null);
+          for (const value of forbidden) assert.ok(!text.includes(value), `${name} como A.${key} devuelve ${value}`);
+          if (sees.includes(key)) assert.ok(text.includes(A.marker), `${name} como A.${key} no devuelve lo de A`);
+          if (exact)
+            assert.deepEqual(
+              exact.actual(result, A.actors[key]),
+              expected,
+              `${name} como A.${key}: el valor no es el calculado solo con datos de A`,
+            );
+        }
+        for (const key of refused) await assert.rejects(read(A.actors[key]), deniedWith(status), `${name} → A.${key}`);
+        ran.push(name);
+      };
+
+      // Expected values, from SQL filtered by A's "ownerId" and, for tickets, the actor's reach in TypeScript.
+      const rowsOf = async (sql, values = [A.ownerId]) => (await pool.query(sql, values)).rows;
+      const FINISHED = ['resolved', 'closed'];
+      const active = rows => rows.filter(row => !FINISHED.includes(row.status));
+      const byKey = key => (left, right) => (left[key] < right[key] ? -1 : left[key] > right[key] ? 1 : 0);
+      const pick = (row, fields) => Object.fromEntries(fields.map(field => [field, row[field]]));
+      const idsOf = async (sql, values) => (await rowsOf(sql, values)).map(row => row.id).sort();
+      const visibleTickets = async actor => {
+        const rows = await rowsOf(
+          'SELECT id,"ownerId","requesterMemberId","requesterEmail","customerCompanyId",department,status,"assigneeMemberId","dueAt","categorySource" FROM tickets WHERE "ownerId"=$1 ORDER BY id',
+        );
+        return rows.filter(row => canAccessTicket(actor, row));
+      };
+      const ticketCountsOf = (actor, rows, at = new Date().toISOString()) => ({
+        all: rows.length,
+        active: active(rows).length,
+        unassigned: active(rows).filter(row => !row.assigneeMemberId).length,
+        inProgress: active(rows).filter(row => row.assigneeMemberId).length,
+        resolved: rows.filter(row => row.status === 'resolved').length,
+        closed: rows.filter(row => row.status === 'closed').length,
+        mine: rows.filter(row => row.assigneeMemberId === actor.member.id).length,
+        overdue: active(rows).filter(row => row.dueAt < at).length,
+      });
+      const tally = (rows, department) => rows.filter(row => row.department === department).length;
+      const departmentsOf = rows => {
+        const names = [...new Set(rows.map(row => row.department))].sort();
+        return names.map(department => ({ department, total: tally(rows, department) }));
+      };
+      const ALERT_EVENTS = [
+        'ticket_created',
+        'agent_replied',
+        'client_replied',
+        'reminder',
+        'escalation',
+        'satisfaction_requested',
+        'member_mentioned',
+        'ticket_followed_update',
+        'ticket_assigned',
+      ];
+      const alertsOf = async actor => {
+        // Only ticket_created alerts are planted for A; any other alert event of A would make this expectation partial.
+        const other = await rowsOf(
+          'SELECT count(*)::int AS n FROM "mailOutbox" WHERE "ownerId"=$1 AND event=ANY($2::text[]) AND event<>\'ticket_created\'',
+          [A.ownerId, ALERT_EVENTS],
+        );
+        assert.equal(other[0].n, 0, 'El canario espera solo alertas ticket_created en A.');
+        const [setting] = await rowsOf('SELECT "alertsActivatedAt" FROM "notificationSettings" WHERE "ownerId"=$1');
+        // A missing setting is created by the read itself, after these alerts: they are then historical (not unread).
+        const since = setting ? new Date(setting.alertsActivatedAt).getTime() : Infinity;
+        const rows = (
+          await rowsOf(
+            `SELECT o.id,o."createdAt",o."readAt",t."ownerId",t."requesterMemberId",t."customerCompanyId"
+             FROM "mailOutbox" o JOIN tickets t ON t.id=o."ticketId" AND t."ownerId"=o."ownerId"
+             WHERE o."ownerId"=$1 AND o."recipientMemberId"=$2 AND o.event='ticket_created'`,
+            [A.ownerId, actor.member.id],
+          )
+        ).filter(row => canAccessTicket(actor, row));
+        const unread = rows.filter(row => !row.readAt && new Date(row.createdAt).getTime() >= since);
+        return { ids: rows.map(row => row.id).sort(), unreadCount: unread.length };
+      };
+      const alertsActual = page => ({ ids: page.items.map(item => item.id).sort(), unreadCount: page.unreadCount });
+      /** The company report's counters, for A's tickets of one company only. */
+      const companySummaryOf = async (companyId, range, at = new Date().toISOString()) => {
+        const [row] = await rowsOf(
+          `SELECT count(*) FILTER (WHERE t."createdAt"::timestamptz>=$3::timestamptz AND t."createdAt"::timestamptz<$4::timestamptz)::int AS created,
+              count(*) FILTER (WHERE t.status NOT IN ('resolved','closed') AND t."assigneeMemberId" IS NULL)::int AS "currentUnassigned",
+              count(*) FILTER (WHERE t.status NOT IN ('resolved','closed') AND t."assigneeMemberId" IS NOT NULL)::int AS "currentInProgress",
+              count(*) FILTER (WHERE t.status NOT IN ('resolved','closed') AND t."dueAt"::timestamptz<$5::timestamptz)::int AS "currentOverdue",
+              count(*) FILTER (WHERE t.status='resolved' AND NOT EXISTS (SELECT 1 FROM "ticketSlaOutcomes" o WHERE o."ownerId"=$1 AND o."ticketId"=t.id))::int AS "unknownResolved",
+              (SELECT count(*)::int FROM "ticketSlaOutcomes" o WHERE o."ownerId"=$1 AND o."customerCompanyId"=$2
+                AND o."resolvedAt"::timestamptz>=$3::timestamptz AND o."resolvedAt"::timestamptz<$4::timestamptz) AS resolutions,
+              (SELECT count(*)::int FROM messages m JOIN tickets r ON r.id=m."ticketId" AND r."ownerId"=m."ownerId"
+                WHERE m."ownerId"=$1 AND r."customerCompanyId"=$2 AND m.kind='reply' AND m."authorRole" IN ('owner','admin','agent')
+                AND m."createdAt"::timestamptz>=$3::timestamptz AND m."createdAt"::timestamptz<$4::timestamptz) AS "publicReplies"
+             FROM tickets t WHERE t."ownerId"=$1 AND t."customerCompanyId"=$2`,
+          [A.ownerId, companyId, range.fromInstant, range.untilInstant, at],
+        );
+        return companySummary(row);
+      };
+      const SUMMARY = [
+        'created',
+        'currentUnassigned',
+        'currentInProgress',
+        'currentOverdue',
+        'unknownResolved',
+        'resolutions',
+        'publicReplies',
+      ];
+      const companySummary = summary => pick(summary, SUMMARY);
+      const mailCountsOf = async () => {
+        const rows = await rowsOf(
+          'SELECT status,count(*)::int AS n FROM "mailOutbox" WHERE "ownerId"=$1 GROUP BY status',
+        );
+        return Object.fromEntries(rows.map(row => [row.status, row.n]));
+      };
+      const inTransaction = (actor, work) => database.transaction(async tx => work(tx, await lockAccess(tx, actor)));
+      const ticket = A.tickets.own1;
+      const period = { ...parseMetricsQuery(new URLSearchParams()), includeTests: true };
+      const companyPeriod = parseMetricsQuery(new URLSearchParams({ companyId: A.companies[0], includeTests: 'true' }));
+      const channels = { mail: true, portal: true, push: false };
+
+      // Tickets, search, counts, conversation and the overview feed.
+      await canary('getTicketPage', everyone, actor => getTicketPage(actor, query({})), {
+        sees: everyone,
+        exact: {
+          expected: async actor => {
+            const rows = await visibleTickets(actor);
+            return { total: rows.length, ids: sorted(rows.map(row => row.id)) };
+          },
+          actual: page => ({ total: page.total, ids: ids(page.items) }),
+        },
+      });
+      await canary('getTicketCounts', everyone, actor => getTicketCounts(actor), {
+        exact: {
+          expected: async actor => ticketCountsOf(actor, await visibleTickets(actor)),
+          actual: counts => counts,
+        },
+      });
+      await canary('getTicketDepartments', everyone, actor => getTicketDepartments(actor), {
+        sees: staff,
+        exact: {
+          expected: async actor => departmentsOf(await visibleTickets(actor)),
+          actual: departments => [...departments].sort(byKey('department')),
+        },
+      });
+      await canary('getTicketFeed', everyone, actor => getTicketFeed(actor), {
+        sees: everyone,
+        exact: {
+          expected: async actor => {
+            const rows = await visibleTickets(actor);
+            return {
+              ids: sorted(rows.map(row => row.id)),
+              total: rows.length,
+              counts: ticketCountsOf(actor, rows),
+              departments: departmentsOf(rows),
+              alerts: await alertsOf(actor),
+            };
+          },
+          actual: feed => ({
+            ids: ids(feed.tickets),
+            total: feed.ticketPage.total,
+            counts: feed.ticketCounts,
+            departments: [...feed.ticketDepartments].sort(byKey('department')),
+            alerts: alertsActual(feed.alertsPage),
+          }),
+        },
+      });
+      await canary('getContactPage', staff, actor => getContactPage(actor, 50), {
+        sees: staff,
+        refused: clients,
+        exact: {
+          expected: async actor => {
+            const rows = await visibleTickets(actor),
+              emails = [...new Set(rows.map(row => row.requesterEmail))].sort();
+            return {
+              total: emails.length,
+              items: emails.map(email => {
+                const mine = rows.filter(row => row.requesterEmail === email);
+                return { email, total: mine.length, active: active(mine).length };
+              }),
+            };
+          },
+          actual: page => ({
+            total: page.total,
+            items: page.items.map(item => pick(item, ['email', 'total', 'active'])).sort(byKey('email')),
+          }),
+        },
+      });
+      await canary('getTicket', everyone, actor => getTicket(actor, ticket), { sees: everyone });
+      await canary('getConversationPage', everyone, actor => getConversationPage(actor, ticket), { sees: everyone });
+      await canary('getMessageContext', everyone, actor => getMessageContext(actor, ticket, A.messages.own1), {
+        sees: everyone,
+      });
+      await canary(
+        'searchTicketMessages',
+        everyone,
+        actor => searchTicketMessages(actor, ticket, { q: 'mensaje', cursor: null, limit: 10 }),
+        { sees: everyone },
+      );
+      await canary('getTicketFiles', everyone, actor => getTicketFiles(actor, ticket, new URLSearchParams()), {
+        sees: everyone,
+      });
+      await canary('getTicketFollowers', staff, actor => getTicketFollowers(actor, ticket), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('getAlertsPage', everyone, actor => getAlertsPage(actor), {
+        sees: everyone,
+        exact: { expected: actor => alertsOf(actor), actual: alertsActual },
+      });
+      await canary('readTicketPresence', staff, actor => readTicketPresence(database, actor, ticket), {
+        refused: clients,
+      });
+      await canary('readPublicTicketProgress', everyone, actor => readPublicTicketProgress(database, actor, ticket));
+      await canary(
+        'ticketEvents',
+        staff,
+        actor =>
+          inTransaction(actor, async (tx, fresh) => {
+            await lockTicket(tx, requireStaff(fresh), ticket);
+            return ticketEvents(tx, fresh.ownerId, ticket);
+          }),
+        { sees: staff, refused: clients },
+      );
+      await canary(
+        'ticketMailDelivery',
+        staff,
+        actor =>
+          inTransaction(actor, async (tx, fresh) => {
+            await lockTicket(tx, requireStaff(fresh), ticket);
+            return ticketMailDelivery(tx, fresh.ownerId, ticket);
+          }),
+        { refused: clients },
+      );
+      await canary('getTicketSatisfaction', everyone, actor =>
+        inTransaction(actor, async (tx, fresh) =>
+          getTicketSatisfaction(tx, fresh, await lockTicket(tx, fresh, ticket)),
+        ),
+      );
+
+      // Work organization: ticket organization, catalog, tasks, views, relations and saved replies.
+      await canary('readTicketOrganization', everyone, actor => readTicketOrganization(actor, ticket), { sees: staff });
+      await canary(
+        'readOrganizationCatalog',
+        everyone,
+        actor => readOrganizationCatalog(actor, parseOrganizationCatalogQuery(new URLSearchParams())),
+        { sees: staff },
+      );
+      await canary('listTicketTasks', staff, actor => listTicketTasks(actor, ticket), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('savedTicketViews', everyone, actor => savedTicketViews(actor), { sees: ['agent'] });
+      await canary('listTicketRelations', staff, actor => listTicketRelations(actor, ticket), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('getSavedReplies', everyone, actor => getSavedReplies(actor), { sees: staff });
+
+      // Companies, members, team.
+      await canary('getCustomerCompanies', everyone, actor => getCustomerCompanies(actor), { sees: everyone });
+      await canary('getCustomerCompany', everyone, actor => getCustomerCompany(actor, A.companies[0]), {
+        sees: everyone,
+      });
+      await canary('getMember', everyone, actor => getMember(actor, A.actors.own1.member.id), { sees: everyone });
+      await canary('notificationRecipients', staff, actor => notificationRecipients(actor, null));
+      await canary('listAssignmentRules', admins, actor => listAssignmentRules(actor), {
+        sees: admins,
+        refused: notAdmins,
+      });
+      await canary('listAgentAvailability', staff, actor => listAgentAvailability(actor), {
+        sees: staff,
+        refused: clients,
+      });
+
+      // Agent metrics and company reports (operational and monthly).
+      const inPeriod = [A.ownerId, period.fromInstant, period.untilInstant];
+      const AGENT_METRICS = ['memberId', 'currentOpen', 'publicReplies', 'resolutions', 'slaMet', 'slaBreached'];
+      await canary(
+        'getAgentMetrics',
+        admins,
+        actor => inTransaction(actor, (tx, fresh) => getAgentMetrics(tx, fresh, period)),
+        {
+          sees: admins,
+          refused: notAdmins,
+          exact: {
+            expected: async () => {
+              const count = (rows, id, field = 'n') => rows.find(row => row.id === id)?.[field] ?? 0;
+              const open = await rowsOf(
+                `SELECT "assigneeMemberId" AS id,count(*)::int AS n FROM tickets
+                 WHERE "ownerId"=$1 AND status NOT IN ('resolved','closed') AND "assigneeMemberId" IS NOT NULL GROUP BY 1`,
+              );
+              const replies = await rowsOf(
+                `SELECT m."authorMemberId" AS id,count(*)::int AS n FROM messages m JOIN tickets t ON t.id=m."ticketId" AND t."ownerId"=m."ownerId"
+                 WHERE m."ownerId"=$1 AND m.kind='reply' AND m."authorRole" IN ('owner','admin','agent') AND m."authorMemberId" IS NOT NULL
+                   AND m."createdAt">=$2 AND m."createdAt"<$3 GROUP BY 1`,
+                inPeriod,
+              );
+              const outcomes = await rowsOf(
+                `SELECT o."actorMemberId" AS id,count(*)::int AS n,
+                   count(*) FILTER (WHERE o."resolvedAt"<=o."dueAt")::int AS met,count(*) FILTER (WHERE o."resolvedAt">o."dueAt")::int AS breached
+                 FROM "ticketSlaOutcomes" o JOIN tickets t ON t.id=o."ticketId" AND t."ownerId"=o."ownerId"
+                 WHERE o."ownerId"=$1 AND o."resolvedAt">=$2 AND o."resolvedAt"<$3 GROUP BY 1`,
+                inPeriod,
+              );
+              const staffRows = await rowsOf(
+                `SELECT id FROM members WHERE "ownerId"=$1 AND "organizationId"=$2 AND role IN ('owner','admin','agent') ORDER BY id`,
+                [A.ownerId, A.organizationId],
+              );
+              const unmeasured = await rowsOf(
+                `SELECT count(*)::int AS n FROM tickets t WHERE t."ownerId"=$1 AND t.status='resolved'
+                 AND NOT EXISTS (SELECT 1 FROM "ticketSlaOutcomes" o WHERE o."ownerId"=$1 AND o."ticketId"=t.id)`,
+              );
+              const agentOf = id => ({
+                memberId: id,
+                currentOpen: count(open, id),
+                publicReplies: count(replies, id),
+                resolutions: count(outcomes, id),
+                slaMet: count(outcomes, id, 'met'),
+                slaBreached: count(outcomes, id, 'breached'),
+              });
+              return {
+                agents: staffRows.map(row => agentOf(row.id)).sort(byKey('memberId')),
+                unattributedResolutions: count(outcomes, null),
+                historicalResolvedWithoutMeasurement: unmeasured[0].n,
+              };
+            },
+            actual: report => ({
+              agents: report.agents.map(row => pick(row, AGENT_METRICS)).sort(byKey('memberId')),
+              unattributedResolutions: report.coverage.unattributedResolutions,
+              historicalResolvedWithoutMeasurement: report.coverage.historicalResolvedWithoutMeasurement,
+            }),
+          },
+        },
+      );
+      await canary(
+        'getCompanyOperationalReport',
+        staff,
+        actor => getCompanyOperationalReport(actor, companyPeriod, new Date(), database),
+        {
+          sees: staff,
+          refused: clients,
+          exact: {
+            expected: () => companySummaryOf(A.companies[0], companyPeriod),
+            actual: report => companySummary(report.summary),
+          },
+        },
+      );
+      const reportsSql = 'SELECT id FROM "companyMonthlyReports" WHERE "ownerId"=$1 AND "companyId"=$2';
+      await canary('listMonthlyReports', staff, actor => listMonthlyReports(actor, A.companies[0], null, database), {
+        refused: clients,
+        exact: {
+          expected: () => idsOf(reportsSql, [A.ownerId, A.companies[0]]),
+          actual: page => page.items.map(item => item.id).sort(),
+        },
+      });
+      // The snapshot was taken by createMonthlyReport after shapeA and crossB; nothing has changed A's tickets since.
+      await canary('getMonthlyReport', staff, actor => getMonthlyReport(actor, A.report.id, database), {
+        sees: staff,
+        refused: clients,
+        exact: {
+          expected: () => companySummaryOf(A.companies[0], monthlyReportPeriod(A.companies[0], month, true)),
+          actual: saved => companySummary(saved.report.summary),
+        },
+      });
+
+      // Knowledge and articles.
+      await canary('listKnowledge', everyone, actor => listKnowledge(actor, {}, database), { sees: staff });
+      await canary('getKnowledge', staff, actor => getKnowledge(actor, A.article, null, database), {
+        sees: staff,
+        refused: clients,
+        status: 404,
+      });
+      await canary('knowledgeWorkspaceArticles', everyone, actor => knowledgeWorkspaceArticles(actor, database), {
+        sees: staff,
+      });
+      await canary('listLegacyKnowledge', staff, actor => listLegacyKnowledge(actor, {}, database), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('getLegacyKnowledge', staff, actor => getLegacyKnowledge(actor, A.article, database), {
+        sees: staff,
+        refused: clients,
+      });
+
+      // Equipment.
+      await canary('listEquipment', staff, actor => listEquipment(actor), { sees: staff, refused: clients });
+      await canary('equipmentHistory', staff, actor => equipmentHistory(actor, A.asset), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('listOwnEquipment', everyone, actor => listOwnEquipment(actor), { sees: ['own1'] });
+      await canary('listTicketEquipment', everyone, actor => listTicketEquipment(actor, ticket), { sees: everyone });
+
+      // Business export, communications and the control account's reads.
+      // Counted before each export: the export appends its own securityAudit row only after reading every table.
+      await canary('createBusinessExport', admins, actor => createBusinessExport(actor, database, storage), {
+        sees: admins,
+        refused: notAdmins,
+        exact: {
+          expected: async () => {
+            const rows = {};
+            for (const table of BUSINESS_EXPORT_TABLES) {
+              const attached = table === 'attachments' ? " AND status='attached'" : '';
+              const [row] = await rowsOf(`SELECT count(*)::int AS n FROM "${table}" WHERE "ownerId"=$1${attached}`);
+              rows[table] = row.n;
+            }
+            const files = await rowsOf('SELECT id FROM attachments WHERE "ownerId"=$1 AND status=\'attached\'');
+            return { rows, files: files.map(file => file.id).sort() };
+          },
+          actual: exported => ({
+            rows: Object.fromEntries(exported.tables.map(table => [table.name, table.rows.length])),
+            files: exported.files.map(file => file.attachmentId).sort(),
+          }),
+        },
+      });
+      await canary('portalNotices', everyone, actor => portalNotices(database, actor));
+      await canary('listCampaigns', staff, actor => listCampaigns(database, actor), { sees: staff });
+      await canary(
+        'previewCampaign',
+        staff,
+        actor => previewCampaign(database, actor, { kind: 'service', audience: { type: 'all' }, channels }),
+        {
+          sees: staff,
+          exact: {
+            // A 'service' notice ignores opt-outs; every member of A is active, with an account and a valid address.
+            expected: async () => {
+              const people = await rowsOf(
+                `SELECT count(*)::int AS n FROM members WHERE "ownerId"=$1 AND "organizationId"=$2
+                 AND status='active' AND "userId" IS NOT NULL AND NOT COALESCE("isTest",false)`,
+                [A.ownerId, A.organizationId],
+              );
+              const companies = await rowsOf(
+                'SELECT id FROM "customerCompanies" WHERE "ownerId"=$1 AND "organizationId"=$2',
+                [A.ownerId, A.organizationId],
+              );
+              const n = people[0].n;
+              return { audience: n, mail: n, portal: n, companies: companies.map(company => company.id).sort() };
+            },
+            actual: preview => ({
+              audience: preview.audience,
+              mail: preview.mail,
+              portal: preview.portal,
+              companies: preview.companies.map(company => company.id).sort(),
+            }),
+          },
+        },
+      );
+      await canary('listControlAccounts', staff, actor => listControlAccounts(database, actor), { sees: staff });
+      await canary('listControlJobs', staff, actor => listControlJobs(database, actor));
+      await canary(
+        'listInvitationAccounts',
+        staff,
+        actor => listInvitationAccounts(database, actor.ownerId, actor.organizationId),
+        { sees: staff },
+      );
+
+      // Automation.
+      // Each one-row read is compared by value with A's row; B's has another version (seedConfig).
+      const SETTINGS_FIELDS = ['enabled', 'activatedAt', 'version', 'updatedAt'];
+      await canary('getAutomationSettings', admins, actor => getAutomationSettings(actor), {
+        sees: admins,
+        refused: notAdmins,
+        exact: {
+          expected: async () =>
+            pick(
+              (
+                await rowsOf(
+                  'SELECT enabled,"activatedAt",version,"updatedAt" FROM "automationSettings" WHERE "ownerId"=$1',
+                )
+              )[0],
+              SETTINGS_FIELDS,
+            ),
+          actual: result => pick(result.settings, SETTINGS_FIELDS),
+        },
+      });
+      await canary('listAutomationRules', admins, actor => listAutomationRules(actor), {
+        sees: admins,
+        refused: notAdmins,
+      });
+      // A's rule, which also has a version of B pointing at it (crossConfig).
+      await canary(
+        'listAutomationRuleVersions',
+        admins,
+        actor => listAutomationRuleVersions(actor, A.canary.automationRule),
+        { sees: admins, refused: notAdmins },
+      );
+      await canary('listTaskTemplates', staff, actor => listTaskTemplates(actor), { sees: staff, refused: clients });
+      await canary('listAutomationExecutions', admins, actor => listAutomationExecutions(actor), {
+        sees: admins,
+        refused: notAdmins,
+      });
+
+      // Requirements (fulfillment) and satisfaction.
+      await canary('readFulfillment', everyone, actor => readFulfillment(actor, ticket), { sees: everyone });
+      await canary('listFulfillments', staff, actor => listFulfillments(actor, 'all'), {
+        sees: staff,
+        refused: clients,
+        exact: {
+          expected: async () => {
+            const rows = await rowsOf(
+              `SELECT f."ticketId" FROM "ticketFulfillment" f JOIN tickets t ON t.id=f."ticketId" AND t."ownerId"=f."ownerId"
+               WHERE f."ownerId"=$1`,
+            );
+            return { all: rows.length, ids: sorted(rows.map(row => row.ticketId)) };
+          },
+          actual: list => ({ all: list.counts.all, ids: sorted(list.items.map(item => item.ticketId)) }),
+        },
+      });
+      await canary('listOwnFulfillments', everyone, actor => listOwnFulfillments(actor), { sees: everyone });
+      await canary(
+        'getSatisfactionReport',
+        admins,
+        actor => inTransaction(actor, (tx, fresh) => getSatisfactionReport(tx, fresh, period, null)),
+        {
+          sees: admins,
+          refused: notAdmins,
+          exact: {
+            expected: async () => {
+              const where = '"ownerId"=$1 AND "resolvedAt">=$2 AND "resolvedAt"<$3';
+              const [totals] = await rowsOf(
+                `SELECT count(*)::int AS invitations,count(score)::int AS responses,avg(score)::float8 AS "averageScore"
+                 FROM "ticketSatisfaction" WHERE ${where}`,
+                inPeriod,
+              );
+              const agents = await rowsOf(
+                `SELECT DISTINCT "resolverMemberId" AS id FROM "ticketSatisfaction" WHERE ${where}`,
+                inPeriod,
+              );
+              const companies = await rowsOf(
+                `SELECT DISTINCT "customerCompanyId" AS id FROM "ticketSatisfaction" WHERE ${where}`,
+                inPeriod,
+              );
+              return {
+                totals: { ...totals },
+                agents: agents.map(row => row.id).sort(),
+                companies: companies.map(row => row.id).sort(),
+              };
+            },
+            actual: report => ({
+              totals: {
+                invitations: report.totals.invitations,
+                responses: report.totals.responses,
+                averageScore: report.totals.averageScore,
+              },
+              agents: report.agents.map(row => row.id).sort(),
+              companies: report.companies.map(row => row.id).sort(),
+            }),
+          },
+        },
+      );
+
+      // Service context and policies.
+      await canary(
+        'listServiceContext',
+        staff,
+        actor => listServiceContext(actor, new URLSearchParams({ resource: 'assets', companyId: A.companies[0] })),
+        { sees: staff, refused: clients },
+      );
+      await canary('readTicketServiceContext', staff, actor => readTicketServiceContext(actor, ticket), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('assetTicketHistory', staff, actor => assetTicketHistory(actor, A.asset, null), {
+        sees: staff,
+        refused: clients,
+      });
+      // The health row carries A's marker (positive control); the main row is compared by value (seedConfig, B first).
+      const REMINDER_CONFIG_FIELDS = ['enabled', 'activatedAt', 'version', 'updatedAt'];
+      await canary('getServiceReminderConfig', staff, actor => getServiceReminderConfig(actor), {
+        sees: staff,
+        refused: clients,
+        exact: {
+          expected: async () => {
+            const [row] = await rowsOf(
+              'SELECT enabled,"activatedAt",version,"updatedAt" FROM "serviceContextNotificationSettings" WHERE "ownerId"=$1',
+            );
+            assert.ok(row, 'A tiene su configuración de recordatorios de servicio');
+            return pick(row, REMINDER_CONFIG_FIELDS);
+          },
+          actual: config => pick(config, REMINDER_CONFIG_FIELDS),
+        },
+      });
+      // Each person of A has a reminder of A and one of B addressed to them (crossConfig).
+      await canary('listServiceReminders', staff, actor => listServiceReminders(actor, new URLSearchParams()), {
+        sees: staff,
+        refused: clients,
+      });
+      await canary('listServicePolicies', admins, actor => database.transaction(tx => listServicePolicies(tx, actor)), {
+        refused: notAdmins,
+        exact: {
+          expected: async () => {
+            const rows = await rowsOf('SELECT id,"scopeKey" FROM "servicePolicies" WHERE "ownerId"=$1');
+            return {
+              ids: rows.map(row => row.id).sort(),
+              defaultId: rows.find(row => row.scopeKey === 'default')?.id ?? null,
+            };
+          },
+          actual: list => ({ ids: list.policies.map(item => item.id).sort(), defaultId: list.defaultPolicy.id }),
+        },
+      });
+      // A has only its default policy, so its first company inherits it; B has an exact one for that company.
+      await canary(
+        'getServicePolicy',
+        admins,
+        actor => database.transaction(tx => getServicePolicy(tx, actor, A.companies[0])),
+        {
+          refused: notAdmins,
+          exact: {
+            expected: async () => {
+              const rows = await rowsOf(
+                'SELECT "scopeKey" FROM "servicePolicies" WHERE "ownerId"=$1 AND "scopeKey"=ANY($2::text[])',
+                [A.ownerId, [A.companies[0], 'default']],
+              );
+              assert.deepEqual(
+                rows.map(row => row.scopeKey),
+                ['default'],
+                'A solo tiene su política por defecto',
+              );
+              return { id: null, override: false, sourceScopeKey: 'default' };
+            },
+            actual: view => pick(view, ['id', 'override', 'sourceScopeKey']),
+          },
+        },
+      );
+      const ESCALATION_FIELDS = [
+        'enabled',
+        'unansweredMinutes',
+        'overdueMinutes',
+        'recipientMemberIds',
+        'activatedAt',
+        'version',
+      ];
+      await canary(
+        'getEscalationPolicy',
+        admins,
+        actor => inTransaction(actor, (tx, fresh) => getEscalationPolicy(tx, requireAdmin(fresh).ownerId)),
+        {
+          refused: notAdmins,
+          exact: {
+            expected: async () => {
+              const [row] = await rowsOf('SELECT * FROM "escalationSettings" WHERE "ownerId"=$1');
+              return pick({ ...row, recipientMemberIds: JSON.parse(row.recipientMemberIdsJson) }, ESCALATION_FIELDS);
+            },
+            actual: policy => pick(policy, ESCALATION_FIELDS),
+          },
+        },
+      );
+
+      // Security, access requests and classification.
+      await canary('listSecurityAudit', admins, actor => listSecurityAudit(actor, null, database), {
+        sees: admins,
+        refused: notAdmins,
+      });
+      const statusesOf = rows => rows.map(row => pick(row, ['status', 'count'])).sort(byKey('status'));
+      const statusRows = async table => {
+        const rows = await rowsOf(
+          `SELECT status,count(*)::int AS count FROM "${table}" WHERE "ownerId"=$1 GROUP BY status`,
+        );
+        return statusesOf(rows);
+      };
+      await canary('getSecurityHealth', admins, actor => getSecurityHealth(actor, database), {
+        refused: notAdmins,
+        exact: {
+          expected: async () => ({
+            mail: await statusRows('mailOutbox'),
+            inbound: await statusRows('inboundMailJobs'),
+          }),
+          actual: health => ({ mail: statusesOf(health.mail), inbound: statusesOf(health.inbound) }),
+        },
+      });
+      // A's request, and one of B filed under A's organization (crossConfig).
+      await canary('readAccessRequests', admins, actor => readAccessRequests(actor), {
+        sees: admins,
+        refused: notAdmins,
+      });
+      await canary('previewUnclassified', admins, actor => previewUnclassified(actor), {
+        sees: admins,
+        refused: notAdmins,
+        exact: {
+          expected: async () => {
+            const rows = await rowsOf('SELECT id FROM tickets WHERE "ownerId"=$1 AND "categorySource" IS NULL');
+            return { total: rows.length, ids: sorted(rows.map(row => row.id)) };
+          },
+          actual: preview => ({ total: preview.total, ids: sorted(preview.items.map(item => item.ticketId)) }),
+        },
+      });
+
+      // Mail, notifications, settings and brand: keyed by the actor's ownerId.
+      await canary('getMailStatus', staff, actor => getMailStatus(actor.ownerId), {
+        exact: {
+          expected: mailCountsOf,
+          actual: status => Object.fromEntries(Object.entries(status.counts).filter(([, total]) => total > 0)),
+        },
+      });
+      await canary('listNotifications', staff, actor => listNotifications(actor.ownerId), {
+        exact: {
+          expected: () => idsOf('SELECT id FROM "mailOutbox" WHERE "ownerId"=$1'),
+          actual: list => list.map(item => item.id).sort(),
+        },
+      });
+      // The configuration carries the ownerId it belongs to. The decoy's row precedes A's (seedDecoy): unfiltered, the
+      // read would return the decoy's ownerId.
+      await canary('getNotificationConfig', staff, actor => getNotificationConfig(actor.ownerId), {
+        exact: {
+          expected: () => ({ ownerId: A.ownerId }),
+          actual: config => ({ ownerId: config.ownerId }),
+        },
+      });
+      await canary('getReminderHealth', staff, actor => getReminderHealth(actor.ownerId), { sees: staff });
+      await canary('getEvolutionFeatures', everyone, actor => getEvolutionFeatures(actor.ownerId), {
+        exact: {
+          expected: async () => ({
+            version: (await rowsOf('SELECT version FROM "evolutionFeatures" WHERE "ownerId"=$1'))[0].version,
+          }),
+          actual: features => ({ version: features.version }),
+        },
+      });
+      await canary('getSettings', everyone, actor => getSettings(actor.ownerId), { sees: everyone });
+      const workspaceOfA = async () => ({
+        workspaceId: (await rowsOf('SELECT id FROM organizations WHERE "ownerId"=$1'))[0].id,
+      });
+      await canary('workspaceDeliveryContext', everyone, actor => workspaceDeliveryContext(database, actor.ownerId), {
+        exact: { expected: workspaceOfA, actual: context => ({ workspaceId: context.workspaceId }) },
+      });
+      await canary('workspaceBrandByOwner', everyone, actor => workspaceBrandByOwner(database, actor.ownerId), {
+        exact: { expected: workspaceOfA, actual: brand => ({ workspaceId: brand.workspaceId }) },
+      });
+      await canary('readLogo', everyone, actor => readLogo(actor.ownerId), { sees: everyone });
+      // Each person of A has a subscription of A on one endpoint, and one of B on another endpoint (crossConfig).
+      const subscriptionOf = async (actor, endpoint) =>
+        (
+          await rowsOf(
+            'SELECT id FROM "pushSubscriptions" WHERE "ownerId"=$1 AND "memberId"=$2 AND endpoint=$3 AND active',
+            [A.ownerId, actor.member.id, endpoint],
+          )
+        )[0]?.id ?? null;
+      await canary(
+        'getPushSubscriptionStatus',
+        everyone,
+        async actor => ({
+          own: await getPushSubscriptionStatus(actor, OWN_PUSH),
+          cross: await getPushSubscriptionStatus(actor, CROSS_PUSH),
+        }),
+        {
+          exact: {
+            expected: async actor => ({
+              own: await subscriptionOf(actor, OWN_PUSH),
+              cross: await subscriptionOf(actor, CROSS_PUSH),
+            }),
+            actual: status => ({ own: status.own.subscriptionId, cross: status.cross.subscriptionId }),
+          },
+        },
+      );
+
+      // Bita (assistant) reads: the desk summary, suggestions and recap of a ticket.
+      await canary('readDeskSummary', staff, actor => readDeskSummary(actor), {
+        exact: {
+          expected: async actor => {
+            const open = active(await visibleTickets(actor)),
+              at = Date.now();
+            return {
+              activos: open.length,
+              sin_asignar: open.filter(row => !row.assigneeMemberId).length,
+              en_proceso: open.filter(row => row.assigneeMemberId).length,
+              vencidos: open.filter(row => Date.parse(row.dueAt) < at).length,
+            };
+          },
+          actual: summary => ({
+            activos: summary.totales.activos,
+            sin_asignar: summary.totales.sin_asignar,
+            en_proceso: summary.totales.en_proceso,
+            vencidos: summary.totales.vencidos,
+          }),
+        },
+      });
+      await canary('readSuggestions', staff, actor => readSuggestions(actor, ticket));
+      await canary('readRecap', staff, actor => readRecap(actor, ticket));
+
+      assert.equal(new Set(ran).size, ran.length, 'Cada lectura del canario se declara una sola vez.');
+    } finally {
+      await removeCanary();
+      for (const table of CANARY_TABLES)
+        assert.equal(
+          (await pool.query(`SELECT count(*)::int AS n FROM "${table}" WHERE "ownerId"=ANY($1::text[])`, [owners]))
+            .rows[0].n,
+          0,
+          `El canario dejó filas en ${table}`,
+        );
+    }
+  });
+
   await isolationCase('other-workspace-unchanged', async () => {
     assert.deepEqual(await fingerprint(B), untouchedB, 'Ningún intento desde A cambió datos de B.');
   });
@@ -937,6 +2379,7 @@ try {
   );
 } finally {
   for (const table of [
+    ...CANARY_TABLES,
     'controlCampaignRecipients',
     'controlCampaigns',
     'communicationOptOuts',
@@ -954,6 +2397,11 @@ try {
     'workspaceProfiles',
   ])
     await pool.query(`DELETE FROM "${table}" WHERE "ownerId"=ANY($1::text[])`, [owners]);
+  // The decoy has no audit row: it leaves nothing behind.
+  await pool.query('DELETE FROM "notificationSettings" WHERE "ownerId"=$1', [DECOY.ownerId]);
+  await pool.query('DELETE FROM "settings" WHERE "ownerId"=$1', [DECOY.ownerId]);
+  await pool.query('DELETE FROM "workspaceProfiles" WHERE "ownerId"=$1', [DECOY.ownerId]);
+  await pool.query('DELETE FROM "organizations" WHERE "ownerId"=$1', [DECOY.ownerId]);
   // securityAudit is append-only (0012 trigger) and references organizations: a workspace whose export left an audit
   // row keeps its bare organization row, like the other database checks do. Everything else is removed.
   await pool.query(

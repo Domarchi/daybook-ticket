@@ -40,8 +40,306 @@ export const ROUTE_INDEPENDENT_CASES = [
   'access-rule-equivalence',
   'owner-unique-invariant',
   'owner-role-scope',
+  'canary-reads',
   'other-workspace-unchanged',
 ];
+
+/**
+ * F0b canario: lecturas de lib que el caso `canary-reads` ejecuta como cada actor de A (owner, admin, agente, cliente
+ * own y cliente manager), en el mismo orden en que el caso las declara con `canary('nombre', …)`. Ninguna puede
+ * devolver el marcador, el ownerId, la organización ni los ids de B; donde aplica, deben devolver el marcador de A.
+ */
+export const CANARY_READS: readonly string[] = [
+  // Tickets, búsqueda, conteos, conversación y el resumen del escritorio.
+  'getTicketPage',
+  'getTicketCounts',
+  'getTicketDepartments',
+  'getTicketFeed',
+  'getContactPage',
+  'getTicket',
+  'getConversationPage',
+  'getMessageContext',
+  'searchTicketMessages',
+  'getTicketFiles',
+  'getTicketFollowers',
+  'getAlertsPage',
+  'readTicketPresence',
+  'readPublicTicketProgress',
+  'ticketEvents',
+  'ticketMailDelivery',
+  'getTicketSatisfaction',
+  // Organización del trabajo.
+  'readTicketOrganization',
+  'readOrganizationCatalog',
+  'listTicketTasks',
+  'savedTicketViews',
+  'listTicketRelations',
+  'getSavedReplies',
+  // Empresas, miembros y equipo.
+  'getCustomerCompanies',
+  'getCustomerCompany',
+  'getMember',
+  'notificationRecipients',
+  'listAssignmentRules',
+  'listAgentAvailability',
+  // Métricas e informes.
+  'getAgentMetrics',
+  'getCompanyOperationalReport',
+  'listMonthlyReports',
+  'getMonthlyReport',
+  // Conocimiento y artículos.
+  'listKnowledge',
+  'getKnowledge',
+  'knowledgeWorkspaceArticles',
+  'listLegacyKnowledge',
+  'getLegacyKnowledge',
+  // Equipos.
+  'listEquipment',
+  'equipmentHistory',
+  'listOwnEquipment',
+  'listTicketEquipment',
+  // Exportación, comunicados y lecturas del Centro de control.
+  'createBusinessExport',
+  'portalNotices',
+  'listCampaigns',
+  'previewCampaign',
+  'listControlAccounts',
+  'listControlJobs',
+  'listInvitationAccounts',
+  // Automatización.
+  'getAutomationSettings',
+  'listAutomationRules',
+  'listAutomationRuleVersions',
+  'listTaskTemplates',
+  'listAutomationExecutions',
+  // Requerimientos y satisfacción.
+  'readFulfillment',
+  'listFulfillments',
+  'listOwnFulfillments',
+  'getSatisfactionReport',
+  // Contexto de servicio y políticas.
+  'listServiceContext',
+  'readTicketServiceContext',
+  'assetTicketHistory',
+  'getServiceReminderConfig',
+  'listServiceReminders',
+  'listServicePolicies',
+  'getServicePolicy',
+  'getEscalationPolicy',
+  // Seguridad, solicitudes de acceso y clasificación.
+  'listSecurityAudit',
+  'getSecurityHealth',
+  'readAccessRequests',
+  'previewUnclassified',
+  // Correo, avisos, configuración y marca (por ownerId).
+  'getMailStatus',
+  'listNotifications',
+  'getNotificationConfig',
+  'getReminderHealth',
+  'getEvolutionFeatures',
+  'getSettings',
+  'workspaceDeliveryContext',
+  'workspaceBrandByOwner',
+  'readLogo',
+  'getPushSubscriptionStatus',
+  // Bita.
+  'readDeskSummary',
+  'readSuggestions',
+  'readRecap',
+];
+
+/**
+ * F0b canario de agregados. El texto no basta: un conteo, una suma o una lista de departamentos inflada por B no lleva
+ * el marcador de B. Estas lecturas se comparan además por VALOR EXACTO (`exact:` en el caso) con lo esperado solo con
+ * datos de A, calculado ANTES de la lectura con SQL propio filtrado por el "ownerId" de A y, para tickets, por el
+ * alcance del actor con canAccessTicket (la regla en TypeScript que access-rule-equivalence iguala al SQL); nunca con
+ * la función de lib bajo prueba. Para que B se note en esos valores, sus tickets tienen un departamento propio con su
+ * marcador, estados (solucionado, cerrado), prioridades y un responsable que A no tiene; y el caso siembra filas de B
+ * que apuntan a ids de A (ticket pedido por A.own1 en la empresa 1 de A y asignado al agente de A, resolución atribuida
+ * al agente y a la empresa de A, informe mensual archivado en la empresa de A, alerta dirigida al agente de A), porque
+ * varios agregados filtran también por empresa, responsable, solicitante o destinatario de A.
+ * Las de una sola fila por "ownerId" detectan la falta del filtro solo si la primera fila que devuelve la tabla sin
+ * filtro no es la de A. Qué fila ajena va antes que la de A:
+ * - getAutomationSettings, getEscalationPolicy, getEvolutionFeatures y getServiceReminderConfig: la de B, porque
+ *   seedConfig y plant siembran B antes que A.
+ * - getNotificationConfig: la del señuelo (DECOY en el check), sembrada antes de seed(A). La fila de A la crea
+ *   getTicketFeed en ticket-search-and-counts, mucho antes del canario, así que sembrar B en seedConfig no la precedería.
+ * - workspaceDeliveryContext y workspaceBrandByOwner: la organización del señuelo, también sembrada antes de seed(A),
+ *   porque la de A se inserta antes que la de B. El señuelo tiene además perfil y settings (las tablas de sus LEFT JOIN)
+ *   e ids que se ordenan antes que los de A, por si el plan sin filtro recorre primero la otra tabla o une por clave.
+ * En todos los casos depende del orden físico de la tabla (o del plan), que Postgres no garantiza: en una base
+ * desechable sin borrados previos la fila sembrada antes queda primera, pero no es una garantía. El señuelo y B están en
+ * `forbidden`, y además se compara el valor exacto.
+ * Clave: lectura. Valor: qué se compara y cómo se calcula lo esperado.
+ */
+export const CANARY_EXACT_READS: Record<string, string> = {
+  getTicketPage: 'total e ids: tickets con "ownerId" de A filtrados por canAccessTicket del actor.',
+  getTicketCounts:
+    'Los ocho contadores (all, active, unassigned, inProgress, resolved, closed, mine, overdue) sobre los tickets de A visibles para el actor.',
+  getTicketDepartments: 'Departamento y total por departamento de los tickets de A visibles para el actor.',
+  getTicketFeed:
+    'ids, total, contadores y departamentos como arriba, y las alertas (ids y unreadCount) como getAlertsPage.',
+  getContactPage:
+    'total de solicitantes y, por correo, cuántos tickets y cuántos activos tiene entre los tickets de A visibles para el equipo.',
+  getAlertsPage:
+    'ids y unreadCount: mailOutbox de A dirigido al actor, sobre un ticket que canAccessTicket le deja ver, no leído y posterior a alertsActivatedAt de A.',
+  getAgentMetrics:
+    'Por integrante del equipo de A: currentOpen, publicReplies, resolutions, slaMet y slaBreached; y unattributedResolutions e historicalResolvedWithoutMeasurement, con SQL sobre tickets, messages y ticketSlaOutcomes de A en el período.',
+  getCompanyOperationalReport:
+    'created, currentUnassigned, currentInProgress, currentOverdue, unknownResolved, resolutions y publicReplies de los tickets de A de su empresa 1 en el período.',
+  listMonthlyReports: 'ids de companyMonthlyReports de A en su empresa 1.',
+  getMonthlyReport:
+    'Los mismos contadores que el informe operativo, para el mes del informe (monthlyReportPeriod), sobre lo que había al guardarlo.',
+  createBusinessExport:
+    'Filas por tabla de BUSINESS_EXPORT_TABLES (count por "ownerId" de A, adjuntos solo attached) y los ids de archivos, contados antes de exportar.',
+  previewCampaign:
+    'audience, mail y portal (integrantes activos de A con cuenta, sin prueba) e ids de todas las empresas de A.',
+  listFulfillments: 'counts.all e ids de los ticketFulfillment de A.',
+  getSatisfactionReport:
+    'invitations, responses y averageScore de ticketSatisfaction de A en el período, y los ids de resolutor y empresa agrupados.',
+  previewUnclassified: 'total e ids de los tickets de A sin "categorySource".',
+  getMailStatus: 'Conteo de mailOutbox de A por estado (los estados con al menos uno).',
+  listNotifications: 'ids de todas las filas de mailOutbox de A (menos de 50, el tope de la lista).',
+  getSecurityHealth: 'Conteos por estado de mailOutbox y de inboundMailJobs de A.',
+  readDeskSummary:
+    'activos, sin_asignar, en_proceso y vencidos de los tickets abiertos (ni solucionados ni cerrados) de A visibles para el actor.',
+  // I-5 (revisión F0b r1): configuration seeded in A and B with different values (seedConfig, crossConfig).
+  getAutomationSettings:
+    'enabled, activatedAt, version y updatedAt de la fila de automationSettings de A (versión 3; la de B es 7). Además, el control positivo: el marcador de A en automationJobHealth.',
+  listServicePolicies:
+    'ids de las servicePolicies de A y el id de su política por defecto; B tiene la suya por defecto y otra para la empresa 1 de A.',
+  getServicePolicy:
+    'Para la empresa 1 de A: id null, override false y sourceScopeKey default (hereda la política por defecto de A). B tiene una política exacta para esa misma empresa de A: si se colara, la respuesta traería su id.',
+  getEscalationPolicy:
+    'enabled, minutos, destinatarios (el admin de A), activatedAt y versión de la fila de escalationSettings de A; la de B tiene otros minutos, versión y su propio admin.',
+  getEvolutionFeatures: 'version de evolutionFeatures de A (1); B tiene las mismas funciones con versión 2.',
+  getServiceReminderConfig:
+    'enabled, activatedAt, version y updatedAt de la fila de serviceContextNotificationSettings de A (versión aleatoria), sembrada B antes que A (B tiene versión 7). Además, el control positivo: el marcador de A en serviceContextJobHealth.',
+  getNotificationConfig:
+    'ownerId de la configuración devuelta: debe ser el de A. La fila del señuelo, sembrada antes de seed(A), precede a la de A (creada en ticket-search-and-counts).',
+  workspaceDeliveryContext:
+    'workspaceId: el id de la organización de A, leído de organizations por su "ownerId". La organización del señuelo, con perfil, se inserta antes que la de A.',
+  workspaceBrandByOwner:
+    'workspaceId: el id de la organización de A, leído de organizations por su "ownerId". La organización del señuelo, con settings, se inserta antes que la de A.',
+  getPushSubscriptionStatus:
+    'subscriptionId de cada persona de A en dos endpoints: en el propio, el id de su suscripción en A (control positivo); en el otro, null, aunque B tiene ahí una suscripción a nombre de esa persona de A.',
+};
+
+const TICKET_RECORD =
+  'Lee un ticket de A por id, o lo que cuelga de él: no hay suma ni conteo que B pueda inflar sin traer una fila suya, y cada fila de B lleva su marcador o un id de B que el canario prohíbe.';
+const ROW_LIST =
+  'Devuelve filas completas, no sumas: cada fila de B que se colara trae su marcador en el nombre o el texto, o un id de B que el canario prohíbe.';
+const ONE_ROW_CONFIG =
+  'Una sola fila por el "ownerId" del actor (clave primaria), sin sumas. El canario siembra esa fila en B, con su marcador, ANTES que la de A (seedConfig), y exige el marcador de A (control positivo): sin el filtro, la lectura tomaría la primera fila de la tabla, la de B o la de otro workspace, y fallaría. No lo detectaría solo si la fila de A quedara primera en la tabla, lo que el orden de la siembra evita en la base desechable pero no garantiza.';
+const SEEDED_ROWS =
+  'Devuelve filas completas. El canario siembra una fila con marcador en A (control positivo) y otra en B; y, donde la lectura tiene un segundo filtro (regla, organización, destinatario), la de B apunta al id de A, así que solo el "ownerId" la deja fuera (seedConfig, crossConfig).';
+const textOnly = (reason: string, names: string[]) => names.map(name => [name, reason] as const);
+
+/** F0b: lecturas del canario que solo se comprueban por texto, con su motivo. */
+export const CANARY_TEXT_ONLY_READS: Record<string, string> = Object.fromEntries([
+  ...textOnly(TICKET_RECORD, [
+    'getTicket',
+    'getConversationPage',
+    'getMessageContext',
+    'searchTicketMessages',
+    'getTicketFiles',
+    'getTicketFollowers',
+    'readTicketPresence',
+    'readPublicTicketProgress',
+    'ticketEvents',
+    'ticketMailDelivery',
+    'getTicketSatisfaction',
+    'readTicketOrganization',
+    'listTicketTasks',
+    'listTicketRelations',
+    'listTicketEquipment',
+    'equipmentHistory',
+    'readFulfillment',
+    'readTicketServiceContext',
+    'assetTicketHistory',
+    'readSuggestions',
+    'readRecap',
+  ]),
+  ...textOnly(ROW_LIST, [
+    'readOrganizationCatalog',
+    'savedTicketViews',
+    'getSavedReplies',
+    'getCustomerCompanies',
+    'getCustomerCompany',
+    'getMember',
+    'notificationRecipients',
+    'listAssignmentRules',
+    'listAgentAvailability',
+    'listKnowledge',
+    'getKnowledge',
+    'knowledgeWorkspaceArticles',
+    'listLegacyKnowledge',
+    'getLegacyKnowledge',
+    'listEquipment',
+    'listOwnEquipment',
+    'portalNotices',
+    'listCampaigns',
+    'listControlAccounts',
+    'listInvitationAccounts',
+    'listOwnFulfillments',
+    'listServiceContext',
+    'listSecurityAudit',
+  ]),
+  ...textOnly(ONE_ROW_CONFIG, ['getReminderHealth', 'getSettings', 'readLogo']),
+  ...textOnly(SEEDED_ROWS, [
+    'listAutomationRules',
+    'listAutomationRuleVersions',
+    'listTaskTemplates',
+    'listAutomationExecutions',
+    'listServiceReminders',
+    'readAccessRequests',
+  ]),
+  [
+    'listControlJobs',
+    'Solo entrega frases («N correos en cola») y estados de trabajos sin filas de la prueba; el conteo de mailOutbox de A por estado, de donde sale esa cola, se compara exacto en getMailStatus y getSecurityHealth.',
+  ],
+]);
+
+/** Lecturas de lib que el canario no ejecuta, con su motivo. */
+export const CANARY_EXCLUDED: Record<string, string> = {
+  getTicketFeedVersion:
+    'Devuelve un hash opaco: el marcador de B no puede aparecer. Su alcance (alertScope y ticketReadScope) sí se ejercita con getAlertsPage y getTicketPage.',
+  downloadAttachment:
+    'Devuelve un Response con flujo de bytes, no JSON; la descarga con ids de B la cubre attachments-by-id sin leer almacenamiento.',
+  previewAttachment:
+    'Devuelve un Response con flujo de bytes, no JSON; la vista previa con ids de B la cubre attachments-by-id.',
+  workspaceOnboarding:
+    'Lee la identidad global (authUser, securityProfiles) además de metadatos de configuración; los actores de la prueba no tienen authUser.',
+  listPlatformWorkspaces:
+    'Operador de plataforma: por diseño recorre todos los workspaces (requireOperator con MFA) y no tiene actor de A; la denegación sin membresía la cubre workspace-url-membership.',
+  listIdentityWorkspaces:
+    'Recibe un Request con sesión Better Auth y lista los workspaces de la identidad global; no hay sesión en esta prueba.',
+  getSecurityStatus:
+    'Estado MFA de la identidad global por userId (authUser y securityProfiles), que los actores de la prueba no tienen.',
+  readIdentitySecurity:
+    'Seguridad de la identidad global por userId, sin ownerId; los actores de la prueba no tienen authUser.',
+  listOwnSessions: 'Sesiones Better Auth (authSession) por userId de la identidad global, sin ownerId.',
+  getUserPreferences: 'Preferencias de la identidad global (userPreferences) por userId, sin ownerId.',
+  listContractDocuments:
+    'Requiere un contrato de servicio con adjuntos de contrato en almacenamiento privado; su 404 filtra por ownerId.',
+  listDraftAttachments: 'Requiere una reserva de adjunto en curso (borrador) con almacenamiento privado.',
+  getAutomaticBackupStatus:
+    'Respaldo de plataforma: solo el workspace daybook con assertPlatformBackupAccess; pendiente en la prueba 10.',
+  downloadAutomaticBackup:
+    'Respaldo de plataforma: solo el workspace daybook con assertPlatformBackupAccess; pendiente en la prueba 10.',
+  getEffectiveServicePolicy:
+    'Corre dentro de la transacción de creación del ticket con horas SLA ya resueltas; devuelve horas y calendario, sin textos.',
+  readCommercialWorkspace:
+    'Perfil comercial por workspaceId, no por actor; su uso en el acceso por URL lo cubre workspace-url-membership.',
+  readCompanyReport:
+    'Bita, limitada a ASSISTANT_WORKSPACE; reutiliza el agregado de getCompanyOperationalReport, que sí está en el canario.',
+  findIntakeByKeyHash:
+    'Clase tenant-key: la clave del formulario fija el workspace; su caso «la clave de A solo devuelve A» sigue pendiente en F0b.',
+  readInvitation:
+    'Busca una invitación por hash de token, sin actor; la aceptación cruzada se prueba en check-commercial-workspaces.',
+  inboundMailHealth:
+    'NO CUBIERTA (I-5, revisión F0b r1): lee inboundMailJobs por "ownerId" y entorno, y la prueba no siembra trabajos de correo entrante en ningún workspace; en A y en B devolvería vacío, así que no podría ver una fuga. El conteo de inboundMailJobs por estado se compara exacto en getSecurityHealth, también vacío. Pendiente en F0c.',
+};
 
 const PENDING_FEATURE =
   'Depende de una función de evolución activa y de sus filas propias; falta sembrarlas en la prueba de dos workspaces.';
@@ -288,7 +586,7 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   'control/campaigns/cancel': {
     class: 'control-signed',
     justification:
-      'Sin sesión: HMAC + nonce (controlRoute, lib/control-access.ts:61-68); el ownerId es el de la cuenta fija DAYBOOK_CONTROL_MEMBER_ID (lib/control-access.ts:37-52). cancelCampaign bloquea el comunicado por id y ownerId y responde 404 si no es suyo (lib/control-campaigns.ts:489-494); cancela solo correos de ese ownerId (lib/control-campaigns.ts:497-501). El UPDATE final de controlCampaigns va solo por id (lib/control-campaigns.ts:503): excepción heredada M-1 tras el SELECT … FOR UPDATE acotado, no una fuga. El 404 con el id de B lo prueba el caso campaigns-and-notices.',
+      'Sin sesión: HMAC + nonce (controlRoute, lib/control-access.ts:61-68); el ownerId es el de la cuenta fija DAYBOOK_CONTROL_MEMBER_ID (lib/control-access.ts:37-52). cancelCampaign bloquea el comunicado por id y ownerId y responde 404 si no es suyo (lib/control-campaigns.ts:489-494); cancela solo correos de ese ownerId (lib/control-campaigns.ts:497-501). El UPDATE final de controlCampaigns filtra por id y ownerId (lib/control-campaigns.ts:503-504; era una excepción heredada M-1, corregida en F0b). El 404 con el id de B lo prueba el caso campaigns-and-notices.',
   },
   'internal/automation-tick': {
     class: 'other',
@@ -352,8 +650,9 @@ export const COVERED_ISOLATION_TESTS: { audit: number; cases: string[]; scope: s
   { audit: 6, cases: ['attachments-by-id'], scope: 'Descarga y vista previa con id de B; sin leer almacenamiento.' },
   {
     audit: 7,
-    cases: ['ticket-search-and-counts', 'agent-metrics', 'business-export'],
-    scope: 'Búsqueda, conteos, contactos, métricas por agente y exportación del negocio, con el marcador de B.',
+    cases: ['ticket-search-and-counts', 'agent-metrics', 'business-export', 'canary-reads'],
+    scope:
+      'Búsqueda, conteos, contactos, métricas por agente y exportación del negocio, con el marcador de B; y el canario: cada lectura de CANARY_READS (alertas, informes mensuales, conocimiento, Bita, organización, tareas, relaciones, respuestas guardadas…) como owner, admin, agente, cliente own y manager de A, sin marcador ni ids de B y con el de A. Los agregados de CANARY_EXACT_READS (conteos, departamentos, feed, alertas, métricas, informes, exportación…) se comparan además por valor exacto con lo calculado solo con datos de A. La configuración, la automatización, las políticas, las solicitudes de acceso, las suscripciones push y los recordatorios de servicio tienen fila de A y de B (seedConfig), y fila de B apuntando a ids de A donde hay un segundo filtro (crossConfig). Las lecturas de una sola fila por ownerId detectan la fuga solo si la primera fila de la tabla no es la de A: B se siembra antes que A en seedConfig y plant, y un workspace señuelo sin acceso, sembrado antes de seed(A), precede a A en organizations y notificationSettings (I-7); depende del orden físico, que Postgres no garantiza.',
   },
   { audit: 10, cases: ['business-export'], scope: 'Exportación del negocio de A: 0 filas ni archivos de B.' },
   {
@@ -397,11 +696,12 @@ export const PENDING_ISOLATION_TESTS: { audit: number; reason: string }[] = [
   {
     audit: 6,
     reason:
-      'Reserva, finalización y limpieza de adjuntos (UPDATE sin ownerId, hallazgo M-1) necesitan almacenamiento privado o subida en curso.',
+      'Reserva, finalización y limpieza de adjuntos necesitan almacenamiento privado o subida en curso. Sus UPDATE ya filtran por ownerId (hallazgo M-1, corregido en F0b; lo vigila scripts/tenant-sql-scan.test.ts).',
   },
   {
     audit: 7,
-    reason: 'Alertas, informes mensuales y Bita: requieren mailOutbox, la función de conocimiento o el asistente.',
+    reason:
+      'El canario no ejecuta las lecturas de CANARY_EXCLUDED (identidad global, respaldo de plataforma, almacenamiento privado, clave del formulario, salud del correo entrante sin trabajos sembrados) y 9 de sus lecturas no tienen control positivo (presencia, progreso, encuesta, entrega de correo, sugerencias y resumen del ticket, destinatarios de avisos, comunicados del portal y trabajos de control); tampoco ejecuta escrituras con ids de B como marcar alertas leídas; tampoco cruza clientes de la misma empresa en cada lectura.',
   },
   { audit: 8, reason: 'Correo entrante firmado de A con ticket de B: requiere el flujo de correo entrante completo.' },
   {
@@ -425,7 +725,8 @@ export const PENDING_ISOLATION_TESTS: { audit: number; reason: string }[] = [
   },
   {
     audit: 13,
-    reason: 'Prueba estática de SQL sin ownerId: necesita un analizador de consultas y una lista blanca acordada.',
+    reason:
+      'Prueba estática de SQL sin ownerId: cubierta por scripts/tenant-sql-scan.test.ts (sin base, heurística con lista congelada y tope), no por un caso de base. Queda fuera lo que la heurística no ve: SQL armado dentro de ${…} o uniendo arreglos, filtros condicionales y una JOIN sin ownerId dentro de una sentencia que sí filtra por otra tabla.',
   },
   { audit: 14, reason: 'Esquema con RLS o FK compuestas: depende de F-01, que cambia el esquema (fuera de F0).' },
   { audit: 15, reason: 'Funciones futuras (área, cargo, categoría, matriz): se agregan con F1-F5.' },
