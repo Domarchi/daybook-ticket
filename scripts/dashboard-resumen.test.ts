@@ -128,6 +128,22 @@ test('la disponibilidad queda en Configuración y el riel tiene el acceso direct
   assert.match(desk, /onOpenAvailability=\{openAvailability\}/);
 });
 
+test('«Mi disponibilidad» mueve el foco una sola vez: la señal se consume y Configuración vuelve a abrir arriba', () => {
+  const account = read('app/desk-parts/account-view.tsx'),
+    desk = read('app/desk.tsx');
+  // The desk hands the view a pending signal and a way to clear it; the signal is cleared, never only grown.
+  assert.match(desk, /focusAvailability=\{availabilityFocus\}\s*onAvailabilityFocused=\{consumeAvailabilityFocus\}/);
+  assert.match(desk, /const consumeAvailabilityFocus = useCallback\(\(\) => setAvailabilityFocus\(0\), \[\]\);/);
+  // The view clears it in the same effect that schedules the focus, before the frame runs: if the view unmounts
+  // before that frame, the signal is already gone and the next visit to Configuración does not jump.
+  const effect = account.slice(account.indexOf('useEffect(() => {'), account.indexOf('return (\n'));
+  assert.match(effect, /if \(!focusAvailability\) return;\s*onAvailabilityFocused\?\.\(\);/);
+  // Clearing the signal must not cancel the pending frame (a dependency change runs the cleanup); only leaving
+  // the view does.
+  assert.doesNotMatch(effect, /\}, \[focusAvailability\]\);/);
+  assert.match(account, /useEffect\(\(\) => \(\) => cancelAnimationFrame\(frame\.current\), \[\]\);/);
+});
+
 test('estilos del Resumen con tokens del sistema (claro y oscuro), foco visible y 44 px en el alcance', () => {
   const css = read('app/adentro.css');
   for (const rule of ['.overview-scope', '.priority-list', '.priority-row', '.overview-more'])

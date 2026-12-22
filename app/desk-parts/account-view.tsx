@@ -2,7 +2,7 @@
 import { currentWorkspaceId } from '@/lib/workspace-client';
 import { workspaceHome } from '@/lib/workspace-model';
 import { LifeBuoy, LogOut } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { type Workspace } from '../../lib/types';
 import { memberRoleLabel } from '../../lib/role-labels';
 import { ThemeChoice, type ThemePreference } from '../evolution-controls';
@@ -28,6 +28,7 @@ export function AccountView({
   onSignOut,
   go,
   focusAvailability = 0,
+  onAvailabilityFocused,
 }: {
   data: Workspace;
   viewerName: string;
@@ -37,20 +38,26 @@ export function AccountView({
   onChooseTheme: (theme: ThemePreference) => void;
   onSignOut: () => void;
   go: (view: View) => void;
-  /** Grows each time «Mi disponibilidad» is chosen in the rail: scroll to the card and focus its heading. */
+  /** Not 0 when «Mi disponibilidad» was just chosen in the rail: scroll to the card and focus its heading, once. */
   focusAvailability?: number;
+  /** Clears the signal: called as soon as the view takes it, so the next visit opens at the top. */
+  onAvailabilityFocused?: () => void;
 }) {
   const viewer = data.viewer!;
+  const frame = useRef(0);
   useEffect(() => {
     if (!focusAvailability) return;
-    // One frame later: the phone drawer that was just closed returns focus to ☰ first.
-    const frame = requestAnimationFrame(() => {
+    onAvailabilityFocused?.();
+    // One frame later: the phone drawer that was just closed returns focus to ☰ first. Clearing the signal re-runs
+    // this effect with 0, so the frame is not cancelled here; only leaving the view cancels it (below).
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
       const heading = document.getElementById(AVAILABILITY_HEADING);
       heading?.scrollIntoView({ block: 'start' });
       heading?.focus({ preventScroll: true });
     });
-    return () => cancelAnimationFrame(frame);
-  }, [focusAvailability]);
+  }, [focusAvailability, onAvailabilityFocused]);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   return (
     <div className="account-view">
       <PageTitle title="Configuración" />

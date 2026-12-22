@@ -306,11 +306,14 @@ export default function Desk({
     navigateDesk({ ticketId: ticket.id });
   };
   // «Mi disponibilidad» in the rail: Configuración, scrolled to the availability card with focus on its heading.
+  // A one-shot signal: AccountView clears it as soon as it takes it, so a later visit to Configuración (by the rail,
+  // the address or «atrás») opens at the top like any other view.
   const [availabilityFocus, setAvailabilityFocus] = useState(0);
   const openAvailability = () => {
     go('account');
     setAvailabilityFocus(count => count + 1);
   };
+  const consumeAvailabilityFocus = useCallback(() => setAvailabilityFocus(0), []);
   const tickets = data.tickets;
   const counts: Record<string, number> = {
     ...(data.ticketCounts ?? {
@@ -713,6 +716,7 @@ export default function Desk({
                 onSignOut={askSignOut}
                 go={go}
                 focusAvailability={availabilityFocus}
+                onAvailabilityFocused={consumeAvailabilityFocus}
               />
             ) : view === 'inbox' || view === 'overview' ? (
               <InboxView

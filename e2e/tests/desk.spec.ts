@@ -617,6 +617,33 @@ test.describe('the support desk', () => {
       await page.locator('#daybook-navigation').getByRole('button', { name: 'Mi disponibilidad' }).click();
       await expect(page).toHaveURL(/view=account/);
       await expect(page.getByRole('heading', { name: 'Tu disponibilidad' })).toBeFocused();
+
+      // Once per press: after another view, Configuración by the rail opens at the top, with nothing focused for you.
+      const rail = page.locator('#daybook-navigation');
+      const availability = page.getByRole('heading', { name: 'Tu disponibilidad' });
+      const twoFrames = () =>
+        page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+      await rail.getByRole('button', { name: 'Resumen', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Resumen', level: 1 })).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await rail.getByRole('button', { name: 'Configuración', exact: true }).click();
+      await expect(page).toHaveURL(/view=account/);
+      await expect(page.getByRole('heading', { name: 'Configuración', level: 1 })).toBeVisible();
+      // The jump, if it came back, would happen one frame after the view mounts.
+      await twoFrames();
+      await expect(availability).not.toBeFocused();
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      // A second press still works, and only for that press.
+      await rail.getByRole('button', { name: /^Bandeja/ }).click();
+      await rail.getByRole('button', { name: 'Mi disponibilidad' }).click();
+      await expect(availability).toBeFocused();
+      await rail.getByRole('button', { name: 'Resumen', exact: true }).click();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await rail.getByRole('button', { name: 'Configuración', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Configuración', level: 1 })).toBeVisible();
+      await twoFrames();
+      await expect(availability).not.toBeFocused();
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
     } finally {
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.emulateMedia({ colorScheme: 'light' });
