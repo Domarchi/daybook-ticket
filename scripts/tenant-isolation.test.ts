@@ -136,9 +136,11 @@ const FROZEN: FrozenClassification = {
     'communications/unsubscribe': 'tenant-key',
     'control/accounts': 'control-signed',
     'control/accounts/email': 'control-signed',
+    'control/accounts/invite': 'control-signed',
     'control/accounts/resend': 'control-signed',
     'control/campaigns': 'control-signed',
     'control/campaigns/cancel': 'control-signed',
+    'control/companies': 'control-signed',
     'control/jobs': 'control-signed',
     'control/ping': 'control-signed',
     demo: 'other',
@@ -608,6 +610,47 @@ test('E3 control campaigns are control-signed and say where their ownerId comes 
       assert.ok(entry.justification?.includes(word), `${route}: ${word}`);
   }
   assert.match(TENANT_ISOLATION_MANIFEST['control/campaigns/cancel'].justification ?? '', /M-1/);
+});
+
+test('E4 control invite routes are control-signed with the real case control-invite, not pending', () => {
+  for (const route of ['control/companies', 'control/accounts/invite']) {
+    const entry = TENANT_ISOLATION_MANIFEST[route];
+    assert.equal(entry.class, 'control-signed', route);
+    assert.deepEqual(entry.cases, ['control-invite'], route);
+    assert.equal(entry.pending, undefined, route);
+    for (const word of ['HMAC', 'nonce', 'DAYBOOK_CONTROL_MEMBER_ID', 'ownerId', 'lib/control-invite.ts:'])
+      assert.ok(entry.justification?.includes(word), `${route}: ${word}`);
+  }
+  const body = caseBody('control-invite');
+  for (const needle of [
+    'controlMemberAccess(A.actors.admin.member.id)',
+    'listControlCompanies(database, controlA)',
+    'B.marker',
+    'companyId: B.companies[0]',
+    "'company_not_found'",
+    'B.actors[key].member.email',
+    "'would_invite'",
+    'fingerprint(B)',
+    'requestId: shared',
+  ])
+    assert.ok(body.includes(needle), `control-invite no ejercita: ${needle}`);
+  // A control-signed route may cite a case only if it exists; any other class still may not.
+  const ghost = {
+    ...TENANT_ISOLATION_MANIFEST,
+    'control/companies': { ...TENANT_ISOLATION_MANIFEST['control/companies'], cases: ['no-such-case'] },
+  };
+  assert.ok(
+    tenantIsolationProblems({ ...real(), manifest: ghost }).includes(
+      'Caso inexistente en check-tenant-isolation-database.mjs para control/companies: no-such-case',
+    ),
+  );
+  const wrongClass = {
+    ...TENANT_ISOLATION_MANIFEST,
+    health: { ...TENANT_ISOLATION_MANIFEST.health, cases: ['tickets-by-id'] },
+  };
+  assert.deepEqual(tenantIsolationProblems({ ...real(), manifest: wrongClass }), [
+    'Ruta health (public) no debe declarar casos por workspace.',
+  ]);
 });
 
 test('E3 notices is a covered workspace route: real case with ids of B, positive controls and B fingerprinted', () => {

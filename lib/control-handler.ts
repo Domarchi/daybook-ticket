@@ -11,6 +11,9 @@ import { CONTROL_HEADERS, CONTROL_MIN_KEY_LENGTH, verifyControlRequest } from '.
  */
 export const CONTROL_MAX_BODY_BYTES = 64 * 1024;
 
+/** What /api/control/ping announces, so the Centro knows which calls this Ticket answers. */
+export const CONTROL_FEATURES = ['accounts', 'jobs', 'campaigns', 'companies', 'accounts.invite'] as const;
+
 export type ControlEnvironment = { key: string; memberId: string };
 
 export function controlEnvironment(env: NodeJS.ProcessEnv = process.env): ControlEnvironment | null {
