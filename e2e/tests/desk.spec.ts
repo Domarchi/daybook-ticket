@@ -4,6 +4,7 @@ import { readRunState } from '../support/state';
 import { todayIn } from '../../lib/fulfillment-model';
 import { ticketNumber } from '../../lib/ticket-number';
 import { calculateTicketDueAt, readServicePolicySnapshot } from '../../lib/sla-policy';
+import { productionTicketSql } from '../../lib/test-data';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
@@ -2779,6 +2780,43 @@ test.describe('the support desk', () => {
       await agent.getByRole('button', { name: 'Activar mi cuenta' }).click();
       await agent.waitForURL(url => url.pathname === '/', { timeout: 30_000 });
 
+      // m-4: the agent's own activity, so the chart is drawn with data. On a ticket of the workspace that the metrics
+      // count (not a test ticket): one public reply, the status change that solved it and its SLA outcome, on time.
+      // The same rows the isolation check seeds (scripts/check-tenant-isolation-database.mjs); removed in `finally`.
+      const ticket = (
+        await pool.query(
+          `SELECT t.id,t."customerCompanyId" FROM tickets t WHERE t."ownerId"=$1 AND ${productionTicketSql('t')}
+           ORDER BY t.id LIMIT 1`,
+          [owner.ownerId],
+        )
+      ).rows[0];
+      expect(ticket, 'un ticket del espacio que las métricas cuentan').toBeTruthy();
+      const at = (ms: number) => new Date(Date.now() - ms).toISOString();
+      await pool.query(
+        `INSERT INTO messages("ownerId","ticketId",author,"authorMemberId","authorRole",body,kind,"createdAt")
+         VALUES($1,$2,$3,$4,'agent',$5,'reply',$6)`,
+        [owner.ownerId, ticket.id, agentName, agentId, 'Ya quedó resuelto, cualquier cosa nos escribe.', at(60_000)],
+      );
+      await pool.query(
+        `INSERT INTO "ticketEvents"(id,"ownerId","ticketId","actorMemberId","actorName",action,"beforeValue","afterValue","createdAt")
+         VALUES($1,$2,$3,$4,$5,'status','open','resolved',$6)`,
+        [randomUUID(), owner.ownerId, ticket.id, agentId, agentName, at(30_000)],
+      );
+      await pool.query(
+        `INSERT INTO "ticketSlaOutcomes"(id,"ownerId","ticketId","actorMemberId","startedAt","dueAt","resolvedAt","customerCompanyId","policySnapshot")
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL)`,
+        [
+          randomUUID(),
+          owner.ownerId,
+          ticket.id,
+          agentId,
+          at(3_600_000),
+          new Date(Date.now() + 3_600_000).toISOString(),
+          at(30_000),
+          ticket.customerCompanyId,
+        ],
+      );
+
       const rail = agent.locator('#daybook-navigation');
       await expect(rail.getByRole('button', { name: 'Métricas del equipo', exact: true })).toHaveCount(0);
       await rail.getByRole('button', { name: 'Mi desempeño', exact: true }).click();
@@ -2791,6 +2829,17 @@ test.describe('the support desk', () => {
       const months = main.getByRole('region', { name: 'Balance por mes' });
       await expect(months.getByRole('columnheader', { name: 'Días con actividad' })).toBeVisible();
       await expect(months.locator('tbody tr')).toHaveCount(6);
+      // m-4: drawn with data. One month has the reply bar, the solved bar and the SLA point; the others are empty.
+      const drawn = (selector: string) =>
+        chart.locator(selector).evaluateAll(bars => bars.filter(bar => Number(bar.getAttribute('height')) > 0).length);
+      await expect.poll(() => drawn('rect.bar-first')).toBe(1);
+      await expect.poll(() => drawn('rect.bar-second')).toBe(1);
+      await expect(chart.locator('circle.sla-dot')).toHaveCount(1);
+      // Its table says the same: one reply, one solved on time (100 %), and at least one day of activity.
+      const active = months.locator('tbody tr').filter({ hasText: '100 %' });
+      await expect(active).toHaveCount(1);
+      await expect(active.getByRole('cell')).toHaveText(['1', '1', '1', '0', '100 %', /^[12]$/]);
+      await chart.screenshot({ path: testInfo.outputPath('mi-desempeno-grafico.png') });
       // One row, theirs; nobody else's name on the page.
       const mine = main.getByRole('region', { name: 'Tu desempeño del mes' });
       await expect(mine.locator('tbody tr')).toHaveCount(1);
@@ -2810,6 +2859,15 @@ test.describe('the support desk', () => {
         expect(month.unattributedResolutions).toBeNull();
       }
       expect(JSON.stringify(report)).not.toContain(owner.id);
+      // m-4: exactly the seeded activity is theirs; the owner's replies on that same ticket are not in it.
+      const total = (field: 'publicReplies' | 'resolutions' | 'slaMet' | 'slaBreached') =>
+        report.balance.reduce(
+          (sum: number, month: { agents: Record<string, number>[] }) => sum + month.agents[0][field],
+          0,
+        );
+      expect([total('publicReplies'), total('resolutions'), total('slaMet'), total('slaBreached')]).toEqual([
+        1, 1, 1, 0,
+      ]);
       expect((await agent.request.get('/api/metrics/monthly?months=13')).status()).toBe(400);
       expect((await agent.request.get('/api/metrics/agents')).status()).toBe(403);
 
@@ -2840,6 +2898,16 @@ test.describe('the support desk', () => {
       await agent.screenshot({ path: testInfo.outputPath('mi-desempeno-telefono.png'), fullPage: true });
     } finally {
       await agentContext.close();
+      // m-4: the seeded activity goes, so the metrics of the tests after this one are as before.
+      for (const [table, column] of [
+        ['"ticketSlaOutcomes"', '"actorMemberId"'],
+        ['"ticketEvents"', '"actorMemberId"'],
+        ['messages', '"authorMemberId"'],
+      ])
+        await pool.query(
+          `DELETE FROM ${table} WHERE ${column}=$1 AND "ownerId"=(SELECT "ownerId" FROM members WHERE id=$1)`,
+          [agentId],
+        );
       // Revoked, not deleted: the activation may have left rows that point at the member. A revoked agent receives
       // no tickets, so the tests after this one see the team as before.
       await pool.query(`DELETE FROM invitations WHERE "memberId"=$1`, [agentId]);
