@@ -216,3 +216,17 @@ test('estilos del Resumen con tokens del sistema (claro y oscuro), foco visible 
   assert.match(block, /:focus-visible/);
   assert.match(block, /min-height: 44px/);
 });
+
+test('en el teléfono y la tableta el botón de Bita no tapa el borde derecho de «Prioridad alta»', () => {
+  const css = read('app/adentro.css');
+  const block = css.slice(css.indexOf('/* ---- Resumen: alcance'), css.indexOf('/* ---- Piezas comunes'));
+  // Only while the round launcher exists (below 1024 px, bita.css) and only in «Prioridad alta»: the launcher itself
+  // does not move, and no other view changes.
+  assert.match(
+    block,
+    /@media \(max-width: 1023px\) \{\s*body:has\(\.bita-launcher\) \.priority-panel :is\(\.section-head, \.priority-row, \.priority-empty, \.overview-more\) \{\s*padding-inline-end: calc\(var\(--bita-launcher-height\) \+ var\(--db-space-3\)\);\s*\}\s*\}/,
+  );
+  const bita = read('app/bita.css');
+  assert.match(bita, /\.bita-launcher \{\s*position: fixed;\s*right: var\(--space-5\);/);
+  assert.match(bita, /@media \(max-width: 750px\) \{[^}]*\}\s*\.bita-launcher \{ right: var\(--space-4\); \}/);
+});

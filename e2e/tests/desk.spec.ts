@@ -653,10 +653,29 @@ test.describe('the support desk', () => {
       expect(sideways).toBeLessThanOrEqual(0);
       await expectNoSeriousViolations(page, 'Resumen en el teléfono');
       await capture('resumen-telefono.png');
-      // A full-page capture leaves the round Bita button where the screen ended, over «Prioridad alta». On the phone
-      // the page has room under it for that button (bita.css), so the screen with the block at the top is clear.
+      // The round Bita button floats at the bottom right while the page scrolls under it. «Prioridad alta» keeps a
+      // safe margin on its right edge (adentro.css), so whatever part of the block passes under the button, nothing
+      // of it is covered: every piece of text and every control ends left of the button.
+      const launcher = page.locator('.bita-launcher');
+      await expect(launcher).toBeVisible();
+      await elevated.evaluate(el => el.scrollIntoView({ block: 'end' }));
+      const covered = await elevated.evaluate(panel => {
+        const button = document.querySelector('.bita-launcher')!.getBoundingClientRect();
+        const parts = panel.querySelectorAll(
+          '.section-head > *, .priority-row-main, .priority-row-meta > *, .overview-more > .text-button',
+        );
+        return [...parts]
+          .map(part => part.getBoundingClientRect())
+          .filter(box => box.width > 0 && box.right > button.left)
+          .map(box => Math.round(box.right - button.left));
+      });
+      expect(covered).toEqual([]);
+      await capture('resumen-telefono-bita.png', false);
       await elevated.evaluate(el => el.scrollIntoView({ block: 'start' }));
       await capture('resumen-telefono-prioridad.png', false);
+      // Bita itself did not move: the same corner as in every other view.
+      const corner = await launcher.evaluate(el => Math.round(window.innerWidth - el.getBoundingClientRect().right));
+      expect(corner).toBe(16);
       await page.setViewportSize({ width: 1280, height: 720 });
 
       // Availability: in Configuración, reached from the rail.
