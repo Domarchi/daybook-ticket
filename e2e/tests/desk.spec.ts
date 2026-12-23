@@ -23,6 +23,40 @@ async function createTicket(page: Page) {
   await page.getByRole('button', { name: 'Crear ticket' }).click();
 }
 
+/**
+ * F6 m-3: on a phone, nothing of the monthly balance stays under Bita's round button. Every table scrolled to its end
+ * keeps its last column left of the button (horizontally, wherever the row passes under it), and at the foot of the
+ * page the whole view ends above the button.
+ */
+async function expectMonthlyClearOfBita(page: Page) {
+  await expect(page.locator('.bita-launcher')).toBeVisible();
+  const view = page.locator('.monthly-metrics');
+  const covered = await view.evaluate(root => {
+    const button = document.querySelector('.bita-launcher')!.getBoundingClientRect();
+    const textRight = (cell: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return range.getBoundingClientRect().right;
+    };
+    const under: string[] = [];
+    for (const frame of root.querySelectorAll('.agent-metrics-table-wrap')) {
+      frame.scrollLeft = frame.scrollWidth;
+      for (const cell of frame.querySelectorAll('tr > :last-child'))
+        if (textRight(cell) > button.left) under.push(cell.textContent ?? '');
+      frame.scrollLeft = 0;
+    }
+    return under;
+  });
+  expect(covered).toEqual([]);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const foot = await view.evaluate(root => {
+    const button = document.querySelector('.bita-launcher')!.getBoundingClientRect();
+    return Math.round(button.top - root.getBoundingClientRect().bottom);
+  });
+  expect(foot).toBeGreaterThanOrEqual(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
 test.describe.configure({ mode: 'serial' });
 
 test.describe('the support desk', () => {
@@ -2683,6 +2717,16 @@ test.describe('the support desk', () => {
       expect(captionsCut).toEqual([false, false]);
       await expectNoSeriousViolations(page, 'Métricas mensuales en el teléfono');
       await capture('metricas-mensual-telefono.png');
+      // m-3: Bita covers nothing of «Mensual», neither the tables scrolled to their end nor the foot of the page.
+      await expectMonthlyClearOfBita(page);
+      await capture('metricas-mensual-telefono-bita.png', false);
+      // Nor of «Mi desempeño», which an admin reaches by its address (the agents, who have it in their menu, have no
+      // Bita: see the next test).
+      await page.goto('/?view=performance');
+      await expect(page.getByRole('heading', { name: 'Mi desempeño', level: 1 })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Balance por mes' }).locator('tbody tr')).toHaveCount(6);
+      await expectMonthlyClearOfBita(page);
+      await page.goto('/?view=metrics');
 
       // «Período» is still there, as it was.
       await page.setViewportSize({ width: 1280, height: 720 });
@@ -2784,6 +2828,9 @@ test.describe('the support desk', () => {
           els.map(el => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > window.innerWidth),
         );
       expect(captionsCut).toEqual([false, false]);
+      // m-3: an agent has no Bita (desk.tsx: admins only), so nothing floats over their page; the admin's case is in
+      // the previous test.
+      await expect(agent.locator('.bita-launcher')).toHaveCount(0);
       await expectNoSeriousViolations(agent, 'Mi desempeño en el teléfono');
       await agent.screenshot({ path: testInfo.outputPath('mi-desempeno-telefono.png'), fullPage: true });
     } finally {

@@ -29,4 +29,9 @@
 .agent-metrics .monthly-table tbody th{min-width:140px}
 .monthly-people-head{flex-wrap:wrap;gap:var(--db-space-3)}
 .monthly-metrics :is(button,select):focus-visible{outline:2px solid var(--db-focus);outline-offset:3px}
+/* m-3: bajo 1024 px Bita es un botón redondo fijo abajo a la derecha (bita.css) y las tablas se desplazan de lado bajo
+   él. La última columna deja libre a su derecha el ancho del botón más aire, así que con la tabla al final ninguna
+   cifra queda tapada; las demás columnas pasan a la izquierda del botón al desplazarla. El pie de la página ya guarda
+   el alto del botón (bita.css, .content). */
+@media(max-width:1023px){body:has(.bita-launcher) .monthly-table :is(th,td):last-child{padding-inline-end:calc(var(--bita-launcher-height) + var(--db-space-3) + 15px)}}
 @media(max-width:750px){.monthly-chart-frame{padding:0 16px}.monthly-metrics .heading-actions{flex-wrap:wrap}.monthly-range{flex:1 1 auto}.monthly-range select{flex:1}}

@@ -127,6 +127,20 @@ test('«Mensual» es una pestaña de Métricas del equipo, con su gráfico acces
   assert.match(css, /\.monthly-chart \.sla-line\{[^}]*stroke:var\(--db-success\)/);
 });
 
+test('bajo 1024 px las tablas mensuales dejan libre a su derecha el ancho de Bita (m-3)', () => {
+  const css = read('app/monthly-metrics.css');
+  // The last column ends left of the round button when the table is scrolled to its end, like «Prioridad alta».
+  assert.match(
+    css,
+    /@media\(max-width:1023px\)\{body:has\(\.bita-launcher\) \.monthly-table :is\(th,td\):last-child\{padding-inline-end:calc\(var\(--bita-launcher-height\) \+ var\(--db-space-3\) \+ 15px\)\}\}/,
+  );
+  // The bottom of the page already keeps the button's room (bita.css), for every view.
+  assert.match(
+    read('app/bita.css'),
+    /body:has\(\.bita-launcher, \.bita-panel\) \.content \{\s*padding-bottom: calc\(var\(--bita-launcher-bottom\) \+ var\(--bita-launcher-height\) \+ 24px\);/,
+  );
+});
+
 test('«Mensual» y «Mi desempeño» piden por una sola cola, con espera en el selector de meses (I-1, punto 5)', () => {
   const panel = read('app/monthly-metrics.tsx');
   // One lane for the module: the team tab and the self view share it, so a browser tab sends one balance at a time.
