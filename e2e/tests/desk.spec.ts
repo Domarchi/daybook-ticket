@@ -2673,6 +2673,14 @@ test.describe('the support desk', () => {
       expect(await chart.evaluate(svg => svg.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
       const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(sideways).toBeLessThanOrEqual(0);
+      // m-2: the captions are outside the frames that scroll sideways and wrap to the screen, nothing of them cut.
+      await expect(months.getByRole('table')).toHaveAccessibleName(/^Balance por mes\. El mes en curso/);
+      const captionsCut = await page
+        .locator('.monthly-table-caption')
+        .evaluateAll(els =>
+          els.map(el => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > window.innerWidth),
+        );
+      expect(captionsCut).toEqual([false, false]);
       await expectNoSeriousViolations(page, 'Métricas mensuales en el teléfono');
       await capture('metricas-mensual-telefono.png');
 
@@ -2768,6 +2776,14 @@ test.describe('the support desk', () => {
       await expect(chart).toBeVisible();
       const sideways = await agent.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       expect(sideways).toBeLessThanOrEqual(0);
+      // m-2: both captions wrap to the screen, nothing of them cut.
+      await expect(mine.getByRole('table')).toHaveAccessibleName('Lo que hiciste en el mes elegido.');
+      const captionsCut = await main
+        .locator('.monthly-table-caption')
+        .evaluateAll(els =>
+          els.map(el => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > window.innerWidth),
+        );
+      expect(captionsCut).toEqual([false, false]);
       await expectNoSeriousViolations(agent, 'Mi desempeño en el teléfono');
       await agent.screenshot({ path: testInfo.outputPath('mi-desempeno-telefono.png'), fullPage: true });
     } finally {

@@ -222,6 +222,8 @@ export function MonthlyMetricsPanel({
   const unattributed = balance.reduce((sum, month) => sum + (month.unattributedResolutions ?? 0), 0);
   const historical = report?.coverage.historicalResolvedWithoutMeasurement ?? 0;
   const rows = selected?.agents ?? [];
+  // m-2: the tables' captions sit under their scrolling frame, so they wrap to the screen instead of being cut.
+  const captions = useId();
   return (
     <div className="agent-metrics monthly-metrics">
       <div className="page-heading">
@@ -296,8 +298,7 @@ export function MonthlyMetricsPanel({
               />
               {/* The chart's table: the same figures, for reading and for a screen reader. */}
               <div className="agent-metrics-table-wrap" tabIndex={0} role="region" aria-label="Balance por mes">
-                <table className="monthly-table">
-                  <caption>Balance por mes. El mes en curso llega hasta hoy (hora de Santiago).</caption>
+                <table className="monthly-table" aria-labelledby={`${captions}-months`}>
                   <thead>
                     <tr>
                       <th scope="col">Mes</th>
@@ -324,6 +325,9 @@ export function MonthlyMetricsPanel({
                   </tbody>
                 </table>
               </div>
+              <p className="monthly-table-caption" id={`${captions}-months`}>
+                Balance por mes. El mes en curso llega hasta hoy (hora de Santiago).
+              </p>
             </section>
             <section className="panel" aria-labelledby="monthly-people-title">
               <div className="section-head monthly-people-head">
@@ -346,54 +350,56 @@ export function MonthlyMetricsPanel({
               {rows.length === 0 ? (
                 <EmptyState icon={<Users size={22} />} title="Sin actividad registrada en este mes" />
               ) : (
-                <div
-                  className="agent-metrics-table-wrap"
-                  tabIndex={0}
-                  role="region"
-                  aria-label={team ? 'Desempeño por persona' : 'Tu desempeño del mes'}
-                >
-                  <table className="monthly-table">
-                    <caption>
-                      {team
-                        ? 'Ordenado por nombre: no es un ranking. Cada fila es lo que hizo esa persona en el mes.'
-                        : 'Lo que hiciste en el mes elegido.'}
-                    </caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Persona</th>
-                        <th scope="col">Días con actividad</th>
-                        <th scope="col">Respuestas públicas</th>
-                        <th scope="col">Primera respuesta</th>
-                        <th scope="col">Resoluciones</th>
-                        <th scope="col">SLA cumplido</th>
-                        <th scope="col">SLA incumplido</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map(row => (
-                        <tr key={row.memberId}>
-                          <th scope="row">
-                            <strong>{row.name}</strong>
-                          </th>
-                          <td>{row.activeDays}</td>
-                          <td>{row.publicReplies}</td>
-                          <td>
-                            {hours(row.averageFirstResponseHours)}
-                            <small>
-                              {row.firstResponseCount} {row.firstResponseCount === 1 ? 'medición' : 'mediciones'}
-                            </small>
-                          </td>
-                          <td>{row.resolutions}</td>
-                          <td>
-                            {row.slaMet}
-                            <small>{percentage(row.slaCompliancePercent)}</small>
-                          </td>
-                          <td>{row.slaBreached}</td>
+                <>
+                  <div
+                    className="agent-metrics-table-wrap"
+                    tabIndex={0}
+                    role="region"
+                    aria-label={team ? 'Desempeño por persona' : 'Tu desempeño del mes'}
+                  >
+                    <table className="monthly-table" aria-labelledby={`${captions}-people`}>
+                      <thead>
+                        <tr>
+                          <th scope="col">Persona</th>
+                          <th scope="col">Días con actividad</th>
+                          <th scope="col">Respuestas públicas</th>
+                          <th scope="col">Primera respuesta</th>
+                          <th scope="col">Resoluciones</th>
+                          <th scope="col">SLA cumplido</th>
+                          <th scope="col">SLA incumplido</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {rows.map(row => (
+                          <tr key={row.memberId}>
+                            <th scope="row">
+                              <strong>{row.name}</strong>
+                            </th>
+                            <td>{row.activeDays}</td>
+                            <td>{row.publicReplies}</td>
+                            <td>
+                              {hours(row.averageFirstResponseHours)}
+                              <small>
+                                {row.firstResponseCount} {row.firstResponseCount === 1 ? 'medición' : 'mediciones'}
+                              </small>
+                            </td>
+                            <td>{row.resolutions}</td>
+                            <td>
+                              {row.slaMet}
+                              <small>{percentage(row.slaCompliancePercent)}</small>
+                            </td>
+                            <td>{row.slaBreached}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <p className="monthly-table-caption" id={`${captions}-people`}>
+                    {team
+                      ? 'Ordenado por nombre: no es un ranking. Cada fila es lo que hizo esa persona en el mes.'
+                      : 'Lo que hiciste en el mes elegido.'}
+                  </p>
+                </>
               )}
             </section>
             <MonthlyNotes self={self} historical={historical} unattributed={team ? unattributed : 0} />

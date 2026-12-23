@@ -24,6 +24,8 @@
 .monthly-legend .swatch.second{background:var(--db-brand)}
 .monthly-legend .swatch.line{height:3px;width:16px;border-radius:2px;background:var(--db-success)}
 .agent-metrics .monthly-table{min-width:640px}
+/* m-2: fuera del marco que se desplaza de lado, así que se ajusta al ancho de la pantalla en vez de cortarse. */
+.monthly-table-caption{margin:0;padding:16px 20px;color:var(--db-text-muted);font-size:var(--db-text-caption);line-height:1.5;overflow-wrap:anywhere}
 .agent-metrics .monthly-table tbody th{min-width:140px}
 .monthly-people-head{flex-wrap:wrap;gap:var(--db-space-3)}
 .monthly-metrics :is(button,select):focus-visible{outline:2px solid var(--db-focus);outline-offset:3px}

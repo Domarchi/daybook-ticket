@@ -96,7 +96,24 @@ test('«Mensual» es una pestaña de Métricas del equipo, con su gráfico acces
   assert.doesNotMatch(panel, /aria-labelledby=\{`[^`]*-desc[^`]*`\}/);
   assert.match(panel, /<title id=\{`\$\{id\}-title`\}>/);
   assert.match(panel, /<desc id=\{`\$\{id\}-desc`\}>/);
-  assert.match(panel, /<caption>Balance por mes/);
+  // m-2: the tables' captions are outside the frame that scrolls sideways (a <caption> is as wide as its 640 px
+  // table and was cut on a phone). Each still names its table.
+  assert.doesNotMatch(panel, /<caption/);
+  for (const [name, text] of [
+    ['months', 'Balance por mes'],
+    ['people', '\\{team'],
+  ]) {
+    const caption = `\\$\\{captions\\}-${name}`;
+    assert.match(panel, new RegExp(`<table className="monthly-table" aria-labelledby=\\{\`${caption}\`\\}>`));
+    assert.match(
+      panel,
+      new RegExp(`</table>\\s*</div>\\s*<p className="monthly-table-caption" id=\\{\`${caption}\`\\}>\\s*${text}`),
+    );
+  }
+  assert.match(
+    read('app/monthly-metrics.css'),
+    /\.monthly-table-caption\{margin:0;padding:16px 20px;color:var\(--db-text-muted\);font-size:var\(--db-text-caption\);line-height:1\.5;overflow-wrap:anywhere\}/,
+  );
   assert.match(panel, /<th scope="col">Días con actividad<\/th>/);
   // Own SVG: no chart library anywhere in the panel.
   for (const line of panel.split('\n').filter(item => item.startsWith('import ')))
