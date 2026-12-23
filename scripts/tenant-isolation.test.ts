@@ -331,6 +331,16 @@ test('isolation cases also prove A sees its own content (m-2 positive controls)'
   const monthly = caseBody('monthly-metrics');
   for (const needle of ['report.balance', 'activeDays', 'A.actors.agent.member.id', 'A.actors.owner.member.id'])
     assert.ok(monthly.includes(needle), `monthly-metrics sin control positivo: ${needle}`);
+  // F6 permisos: a person of B is a 400 for A's admins, and A's agent asking for B's agent gets only their own row.
+  for (const needle of [
+    'withMember(B.actors.agent.member.id)',
+    "{ person: agent, scope: 'member' }",
+    '{ person: agent }',
+    'getMonthlyMetrics(client, A.actors.agent, asked)',
+    'deniedWith(403)',
+  ])
+    assert.ok(monthly.includes(needle), `monthly-metrics sin control de permisos: ${needle}`);
+  assert.match(monthly, /deniedWith\(400\)/);
   const exported = caseBody('business-export');
   for (const needle of ['allTicketsOf(A)', 'A.companies', 'A.attachments.own1', '`${A.marker} archivo`', 'A.view'])
     assert.ok(exported.includes(needle), `business-export sin control positivo: ${needle}`);

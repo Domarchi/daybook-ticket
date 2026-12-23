@@ -239,8 +239,125 @@ test('cada sentencia del balance filtra por el "ownerId" del contexto y por prue
   assert.equal(calls.filter(isAgentRows).length, 3, 'una lectura por mes, la de getAgentMetrics');
 });
 
+test('memberId es opcional, único y con formato de id; vacío o repetido es 400', () => {
+  assert.equal(parseMonthlyMetricsQuery(params('months=2'), now).memberId, undefined);
+  assert.equal(parseMonthlyMetricsQuery(params('months=2&memberId=agent-2'), now).memberId, 'agent-2');
+  for (const input of [
+    'memberId=',
+    'memberId=a%20b',
+    "memberId=x'--",
+    'memberId=a&memberId=b',
+    `memberId=${'a'.repeat(129)}`,
+  ])
+    assert.throws(() => parseMonthlyMetricsQuery(params(input), now), MetricsQueryError, input);
+});
+
+/** What a self scope transaction answers: two people in the agent statement, whatever the filter says. */
+function selfAnswer(call: Call): unknown[] {
+  if (isAgentRows(call))
+    return [
+      row('agent-1', { publicReplies: 3, resolutions: 2, slaMet: 1, slaBreached: 1 }),
+      row('agent-2', { publicReplies: 9, resolutions: 5, slaMet: 5 }),
+    ];
+  if (isActivity(call))
+    return [
+      { n: 1, memberId: 'agent-1', activeDays: 4 },
+      { n: 1, memberId: 'agent-2', activeDays: 8 },
+    ];
+  if (call.sql.includes('AS "historicalResolvedWithoutMeasurement"'))
+    return [{ historicalResolvedWithoutMeasurement: 1 }];
+  if (isTotals(call)) return [{ n: 1, created: 40, resolutions: 30, slaMet: 20, slaBreached: 10 }];
+  if (call.sql.includes('FROM members m WHERE')) return call.values[0] === 'agent-2' ? [{ id: 'agent-2' }] : [];
+  return [];
+}
+
+test('el agente ve solo su propia fila aunque pida el memberId de otra persona', async () => {
+  const { tx, calls } = fakeTx(selfAnswer);
+  const query = parseMonthlyMetricsQuery(params('from=2026-10&months=1&memberId=agent-2'), now);
+  const report = await getMonthlyMetrics(tx, access('agent', 'agent-1'), query, now);
+  assert.equal(report.scope, 'self');
+  assert.equal(report.memberId, 'agent-1');
+  const [october] = report.balance;
+  assert.deepEqual(
+    october.agents.map(agent => [agent.memberId, agent.publicReplies, agent.activeDays]),
+    [['agent-1', 3, 4]],
+  );
+  // The month is the agent's own: no team totals, no created tickets, no unattributed resolutions.
+  assert.deepEqual(
+    [october.created, october.resolutions, october.slaMet, october.slaBreached, october.unattributedResolutions],
+    [null, 2, 1, 1, null],
+  );
+  assert.equal(october.slaCompliancePercent, 50);
+  assert.equal(JSON.stringify(report).includes('agent-2'), false, 'nada de la otra persona en la respuesta');
+  // Every read is filtered to the agent in SQL, the requested id never reaches PostgreSQL and the totals are not read.
+  assert.equal(calls.filter(isTotals).length, 0);
+  const lookups = calls.filter(call => call.sql.includes('FROM members m WHERE'));
+  assert.equal(lookups.length, 0, 'el memberId pedido por un agente no se busca');
+  assert.equal(calls.filter(isAgentRows)[0].values[6], 'agent-1');
+  assert.equal(calls.find(isActivity)!.values[4], 'agent-1');
+  const historical = calls.find(call => call.sql.includes('AS "historicalResolvedWithoutMeasurement"'))!;
+  assert.match(historical.sql, /t\."assigneeMemberId"=\$3/);
+  assert.equal(historical.values[2], 'agent-1');
+  for (const call of calls) assert.equal(call.values.includes('agent-2'), false, call.sql.slice(0, 60));
+});
+
+test('sin memberId el agente también recibe solo lo suyo; el admin elige a una persona del espacio', async () => {
+  const own = fakeTx(selfAnswer);
+  const self = await getMonthlyMetrics(
+    own.tx,
+    access('agent', 'agent-1'),
+    parseMonthlyMetricsQuery(params('from=2026-10&months=1'), now),
+    now,
+  );
+  assert.equal(self.scope, 'self');
+  assert.deepEqual(
+    self.balance[0].agents.map(agent => agent.memberId),
+    ['agent-1'],
+  );
+  const admin = fakeTx(selfAnswer);
+  const member = await getMonthlyMetrics(
+    admin.tx,
+    access('admin', 'admin-1'),
+    parseMonthlyMetricsQuery(params('from=2026-10&months=1&memberId=agent-2'), now),
+    now,
+  );
+  assert.equal(member.scope, 'member');
+  assert.equal(member.memberId, 'agent-2');
+  assert.deepEqual(
+    member.balance[0].agents.map(agent => [agent.memberId, agent.activeDays]),
+    [['agent-2', 8]],
+  );
+  const lookup = admin.calls.find(call => call.sql.includes('FROM members m WHERE'))!;
+  assert.deepEqual(lookup.values, ['agent-2', 'owner', 'org']);
+  assert.equal(admin.calls.filter(isTotals).length, 0);
+  // The admin's own id is their own view.
+  const mine = fakeTx(selfAnswer);
+  const ownAdmin = await getMonthlyMetrics(
+    mine.tx,
+    access('admin', 'admin-1'),
+    parseMonthlyMetricsQuery(params('from=2026-10&months=1&memberId=admin-1'), now),
+    now,
+  );
+  assert.equal(ownAdmin.scope, 'self');
+});
+
+test('un memberId que no es de este espacio es 400 para el admin, sin leer métricas', async () => {
+  const { tx, calls } = fakeTx(selfAnswer);
+  await assert.rejects(
+    getMonthlyMetrics(
+      tx,
+      access('owner', 'owner-1'),
+      parseMonthlyMetricsQuery(params('from=2026-10&months=1&memberId=other-space'), now),
+      now,
+    ),
+    error => (error as { status?: number }).status === 400,
+  );
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /"ownerId"=\$2 AND m\."organizationId"=\$3/);
+});
+
 test('un cliente o un perfil desconocido recibe 403 antes de cualquier consulta', async () => {
-  for (const role of ['client', 'operator', 'agent']) {
+  for (const role of ['client', 'operator']) {
     const { tx, calls } = fakeTx();
     await assert.rejects(
       getMonthlyMetrics(tx, access(role), parseMonthlyMetricsQuery(params(''), now), now),
@@ -256,9 +373,12 @@ test('la ruta valida con 400, exige sesión del espacio y está en el registro y
   assert.match(route, /await requireAccess\(request\)/);
   assert.match(route, /if \(error instanceof MetricsQueryError\) throw new ApiError\(400, error\.message\);/);
   assert.match(route, /readMonthlyMetrics\(/);
+  assert.match(route, /requireStaff\(await requireAccess\(request\)\)/);
+  assert.doesNotMatch(route, /requireAdmin/);
   const lib = read('lib/monthly-metrics.ts');
   assert.match(lib, /await acquireTicketWorkLock\(tx, access\.ownerId\);/);
-  assert.match(lib, /await lockAccess\(tx, access\)/);
+  // The scope is decided with the role re-read inside the transaction, never with the one of the request.
+  assert.match(lib, /requireStaff\(await lockAccess\(tx, access\)\)/);
   const dispatched = WORKSPACE_ROUTE_REGISTRY.find(item => item.pattern.test('metrics/monthly'));
   assert.equal(typeof (dispatched?.handlers as { GET?: unknown } | undefined)?.GET, 'function');
   assert.deepEqual(TENANT_ISOLATION_MANIFEST['metrics/monthly'], { class: 'workspace', cases: ['monthly-metrics'] });

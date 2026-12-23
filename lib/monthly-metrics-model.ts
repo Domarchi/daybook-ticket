@@ -18,6 +18,13 @@ export const MONTHLY_MAX_MONTHS = 12;
 export const MONTHLY_TIME_ZONE = METRICS_TIME_ZONE;
 const MONTH = /^20\d{2}-(?:0[1-9]|1[0-2])$/;
 const MONTHS = /^(?:[1-9]|1[0-2])$/;
+const MEMBER_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
+/**
+ * Who a report is about. `team`: every person of the workspace (admin and owner only). `member`: one person an admin
+ * chose. `self`: the person asking. An agent always gets `self`, whatever memberId they send.
+ */
+export type MonthlyScope = 'team' | 'member' | 'self';
 
 export interface MonthlyPeriod extends MetricsQuery {
   /** YYYY-MM, civil month in Santiago. */
@@ -27,6 +34,8 @@ export interface MonthlyMetricsQuery {
   from: string;
   months: number;
   includeTests?: boolean;
+  /** One person (admins only; ignored for an agent, who always sees themselves). */
+  memberId?: string;
   periods: MonthlyPeriod[];
 }
 
@@ -41,19 +50,24 @@ export interface MonthlyBalance {
   to: string;
   fromInstant: string;
   untilInstant: string;
-  /** Tickets created in the month (current company, like the company report). */
+  /** Tickets created in the month in the workspace; null when the report is about one person (not theirs to see). */
   created: number | null;
-  /** Recorded resolutions in the month (frozen SLA outcomes; a reopened ticket can resolve twice). */
+  /**
+   * Recorded resolutions in the month (frozen SLA outcomes; a reopened ticket can resolve twice), with their SLA. For
+   * one person, those they resolved: the same figures as their row.
+   */
   resolutions: number;
   slaMet: number;
   slaBreached: number;
   slaCompliancePercent: number | null;
-  /** Recorded resolutions without an author (removed account); counted in `resolutions`, in no person's row. */
+  /** Recorded resolutions without an author (removed account), in no person's row; null for one person. */
   unattributedResolutions: number | null;
   agents: MonthlyAgentMetric[];
 }
 export interface MonthlyMetricsReport {
-  scope: 'team';
+  scope: MonthlyScope;
+  /** The person of a `member` or `self` report; null for the team. */
+  memberId: string | null;
   from: string;
   months: number;
   timeZone: string;
@@ -61,7 +75,10 @@ export interface MonthlyMetricsReport {
   generatedAt: string;
   balance: MonthlyBalance[];
   coverage: {
-    /** Solved tickets with no recorded measurement (resolved before SLA outcomes existed): reported, never guessed. */
+    /**
+     * Solved tickets with no recorded measurement (resolved before SLA outcomes existed): reported, never guessed. For
+     * one person, those assigned to them (who solved them was not recorded).
+     */
     historicalResolvedWithoutMeasurement: number;
   };
 }
@@ -83,7 +100,7 @@ function lastDayOf(month: string): string {
  */
 export function parseMonthlyMetricsQuery(params: URLSearchParams, now = new Date()): MonthlyMetricsQuery {
   for (const key of params.keys())
-    if (!['from', 'months', 'includeTests'].includes(key) || params.getAll(key).length !== 1)
+    if (!['from', 'months', 'includeTests', 'memberId'].includes(key) || params.getAll(key).length !== 1)
       throw new MetricsQueryError('Los filtros del balance mensual no son válidos.');
   const today = metricsDate(now),
     current = today.slice(0, 7);
@@ -98,6 +115,8 @@ export function parseMonthlyMetricsQuery(params: URLSearchParams, now = new Date
   const includeTests = params.get('includeTests');
   if (includeTests !== null && !['true', 'false'].includes(includeTests))
     throw new MetricsQueryError('El filtro de pruebas no es válido.');
+  const memberId = params.get('memberId');
+  if (memberId !== null && !MEMBER_ID.test(memberId)) throw new MetricsQueryError('Selecciona una persona válida.');
   const periods = Array.from({ length: months }, (_, index) => {
     const month = shiftMonth(from, index),
       last = lastDayOf(month);
@@ -105,7 +124,13 @@ export function parseMonthlyMetricsQuery(params: URLSearchParams, now = new Date
     if (includeTests !== null) filters.set('includeTests', includeTests);
     return { month, ...parseMetricsQuery(filters, now) };
   });
-  return { from, months, ...(includeTests !== null ? { includeTests: includeTests === 'true' } : {}), periods };
+  return {
+    from,
+    months,
+    ...(includeTests !== null ? { includeTests: includeTests === 'true' } : {}),
+    ...(memberId !== null ? { memberId } : {}),
+    periods,
+  };
 }
 
 /**

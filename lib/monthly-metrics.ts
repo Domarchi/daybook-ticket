@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 import type { Database } from '../db/database';
-import { requireAdmin, type AccessContext } from './access';
+import { requireStaff, type AccessContext } from './access';
 import { agentMetricRows } from './agent-metrics';
 import {
   MONTHLY_TIME_ZONE,
@@ -9,8 +9,9 @@ import {
   type MonthlyBalance,
   type MonthlyMetricsQuery,
   type MonthlyMetricsReport,
+  type MonthlyScope,
 } from './monthly-metrics-model';
-import { db } from './server';
+import { ApiError, db } from './server';
 import { productionTicketSql } from './test-data';
 import { lockAccess } from './ticket-mutations';
 import { acquireTicketWorkLock } from './work-lock';
@@ -32,6 +33,10 @@ type Activity = { n: number; memberId: string; activeDays: number };
  * resolutions (frozen outcomes only, `resolvedAt <= dueAt`, as agent-metrics and company-reports), and per person the
  * distinct Santiago days with a reply, an internal note or a status change. No sessions, no inactivity: actions only.
  * Solved tickets without a recorded measurement are coverage, never a number.
+ *
+ * Who: admin and owner see the team, or one person of the workspace with `memberId`. An agent sees only their own row,
+ * always: a memberId they send is ignored (never looked up), and every statement is filtered to them in SQL. One
+ * person's month has no team figures (created, unattributed): only their own. No ranking: rows go by name.
  */
 export async function getMonthlyMetrics(
   tx: PoolClient,
@@ -39,25 +44,30 @@ export async function getMonthlyMetrics(
   query: MonthlyMetricsQuery,
   now = new Date(),
 ): Promise<MonthlyMetricsReport> {
-  requireAdmin(access);
+  requireStaff(access);
+  const { scope, memberId } = await monthlyScope(tx, access, query);
   const includeTests = query.includeTests === true;
   const agents: MonthlyAgentMetric[][] = [];
-  const activity = await monthlyActivity(tx, access.ownerId, query, null);
+  const activity = await monthlyActivity(tx, access.ownerId, query, memberId);
   for (const [index, period] of query.periods.entries()) {
-    const rows = await agentMetricRows(tx, access, period, null);
-    agents.push(rows.map(row => ({ ...row, activeDays: activity.get(`${index + 1}:${row.memberId}`) ?? 0 })));
+    const rows = await agentMetricRows(tx, access, period, memberId);
+    // Already filtered in SQL; filtered again so that no other person's row can ever leave through this report.
+    const visible = memberId === null ? rows : rows.filter(row => row.memberId === memberId);
+    agents.push(visible.map(row => ({ ...row, activeDays: activity.get(`${index + 1}:${row.memberId}`) ?? 0 })));
   }
-  const totals = await monthlyTotals(tx, access.ownerId, query);
+  const totals = memberId === null ? await monthlyTotals(tx, access.ownerId, query) : null;
   const historical = (
     await tx.query<{ historicalResolvedWithoutMeasurement: number }>(
       `SELECT count(*)::int AS "historicalResolvedWithoutMeasurement" FROM tickets t
       WHERE t."ownerId"=$1 AND ($2::boolean OR ${productionTicketSql('t')}) AND t.status='resolved'
+        AND ($3::text IS NULL OR t."assigneeMemberId"=$3)
         AND NOT EXISTS (SELECT 1 FROM "ticketSlaOutcomes" o WHERE o."ticketId"=t.id AND o."ownerId"=$1)`,
-      [access.ownerId, includeTests],
+      [access.ownerId, includeTests, memberId],
     )
   ).rows[0];
   const balance = query.periods.map((period, index): MonthlyBalance => {
-    const total = totals.get(index + 1);
+    const team = totals?.get(index + 1);
+    const total = totals ? team : personTotals(agents[index]);
     const slaMet = total?.slaMet ?? 0,
       slaBreached = total?.slaBreached ?? 0;
     return {
@@ -66,17 +76,18 @@ export async function getMonthlyMetrics(
       to: period.to,
       fromInstant: period.fromInstant,
       untilInstant: period.untilInstant,
-      created: total?.created ?? 0,
+      created: totals ? (team?.created ?? 0) : null,
       resolutions: total?.resolutions ?? 0,
       slaMet,
       slaBreached,
       slaCompliancePercent: compliancePercent(slaMet, slaBreached),
-      unattributedResolutions: total?.unattributedResolutions ?? 0,
+      unattributedResolutions: totals ? (team?.unattributedResolutions ?? 0) : null,
       agents: agents[index],
     };
   });
   return {
-    scope: 'team',
+    scope,
+    memberId,
     from: query.from,
     months: query.months,
     timeZone: MONTHLY_TIME_ZONE,
@@ -85,6 +96,32 @@ export async function getMonthlyMetrics(
     balance,
     coverage: { historicalResolvedWithoutMeasurement: historical?.historicalResolvedWithoutMeasurement ?? 0 },
   };
+}
+
+/**
+ * The person a report is about. An agent: themselves, without reading the requested id. An admin with memberId: that
+ * person if they belong to this workspace (same answer, 400, for an unknown id and for one of another workspace).
+ */
+async function monthlyScope(
+  tx: PoolClient,
+  access: AccessContext,
+  query: MonthlyMetricsQuery,
+): Promise<{ scope: MonthlyScope; memberId: string | null }> {
+  if (access.role === 'agent') return { scope: 'self', memberId: access.member.id };
+  if (query.memberId === undefined) return { scope: 'team', memberId: null };
+  if (query.memberId === access.member.id) return { scope: 'self', memberId: access.member.id };
+  const { rows } = await tx.query<{ id: string }>(
+    'SELECT m.id FROM members m WHERE m.id=$1 AND m."ownerId"=$2 AND m."organizationId"=$3',
+    [query.memberId, access.ownerId, access.organizationId],
+  );
+  if (rows.length !== 1) throw new ApiError(400, 'Selecciona una persona de este espacio.');
+  return { scope: 'member', memberId: rows[0].id };
+}
+
+/** One person's month: the resolutions and SLA of their own row (none when they have no row that month). */
+function personTotals(rows: MonthlyAgentMetric[]) {
+  const [own] = rows;
+  return own ? { resolutions: own.resolutions, slaMet: own.slaMet, slaBreached: own.slaBreached } : undefined;
 }
 
 /** Month bounds as two parallel text arrays: compared as ISO text, like getAgentMetrics compares its period. */
@@ -156,7 +193,7 @@ export async function readMonthlyMetrics(
 ): Promise<MonthlyMetricsReport> {
   return database.transaction(async tx => {
     await acquireTicketWorkLock(tx, access.ownerId);
-    const fresh = requireAdmin(await lockAccess(tx, access));
+    const fresh = requireStaff(await lockAccess(tx, access));
     return getMonthlyMetrics(tx, fresh, query, now);
   });
 }

@@ -281,6 +281,8 @@ const byMemberId = (left, right) => (left.memberId < right.memberId ? -1 : left.
 const monthlyAgentFields = row => Object.fromEntries(MONTHLY_AGENT.map(field => [field, row[field]]));
 /** What getMonthlyMetrics returns that the isolation checks compare by value. */
 const monthlyActual = report => ({
+  scope: report.scope,
+  memberId: report.memberId,
   balance: report.balance.map(month => ({
     month: month.month,
     created: month.created,
@@ -295,9 +297,10 @@ const monthlyActual = report => ({
 /**
  * F6: the monthly balance of workspace `s`, from SQL filtered by s's "ownerId" only (and the ticket of each row in the
  * same workspace), never from lib/monthly-metrics.ts. Months and Santiago days are grouped here in TypeScript with
- * periodIndexOf and metricsDate. `run(sql, values)` is pool.query, or a client inside an open transaction.
+ * periodIndexOf and metricsDate. `run(sql, values)` is pool.query, or a client inside an open transaction. With
+ * `person` (the agent asking, or the one an admin chose): only that row, their own resolutions and SLA, no team figures.
  */
-async function monthlyExpected(run, s, query) {
+async function monthlyExpected(run, s, query, { person = null, scope = person ? 'self' : 'team' } = {}) {
   const { periods } = query;
   const range = [s.ownerId, periods[0].fromInstant, periods.at(-1).untilInstant];
   const rows = async (sql, values = range) => (await run(sql, values)).rows;
@@ -321,8 +324,8 @@ async function monthlyExpected(run, s, query) {
     `SELECT id FROM members WHERE "ownerId"=$1 AND "organizationId"=$2 AND role IN ('owner','admin','agent') ORDER BY id`,
     [s.ownerId, s.organizationId],
   );
-  const [unmeasured] = await rows(
-    `SELECT count(*)::int AS n FROM tickets t WHERE t."ownerId"=$1 AND t.status='resolved'
+  const unmeasured = await rows(
+    `SELECT t."assigneeMemberId" AS id FROM tickets t WHERE t."ownerId"=$1 AND t.status='resolved'
      AND NOT EXISTS (SELECT 1 FROM "ticketSlaOutcomes" o WHERE o."ownerId"=$1 AND o."ticketId"=t.id)`,
     [s.ownerId],
   );
@@ -342,6 +345,18 @@ async function monthlyExpected(run, s, query) {
         activeDays: new Set(acts.filter(row => row.id === id).map(row => metricsDate(new Date(row.at)))).size,
       };
     };
+    if (person) {
+      const own = agentOf(person);
+      return {
+        month: period.month,
+        created: null,
+        resolutions: own.resolutions,
+        slaMet: own.slaMet,
+        slaBreached: own.slaBreached,
+        unattributedResolutions: null,
+        agents: staff.some(row => row.id === person) ? [own] : [],
+      };
+    }
     return {
       month: period.month,
       created: tickets.filter(row => inMonth(index, row.createdAt)).length,
@@ -352,7 +367,13 @@ async function monthlyExpected(run, s, query) {
       agents: staff.map(row => agentOf(row.id)).sort(byMemberId),
     };
   });
-  return { balance, coverage: { historicalResolvedWithoutMeasurement: unmeasured.n } };
+  const historical = person ? unmeasured.filter(row => row.id === person).length : unmeasured.length;
+  return {
+    scope,
+    memberId: person,
+    balance,
+    coverage: { historicalResolvedWithoutMeasurement: historical },
+  };
 }
 
 /**
@@ -931,6 +952,30 @@ try {
       const inB = await getMonthlyMetrics(client, B.actors.admin, query);
       assert.deepEqual(monthlyActual(inB), await monthlyExpected(run, B, query));
       assert.ok(!JSON.stringify(inB).includes(A.marker));
+      // Permissions. A person of B, asked by A's admin, is «not of this workspace» (400), like an unknown id.
+      const withMember = id =>
+        parseMonthlyMetricsQuery(
+          new URLSearchParams({ from: shiftMonth(month, -1), months: '2', includeTests: 'true', memberId: id }),
+        );
+      for (const actor of [A.actors.owner, A.actors.admin])
+        await assert.rejects(getMonthlyMetrics(client, actor, withMember(B.actors.agent.member.id)), deniedWith(400));
+      // A's admin can choose A's agent: only that row.
+      const chosenExpected = await monthlyExpected(run, A, query, { person: agent, scope: 'member' });
+      const chosen = await getMonthlyMetrics(client, A.actors.admin, withMember(agent));
+      assert.deepEqual(monthlyActual(chosen), chosenExpected);
+      // A's agent sees only their own row: alone, asking for A's admin, and asking for B's agent.
+      const own = await monthlyExpected(run, A, query, { person: agent });
+      for (const id of [null, A.actors.admin.member.id, B.actors.agent.member.id]) {
+        const asked = id === null ? query : withMember(id);
+        const mine = await getMonthlyMetrics(client, A.actors.agent, asked);
+        assert.deepEqual(monthlyActual(mine), own, `agente de A con memberId ${id}`);
+        assert.ok(mine.balance.every(balance => balance.agents.every(row => row.memberId === agent)));
+        assert.ok(!JSON.stringify(mine).includes(A.actors.admin.member.id), 'nada del admin en lo del agente');
+      }
+      // Clients of A: 403, with or without memberId.
+      for (const actor of [A.actors.own1, A.actors.manager1])
+        for (const asked of [query, withMember(agent)])
+          await assert.rejects(getMonthlyMetrics(client, actor, asked), deniedWith(403));
     } finally {
       await client.query('ROLLBACK');
       client.release();
@@ -2235,15 +2280,17 @@ try {
         new URLSearchParams({ from: previousMonth, months: '2', includeTests: 'true' }),
       );
       const runA = (sql, values) => pool.query(sql, values);
+      // Admins get the team; the agent only their own row (scope self).
       await canary(
         'getMonthlyMetrics',
-        admins,
+        staff,
         actor => inTransaction(actor, (tx, fresh) => getMonthlyMetrics(tx, fresh, monthlyQuery)),
         {
-          sees: admins,
-          refused: notAdmins,
+          sees: staff,
+          refused: clients,
           exact: {
-            expected: () => monthlyExpected(runA, A, monthlyQuery),
+            expected: actor =>
+              monthlyExpected(runA, A, monthlyQuery, { person: actor.role === 'agent' ? actor.member.id : null }),
             actual: monthlyActual,
           },
         },

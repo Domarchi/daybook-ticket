@@ -1,4 +1,4 @@
-import { requireAccess, requireAdmin } from '@/lib/access';
+import { requireAccess, requireStaff } from '@/lib/access';
 import { ApiError, handle, json } from '@/lib/server';
 import { MetricsQueryError } from '@/lib/agent-metrics-model';
 import { parseMonthlyMetricsQuery } from '@/lib/monthly-metrics-model';
@@ -6,10 +6,13 @@ import { readMonthlyMetrics } from '@/lib/monthly-metrics';
 
 export const dynamic = 'force-dynamic';
 
-/** F6: GET /api/metrics/monthly?from=YYYY-MM&months=1..12 — balance mensual y desempeño por agente. */
+/**
+ * F6: GET /api/metrics/monthly?from=YYYY-MM&months=1..12[&memberId=] — balance mensual y desempeño por agente. Admin
+ * y owner: el equipo o una persona; agente: solo su propia fila (el memberId de otra persona se ignora); cliente: 403.
+ */
 export async function GET(request: Request) {
   return handle(async () => {
-    const access = requireAdmin(await requireAccess(request));
+    const access = requireStaff(await requireAccess(request));
     let query;
     try {
       query = parseMonthlyMetricsQuery(new URL(request.url).searchParams);
