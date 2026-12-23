@@ -93,6 +93,7 @@ import {
   recordOptOut,
 } from '../lib/control-campaigns.ts';
 import { controlMemberAccess } from '../lib/control-access.ts';
+import { inviteFromControl, listControlCompanies } from '../lib/control-invite.ts';
 import { listControlAccounts } from '../lib/control-accounts.ts';
 import { listControlJobs } from '../lib/control-jobs.ts';
 import { listInvitationAccounts } from '../lib/invitation-reminders.ts';
@@ -1127,6 +1128,125 @@ try {
     assert.equal(await cancelCampaign(database, control, A.campaign), 'cancelled');
     assert.deepEqual(await portalNotices(database, A.actors.agent), []);
     assert.deepEqual(await fingerprint(B), untouchedB, 'Ningún intento desde A cambió comunicados de B.');
+  });
+
+  await isolationCase('control-invite', async () => {
+    // E4: GET /api/control/companies and POST /api/control/accounts/invite act as the fixed control account of their
+    // workspace (here, the admin of A, and the admin of B for the probe with a shared requestId). Nothing comes from
+    // the body but a company id, an address and a requestId, so these are the three ways B could show through.
+    const controlA = await controlMemberAccess(A.actors.admin.member.id);
+    const controlB = await controlMemberAccess(B.actors.admin.member.id);
+    const created = [];
+    const invite = async (control, input) => {
+      const result = await inviteFromControl(database, control, {
+        requestId: randomUUID(),
+        email: `invitar-${randomUUID()}@example.test`,
+        name: 'QA invitar',
+        companyId: (control === controlA ? A : B).companies[0],
+        dryRun: false,
+        ...input,
+      });
+      if (result.response.accountId && result.response.outcome === 'invited') created.push(result.response.accountId);
+      return result;
+    };
+    const membersOf = async s =>
+      (await pool.query('SELECT count(*)::int AS n FROM members WHERE "ownerId"=$1', [s.ownerId])).rows[0].n;
+    try {
+      // GET companies. Positive control: A's two companies, with A's marker. B's ids and marker never appear.
+      const companiesA = await listControlCompanies(database, controlA);
+      assert.deepEqual(companiesA.map(company => company.id).sort(), [...A.companies].sort());
+      assert.ok(companiesA.every(company => company.active === true));
+      const companiesText = JSON.stringify(companiesA);
+      assert.ok(companiesText.includes(A.marker), 'Las empresas de A llevan su marcador.');
+      assert.ok(!companiesText.includes(B.marker), 'Las empresas de A no llevan el marcador de B.');
+      for (const id of B.companies) assert.ok(!companiesText.includes(id), 'Ni el id de una empresa de B.');
+      assert.deepEqual(
+        (await listControlCompanies(database, controlB)).map(company => company.id).sort(),
+        [...B.companies].sort(),
+        'B ve las suyas (la lista no queda vacía para nadie).',
+      );
+
+      // POST invite with B's company from A: company_not_found, in a dry run and for real, and nothing is written.
+      const membersA = await membersOf(A);
+      for (const dryRun of [true, false]) {
+        const refused = await invite(controlA, { companyId: B.companies[0], dryRun });
+        assert.deepEqual(refused.response, { ok: true, outcome: 'company_not_found', dryRun });
+        assert.equal(refused.queued, false);
+      }
+      assert.equal(await membersOf(A), membersA, 'Con la empresa de B no se creó nadie en A.');
+      assert.deepEqual(await fingerprint(B), untouchedB, 'Con la empresa de B no se creó nadie en B.');
+      // Positive control: with A's own company the same call does invite, so the refusal above was not an empty one.
+      const own = await invite(controlA, { companyId: A.companies[0] });
+      assert.equal(own.response.outcome, 'invited');
+      assert.equal(await membersOf(A), membersA + 1);
+
+      // An address that exists only in B is a new address for A: the same answer as for one nobody has, in a dry run
+      // and for real, whatever the person is in B (client, admin or agent).
+      const fresh = await invite(controlA, { dryRun: true });
+      assert.deepEqual(fresh.response, { ok: true, outcome: 'would_invite', dryRun: true });
+      for (const key of ['own1', 'manager1', 'admin', 'agent', 'noCompany']) {
+        const email = B.actors[key].member.email.toUpperCase();
+        const dry = await invite(controlA, { email, dryRun: true });
+        assert.deepEqual(dry.response, fresh.response, `B.${key}: lo mismo que una dirección nueva`);
+      }
+      const real = await invite(controlA, {
+        email: ` ${B.actors.own1.member.email.toUpperCase()} `,
+        companyId: A.companies[0],
+      });
+      assert.equal(real.response.outcome, 'invited');
+      const inA = (
+        await pool.query('SELECT "ownerId","organizationId","customerCompanyId",email FROM members WHERE id=$1', [
+          real.response.accountId,
+        ])
+      ).rows[0];
+      assert.deepEqual(inA, {
+        ownerId: A.ownerId,
+        organizationId: A.organizationId,
+        customerCompanyId: A.companies[0],
+        email: B.actors.own1.member.email,
+      });
+      assert.deepEqual(await fingerprint(B), untouchedB, 'La persona de B sigue igual y no ganó otra cuenta en B.');
+      // Positive controls for the lookup by address: inside A the same lookup does find people, and says no more
+      // than the contract (no account id for another company, no company name).
+      const known = await invite(controlA, { email: A.actors.own1.member.email.toUpperCase(), dryRun: true });
+      assert.deepEqual(
+        [known.response.outcome, known.response.state, known.response.accountId],
+        ['already_active', 'active', A.actors.own1.member.id],
+      );
+      const elsewhere = await invite(controlA, { email: A.actors.own2.member.email, companyId: A.companies[0] });
+      assert.deepEqual(elsewhere.response, { ok: true, outcome: 'other_company', dryRun: false });
+      assert.equal(
+        (await pool.query('SELECT "customerCompanyId" FROM members WHERE id=$1', [A.actors.own2.member.id])).rows[0]
+          .customerCompanyId,
+        A.companies[1],
+        'No la movió de empresa.',
+      );
+
+      // The same requestId from B and from A: each workspace keeps its own record, A is never answered with B's.
+      const shared = randomUUID();
+      const fromB = await invite(controlB, { requestId: shared, email: `compartida-b-${shared}@example.test` });
+      assert.equal(fromB.response.outcome, 'invited');
+      const fromA = await invite(controlA, { requestId: shared, email: `compartida-a-${shared}@example.test` });
+      assert.equal(fromA.response.outcome, 'invited');
+      assert.notEqual(fromA.response.accountId, fromB.response.accountId);
+      assert.equal(fromA.queued, true, 'Para A es una solicitud nueva: envía su propio correo.');
+      assert.equal(
+        (await pool.query('SELECT "ownerId" FROM members WHERE id=$1', [fromA.response.accountId])).rows[0].ownerId,
+        A.ownerId,
+      );
+      const replayA = await invite(controlA, { requestId: shared, email: `compartida-a-${shared}@example.test` });
+      assert.deepEqual(replayA.response, fromA.response);
+      assert.equal(replayA.queued, false);
+    } finally {
+      // B only gained the probe's account: gone again, so B's fingerprint is the original one. The audit rows stay
+      // (append-only), like the export's.
+      if (created.length) {
+        await pool.query('DELETE FROM "mailOutbox" WHERE "recipientMemberId"=ANY($1::text[])', [created]);
+        await pool.query('DELETE FROM invitations WHERE "memberId"=ANY($1::text[])', [created]);
+        await pool.query('DELETE FROM members WHERE id=ANY($1::text[])', [created]);
+      }
+    }
+    assert.deepEqual(await fingerprint(B), untouchedB, 'Ningún intento desde A cambió datos de B.');
   });
 
   await isolationCase('canary-reads', async () => {

@@ -587,6 +587,18 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
     justification:
       'Sin sesión: HMAC + nonce + sesgo de reloj (controlRoute, lib/control-access.ts:61-68). El ownerId sale de la cuenta de control fija DAYBOOK_CONTROL_MEMBER_ID (controlMemberAccess, lib/control-access.ts:37-52), nunca del cuerpo. listCampaigns, previewCampaign y createCampaign filtran por ese ownerId (lib/control-campaigns.ts:69, 142-144, 440); la empresa del público se valida con ownerId y organizationId (checkCompany, lib/control-campaigns.ts:105-113), y createCampaign relee al administrador con lockControlAccess (lib/control-campaigns.ts:192). listCampaigns y previewCampaign con la empresa de B los prueba el caso campaigns-and-notices; createCampaign no (exige DAYBOOK_CAMPAIGNS_ENABLED).',
   },
+  'control/companies': {
+    class: 'control-signed',
+    cases: ['control-invite'],
+    justification:
+      'Sin sesión: HMAC + nonce + sesgo de reloj (controlRoute, lib/control-access.ts:61-68). El ownerId y la organización salen de la cuenta fija DAYBOOK_CONTROL_MEMBER_ID (controlMemberAccess, lib/control-access.ts:37-52), nunca de la URL ni del cuerpo. listControlCompanies filtra "customerCompanies" por ese ownerId y esa organización (lib/control-invite.ts:37). El caso control-invite lista las empresas de A con la cuenta de control de A: están las dos de A y ninguna de B (ni su id ni su marcador), y B lista las suyas.',
+  },
+  'control/accounts/invite': {
+    class: 'control-signed',
+    cases: ['control-invite'],
+    justification:
+      'Sin sesión: HMAC + nonce (controlRoute, lib/control-access.ts:61-68); el ownerId es el de la cuenta fija DAYBOOK_CONTROL_MEMBER_ID (lib/control-access.ts:37-52) y el cuerpo solo nombra una empresa, un correo y un requestId. inviteFromControl busca la empresa con ownerId y organización (companyInWorkspace, lib/control-invite.ts:47-57), el correo solo dentro de ese ownerId (existingPerson, lib/control-invite.ts:76-78) y el requestId en la auditoría de ese ownerId (earlierInvitation, lib/control-invite.ts:118); bloquea con acquireTicketWorkLock y relee al administrador con lockControlAccess (lib/control-invite.ts:191-192). El caso control-invite prueba con la cuenta de control de A: la empresa de B responde company_not_found (también en dryRun) y no crea a nadie; un correo que solo existe en B es una dirección nueva para A y no cambia a B; el mismo requestId en A y en B son dos solicitudes distintas.',
+  },
   'control/campaigns/cancel': {
     class: 'control-signed',
     justification:
@@ -815,7 +827,14 @@ export function tenantIsolationProblems(input: {
     } else {
       if (registered) problems.push(`Ruta despachada por workspace clasificada como ${entry.class}: ${route}`);
       if (!entry.justification?.trim()) problems.push(`Ruta ${route} (${entry.class}) sin justificación.`);
-      if (entry.cases?.length) problems.push(`Ruta ${route} (${entry.class}) no debe declarar casos por workspace.`);
+      // Solo las rutas firmadas del Centro pueden citar casos A/B reales (el ownerId sale de la cuenta de control fija).
+      if (entry.cases?.length && entry.class !== 'control-signed')
+        problems.push(`Ruta ${route} (${entry.class}) no debe declarar casos por workspace.`);
+      for (const name of entry.class === 'control-signed' ? (entry.cases ?? []) : []) {
+        used.add(name);
+        if (!input.cases.has(name))
+          problems.push(`Caso inexistente en check-tenant-isolation-database.mjs para ${route}: ${name}`);
+      }
     }
   }
   for (const [route, pattern] of input.registry) {

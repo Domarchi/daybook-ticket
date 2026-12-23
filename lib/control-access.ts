@@ -75,7 +75,7 @@ export function controlRoute(request: Request, run: (context: ControlContext) =>
 export async function recordControlAudit(
   tx: PoolClient,
   access: AccessContext,
-  what: 'invitations_resent' | 'invitation_email_corrected' | 'setting_changed',
+  what: 'invitations_resent' | 'invitation_email_corrected' | 'invitation_created' | 'setting_changed',
   detail: string,
 ) {
   await tx.query(

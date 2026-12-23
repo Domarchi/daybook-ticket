@@ -102,7 +102,7 @@ async function connectorAccess(tx: PoolClient, intake: FormIntake): Promise<Acce
   return requireAdmin(await lockAccess(tx, access));
 }
 
-async function createClientInvitation(
+export async function createClientInvitation(
   tx: PoolClient,
   access: AccessContext,
   input: { name: string; email: string; phone: string | null; companyId: string; invitedBy: string; now: string },

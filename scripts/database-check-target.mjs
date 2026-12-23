@@ -39,6 +39,7 @@ export const DATABASE_CHECKS = [
   'check-equipment-import-database.mjs',
   'check-control-accounts-database.mjs',
   'check-control-campaigns-database.mjs',
+  'check-control-invite-database.mjs',
   'check-tenant-isolation-database.mjs',
 ];
 

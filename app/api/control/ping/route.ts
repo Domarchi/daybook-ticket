@@ -1,4 +1,5 @@
 import { controlReply, controlRoute } from '@/lib/control-access';
+import { CONTROL_FEATURES } from '@/lib/control-handler';
 import { db } from '@/lib/server';
 
 export const runtime = 'nodejs';
@@ -15,7 +16,7 @@ export function GET(request: Request) {
       app: 'ticket',
       version: 1,
       workspace: { name: organization?.name ?? '' },
-      features: ['accounts', 'jobs', 'campaigns'],
+      features: [...CONTROL_FEATURES],
     });
   });
 }

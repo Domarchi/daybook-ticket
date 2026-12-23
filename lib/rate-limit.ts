@@ -64,6 +64,18 @@ export const RATE_RULES = {
     windowMs: 10 * 60_000,
     message: 'Estás registrando datos de equipos demasiado seguido. Espera unos minutos.',
   },
+  controlInvite: {
+    bucket: 'control-invite',
+    max: 30,
+    windowMs: 60_000,
+    message: 'Se enviaron demasiadas invitaciones desde el Centro de control. Espera un minuto.',
+  },
+  controlInviteDryRun: {
+    bucket: 'control-invite-dry-run',
+    max: 120,
+    windowMs: 60_000,
+    message: 'Se hicieron demasiadas revisiones de invitación desde el Centro de control. Espera un minuto.',
+  },
   report: {
     bucket: 'report',
     max: 10,
