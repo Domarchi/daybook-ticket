@@ -108,6 +108,24 @@ test('«Mensual» es una pestaña de Métricas del equipo, con su gráfico acces
   assert.match(css, /\.monthly-chart \.sla-line\{[^}]*stroke:var\(--db-success\)/);
 });
 
+test('«Mensual» y «Mi desempeño» piden por una sola cola, con espera en el selector de meses (I-1, punto 5)', () => {
+  const panel = read('app/monthly-metrics.tsx');
+  // One lane for the module: the team tab and the self view share it, so a browser tab sends one balance at a time.
+  assert.match(
+    panel,
+    /^const monthlyLane = createRequestLane<MonthlyMetricsReport>\(\{ timeoutMs: MONTHLY_TIMEOUT_MS \}\);$/m,
+  );
+  assert.match(panel, /monthlyLane\.want\(owner, \{/);
+  assert.match(panel, /return \(\) => monthlyLane\.release\(owner\);/);
+  // The selector waits; the first load, «Actualizar» and «Reintentar» leave at once.
+  assert.match(panel, /const MONTHS_DEBOUNCE_MS = 400;/);
+  assert.match(panel, /delayMs: debounceNext\.current \? MONTHS_DEBOUNCE_MS : 0/);
+  assert.match(panel, /onChange=\{event => \{\s*debounceNext\.current = true;\s*setMonths\(event\.target\.value\);/);
+  // No request of its own outside the lane, and nothing aborts a running one when the selection changes.
+  assert.equal(panel.match(/daybookFetch\(/g)?.length, 1);
+  assert.doesNotMatch(panel, /new AbortController\(\)/);
+});
+
 test('el agente tiene «Mi desempeño» en su menú, con solo sus datos', () => {
   assert.ok((DESK_VIEWS as readonly string[]).includes('performance'));
   assert.equal(parseDeskLocation(new URLSearchParams(deskQuery({ view: 'performance' }))).view, 'performance');

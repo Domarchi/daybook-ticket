@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, Clock3, RefreshCw, Users } from 'lucide-react';
 import { MONTHLY_DEFAULT_MONTHS, type MonthlyBalance, type MonthlyMetricsReport } from '@/lib/monthly-metrics-model';
 import { chartDescription, monthLabel, monthlyChartGeometry, type MonthlyChartSeries } from '@/lib/monthly-chart';
+import { createRequestLane } from '@/lib/request-lane';
 import { EmptyState, SkeletonTable } from './estados';
 import './monthly-metrics.css';
 
@@ -12,6 +13,26 @@ const number = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 1 });
 const hours = (value: number | null) => (value === null ? 'Sin datos' : `${number.format(value)} h`);
 const percentage = (value: number | null) => (value === null ? 'Sin datos' : `${number.format(value)} %`);
 const CHART_HEIGHT = 220;
+/** The months selector waits this long before asking: a keyboard going 3 → 6 → 12 asks once, for 12. */
+const MONTHS_DEBOUNCE_MS = 400;
+/** A balance that does not answer by then is given up, so the lane is never stuck (lib/request-lane.ts). */
+const MONTHLY_TIMEOUT_MS = 30_000;
+/**
+ * I-1 (revisión F6 r1), punto 5: one lane for the whole module, shared by «Mensual» and «Mi desempeño». A browser
+ * tab sends one balance at a time; changes made while one is running wait for it and only the last one leaves.
+ */
+const monthlyLane = createRequestLane<MonthlyMetricsReport>({ timeoutMs: MONTHLY_TIMEOUT_MS });
+
+async function fetchMonthly(query: string, memberId: string | undefined, signal: AbortSignal) {
+  const response = await daybookFetch(`/api/metrics/monthly?${query}`, {
+    cache: 'no-store',
+    signal,
+    ...(memberId ? { headers: { 'X-Daybook-Member-Id': memberId } } : {}),
+  });
+  const value = await response.json();
+  if (!response.ok) throw new Error(value.error || 'No se pudo cargar el balance mensual.');
+  return value as MonthlyMetricsReport;
+}
 
 /** The chart's width follows its frame (desktop or phone), so its text keeps its size instead of shrinking. */
 function useFrameWidth() {
@@ -164,28 +185,28 @@ export function MonthlyMetricsPanel({
   const current = result?.key === requestKey ? result : null;
   const report = current?.data ?? null;
   const loading = current === null;
+  // This panel's place in the lane, and whether the next request comes from the months selector.
+  const [owner] = useState(() => ({}));
+  const debounceNext = useRef(false);
   useEffect(() => {
-    const controller = new AbortController();
-    void daybookFetch(`/api/metrics/monthly?${query}`, {
-      cache: 'no-store',
-      signal: controller.signal,
-      ...(memberId ? { headers: { 'X-Daybook-Member-Id': memberId } } : {}),
-    })
-      .then(async response => {
-        const value = await response.json();
-        if (!response.ok) throw new Error(value.error || 'No se pudo cargar el balance mensual.');
-        if (!controller.signal.aborted) setResult({ key: requestKey, data: value, error: '' });
-      })
-      .catch(error => {
-        if (!controller.signal.aborted)
-          setResult({
-            key: requestKey,
-            data: null,
-            error: error instanceof Error ? error.message : 'No se pudo cargar el balance mensual.',
-          });
-      });
-    return () => controller.abort();
-  }, [query, requestKey, memberId]);
+    monthlyLane.want(owner, {
+      key: requestKey,
+      delayMs: debounceNext.current ? MONTHS_DEBOUNCE_MS : 0,
+      run: signal => fetchMonthly(query, memberId, signal),
+      deliver: outcome =>
+        setResult(
+          'data' in outcome
+            ? { key: outcome.key, data: outcome.data, error: '' }
+            : {
+                key: outcome.key,
+                data: null,
+                error: outcome.error instanceof Error ? outcome.error.message : 'No se pudo cargar el balance mensual.',
+              },
+        ),
+    });
+    debounceNext.current = false;
+    return () => monthlyLane.release(owner);
+  }, [owner, query, requestKey, memberId]);
 
   const self = scope === 'self';
   const team = report?.scope === 'team';
@@ -214,7 +235,14 @@ export function MonthlyMetricsPanel({
         <div className="heading-actions">
           <label className="monthly-range">
             Meses
-            <select aria-label="Meses del balance" value={months} onChange={event => setMonths(event.target.value)}>
+            <select
+              aria-label="Meses del balance"
+              value={months}
+              onChange={event => {
+                debounceNext.current = true;
+                setMonths(event.target.value);
+              }}
+            >
               <option value="3">Últimos 3 meses</option>
               <option value="6">Últimos 6 meses</option>
               <option value="12">Últimos 12 meses</option>
