@@ -91,7 +91,9 @@ test('«Mensual» es una pestaña de Métricas del equipo, con su gráfico acces
   assert.match(metrics, /const \[filters, setFilters\] = useState\(/);
   const panel = read('app/monthly-metrics.tsx');
   assert.match(panel, /role="img"/);
-  assert.match(panel, /aria-labelledby=\{`\$\{id\}-title \$\{id\}-desc`\}/);
+  // m-1: the name is the title only; the month-by-month text is the description, not part of the name.
+  assert.match(panel, /aria-labelledby=\{`\$\{id\}-title`\}\s+aria-describedby=\{`\$\{id\}-desc`\}/);
+  assert.doesNotMatch(panel, /aria-labelledby=\{`[^`]*-desc[^`]*`\}/);
   assert.match(panel, /<title id=\{`\$\{id\}-title`\}>/);
   assert.match(panel, /<desc id=\{`\$\{id\}-desc`\}>/);
   assert.match(panel, /<caption>Balance por mes/);

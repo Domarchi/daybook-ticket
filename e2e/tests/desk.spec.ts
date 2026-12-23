@@ -2643,6 +2643,9 @@ test.describe('the support desk', () => {
       await expect(chart.locator('rect.bar-first')).toHaveCount(6);
       await expect(chart.locator('rect.bar-second')).toHaveCount(6);
       await expect(chart.locator('desc')).toContainText('Creados y resueltos por mes, con el cumplimiento del SLA.');
+      // m-1: the name is the title alone; the month-by-month text is its description.
+      await expect(chart).toHaveAccessibleName('Tickets creados y resueltos por mes');
+      await expect(chart).toHaveAccessibleDescription(/^Creados y resueltos por mes, con el cumplimiento del SLA\./);
       const months = page.getByRole('region', { name: 'Balance por mes' });
       await expect(months.locator('tbody tr')).toHaveCount(6);
       // The table per person, by name: the owner replied and changed states earlier in this run.
