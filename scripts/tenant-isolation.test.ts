@@ -830,6 +830,37 @@ test('a database case that no route or route-independent list references fails',
   ]);
 });
 
+test('F6: the metrics cases and their exception to the ticket scope are written down (m-9, revisión F6 r1)', () => {
+  const doc = readFileSync(join(root, 'docs', 'AISLAMIENTO.md'), 'utf8');
+  const section = doc.split(/^## Métricas del equipo y balance mensual \(F6\)$/m)[1]?.split(/^## /m)[0] ?? '';
+  assert.ok(section, 'Falta la sección «## Métricas del equipo y balance mensual (F6)» en docs/AISLAMIENTO.md');
+  for (const item of [
+    // The routes and their cases, as in the manifest.
+    '`metrics/agents`',
+    '`agent-metrics`',
+    '`metrics/monthly`',
+    '`monthly-metrics`',
+    '`getMonthlyMetrics`',
+    // Why these reads do not use the ticket scope, and who can never reach them.
+    '`ticketAccessSql`',
+    '`requireStaff`',
+    // The snapshot of I-1 and the actor re-read in it.
+    '`readInSnapshot`',
+    '`snapshotAccess`',
+    // The interface's lane, on an account switch.
+    '`lib/request-lane.ts`',
+  ])
+    assert.ok(section.includes(item), `La sección F6 no registra: ${item}`);
+  for (const [name, entry] of [
+    ['metrics/agents', "workspace(['agent-metrics'])"],
+    ['metrics/monthly', "workspace(['monthly-metrics'])"],
+  ])
+    assert.ok(
+      readFileSync(join(root, 'scripts', 'tenant-isolation-manifest.ts'), 'utf8').includes(`'${name}': ${entry}`),
+      `el manifiesto ya no dice ${name}: ${entry}; corrige docs/AISLAMIENTO.md`,
+    );
+});
+
 test('F0c: what F0b leaves pending is written down, with an owner (I-6, revisión F0b r1)', () => {
   const doc = readFileSync(join(root, 'docs', 'AISLAMIENTO.md'), 'utf8');
   const section = doc.split(/^## F0c \(pendiente\)$/m)[1]?.split(/^## /m)[0] ?? '';
