@@ -77,6 +77,16 @@ const otherwiseProtected: Record<string, { marker: RegExp; reason: string }> = {
     reason:
       'Centro de control: HMAC signature, clock window and one-time nonce (lib/control-handler.ts); 404 without its key',
   },
+  'control/accounts/invite/route.ts': {
+    marker: /controlRoute\(request/,
+    reason:
+      'Centro de control: HMAC signature, clock window and one-time nonce (lib/control-handler.ts); 404 without its key',
+  },
+  'control/companies/route.ts': {
+    marker: /controlRoute\(request/,
+    reason:
+      'Centro de control: HMAC signature, clock window and one-time nonce (lib/control-handler.ts); 404 without its key',
+  },
   'control/campaigns/cancel/route.ts': {
     marker: /controlRoute\(request/,
     reason:

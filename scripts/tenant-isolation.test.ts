@@ -192,7 +192,7 @@ test('every API route is classified, registry and manifest agree, and every case
 
 test('pending and non-workspace routes match the frozen lists exactly', () => {
   assert.equal(FROZEN.pending.length, 76);
-  assert.equal(Object.keys(FROZEN.outsideWorkspace).length, 37);
+  assert.equal(Object.keys(FROZEN.outsideWorkspace).length, 39);
   assert.deepEqual(frozenClassificationProblems(TENANT_ISOLATION_MANIFEST, FROZEN), []);
 });
 

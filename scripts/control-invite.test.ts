@@ -182,11 +182,11 @@ const routes = {
 for (const [name, route] of Object.entries(routes)) {
   const body = route.method === 'POST' ? JSON.stringify({ ...valid, dryRun: true }) : '';
   const call = async (headers: Record<string, string>) => {
-    const module = await route.load();
+    const loaded = await route.load();
     const handler =
       route.method === 'POST'
-        ? (module as { POST: (r: Request) => Promise<Response> }).POST
-        : (module as { GET: (r: Request) => Promise<Response> }).GET;
+        ? (loaded as { POST: (r: Request) => Promise<Response> }).POST
+        : (loaded as { GET: (r: Request) => Promise<Response> }).GET;
     return handler(
       new Request(`https://ticket.example.test${route.path}`, {
         method: route.method,

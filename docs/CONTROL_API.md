@@ -75,3 +75,36 @@ Dos cierres independientes: sin la migración 0022 las rutas responden 503 y no 
 - **Celular:** todavía no (el aviso al celular de Ticket está atado a los tickets); la ruta rechaza `push:true`.
 - **Seguimiento:** en cola, aceptados por el proveedor, entregados, rebotados, fallidos, vistos y cerrados en el portal.
   Los «abiertos» no se registran (el proveedor no informa aperturas a esta app).
+
+
+## Rutas (E4): invitar desde el Centro
+
+`ping` anuncia `features: ['accounts','jobs','campaigns','companies','accounts.invite']`.
+
+| Ruta | Cuerpo | Respuesta |
+| --- | --- | --- |
+| `GET /api/control/companies` | — | `{ok:true, companies:[{id,name,active}]}`: solo las empresas cliente del espacio de la clave |
+| `POST /api/control/accounts/invite` | `{requestId, email, name, companyId, role:'requester', dryRun?}` | `{ok:true, outcome, accountId?, state?, expiresAt?, dryRun}` |
+
+- `requestId`: UUID. `role` solo admite `'requester'` (la persona que abre tickets; Ticket la guarda como `client`
+  con acceso `own` a su empresa). Agente, administrador y propietario nunca se crean desde el Centro. El cuerpo no
+  admite otras claves.
+- El correo se normaliza (minúsculas, sin espacios al borde). Un correo mal escrito o una empresa que no es del espacio
+  son un resultado (`email_invalid`, `company_not_found`), no un error de la llamada.
+- `outcome`: `invited` (creó la invitación y encoló el correo `invitation`, el mismo de «Invitar» y «Reenviar»),
+  `would_invite` (solo `dryRun`), `already_active`, `already_invited` (no reenvía: para eso está
+  `accounts/resend`; incluye invitaciones vencidas y cuentas revocadas, `state` dice cuál), `bounced` (el último
+  correo rebotó: no invita; se corrige con `accounts/email`), `company_not_found`, `email_invalid` y
+  `other_company` (la persona ya es de OTRA empresa del mismo espacio: no se mueve y no se dice cuál).
+- Solo `invited`, `already_*` y `bounced` llevan `accountId` y `state`; `expiresAt` solo con `invited`/`expired`.
+- La invitación es la de siempre (`createClientInvitation`, la misma del registro por formulario): misma fila de
+  `members` e `invitations`, vencimiento de 72 horas, recordatorios y rebotes del buzón de Ticket sin lógica propia.
+- Idempotencia: el mismo `requestId` dentro de 24 horas devuelve la misma invitación sin crear ni enviar otra (se
+  reconoce por la fila de auditoría `control:invitation_created:center:owner:<requestId>:<cuenta>|<vencimiento>`, sin
+  migración). Con otros datos responde 409. `dryRun` no escribe, no envía y no consume el `requestId`.
+- Auditoría: `configuration_changed` con destino `control:invitation_created:center:owner:…` y el nombre del
+  administrador «(Centro de control)».
+- Límite: 30 invitaciones reales por minuto por clave (429) y 120 revisiones `dryRun` por minuto, en contadores
+  separados.
+- Aislamiento: el `ownerId` y la organización salen de la cuenta fija `DAYBOOK_CONTROL_MEMBER_ID`; empresa, correo y
+  `requestId` se buscan solo dentro de ese espacio (caso `control-invite` de `check-tenant-isolation-database.mjs`).
