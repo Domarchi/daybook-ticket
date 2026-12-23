@@ -73,6 +73,7 @@ export async function getAgentMetrics(
     );
     if (!company.rowCount) throw new ApiError(400, 'Selecciona una empresa de este espacio.');
   }
+  const rows = await agentMetricRows(tx, access, period, null);
   const values = [
     access.ownerId,
     access.organizationId,
@@ -80,6 +81,50 @@ export async function getAgentMetrics(
     period.untilInstant,
     period.companyId,
     period.includeTests === true,
+  ];
+  const coverage = (
+    await tx.query<AgentMetricsReport['coverage']>(
+      `WITH scoped AS (
+      SELECT t.id,t."createdAt",t.status FROM tickets t WHERE ($6::boolean OR ${productionTicketSql('t')}) AND t."ownerId"=$1 AND ($5::text IS NULL OR "customerCompanyId"=$5)
+        AND EXISTS (SELECT 1 FROM organizations WHERE "ownerId"=$1 AND id=$2)
+    ), first_replies AS (
+      SELECT DISTINCT ON (p."ticketId") p."ticketId",p."authorMemberId",p."authorRole",p."createdAt"
+      FROM messages p JOIN scoped t ON t.id=p."ticketId" WHERE p."ownerId"=$1 AND p.kind='reply'
+        AND p."authorRole" IS DISTINCT FROM 'client' AND p."createdAt">=t."createdAt"
+      ORDER BY p."ticketId",p."createdAt",p.id
+    ) SELECT
+      (SELECT count(*)::int FROM messages p JOIN scoped t ON t.id=p."ticketId" WHERE p."ownerId"=$1 AND p.kind='reply'
+        AND (COALESCE(p."authorRole",'') NOT IN ('client','owner','admin','agent') OR (p."authorRole" IN ('owner','admin','agent') AND p."authorMemberId" IS NULL)) AND p."createdAt">=$3 AND p."createdAt"<$4) AS "unknownPublicReplies",
+      (SELECT count(*)::int FROM first_replies WHERE (COALESCE("authorRole",'') NOT IN ('owner','admin','agent') OR "authorMemberId" IS NULL) AND "createdAt">=$3 AND "createdAt"<$4) AS "unknownFirstResponseTickets",
+      (SELECT count(*)::int FROM "ticketSlaOutcomes" o JOIN tickets t ON t.id=o."ticketId" AND t."ownerId"=o."ownerId" WHERE o."ownerId"=$1 AND ($6::boolean OR ${productionTicketSql('t')}) AND o."actorMemberId" IS NULL
+        AND ($5::text IS NULL OR o."customerCompanyId"=$5) AND o."resolvedAt">=$3 AND o."resolvedAt"<$4) AS "unattributedResolutions",
+      (SELECT count(*)::int FROM scoped t WHERE t.status='resolved' AND NOT EXISTS (SELECT 1 FROM "ticketSlaOutcomes" o WHERE o."ticketId"=t.id AND o."ownerId"=$1)) AS "historicalResolvedWithoutMeasurement"`,
+      values,
+    )
+  ).rows[0];
+  return { period: { ...period, timeZone: METRICS_TIME_ZONE }, generatedAt: now.toISOString(), agents: rows, coverage };
+}
+
+/**
+ * The per-member rows of getAgentMetrics, and only those: the monthly balance (lib/monthly-metrics.ts) runs this same
+ * statement once per month, so a month there squares with getAgentMetrics for that month by construction. The caller
+ * has already decided who may read what: `memberId` narrows the rows to one person (an agent's own row); null keeps
+ * the whole team, as getAgentMetrics does. Access is checked by the callers, never here.
+ */
+export async function agentMetricRows(
+  tx: PoolClient,
+  access: Pick<AccessContext, 'ownerId' | 'organizationId'>,
+  period: MetricsQuery,
+  memberId: string | null,
+): Promise<AgentMetric[]> {
+  const values = [
+    access.ownerId,
+    access.organizationId,
+    period.fromInstant,
+    period.untilInstant,
+    period.companyId,
+    period.includeTests === true,
+    memberId,
   ];
   const { rows } = await tx.query<AgentMetric>(
     `WITH scoped_tickets AS (
@@ -122,28 +167,9 @@ export async function getAgentMetrics(
       LEFT JOIN response f ON f.member_id=m.id LEFT JOIN resolution r ON r.member_id=m.id
     WHERE m."ownerId"=$1 AND m."organizationId"=$2
       AND (m.role IN ('owner','admin','agent') OR p.total>0 OR f.total>0 OR r.total>0)
+      AND ($7::text IS NULL OR m.id=$7)
     ORDER BY m.name COLLATE "C",m.id`,
     values,
   );
-  const coverage = (
-    await tx.query<AgentMetricsReport['coverage']>(
-      `WITH scoped AS (
-      SELECT t.id,t."createdAt",t.status FROM tickets t WHERE ($6::boolean OR ${productionTicketSql('t')}) AND t."ownerId"=$1 AND ($5::text IS NULL OR "customerCompanyId"=$5)
-        AND EXISTS (SELECT 1 FROM organizations WHERE "ownerId"=$1 AND id=$2)
-    ), first_replies AS (
-      SELECT DISTINCT ON (p."ticketId") p."ticketId",p."authorMemberId",p."authorRole",p."createdAt"
-      FROM messages p JOIN scoped t ON t.id=p."ticketId" WHERE p."ownerId"=$1 AND p.kind='reply'
-        AND p."authorRole" IS DISTINCT FROM 'client' AND p."createdAt">=t."createdAt"
-      ORDER BY p."ticketId",p."createdAt",p.id
-    ) SELECT
-      (SELECT count(*)::int FROM messages p JOIN scoped t ON t.id=p."ticketId" WHERE p."ownerId"=$1 AND p.kind='reply'
-        AND (COALESCE(p."authorRole",'') NOT IN ('client','owner','admin','agent') OR (p."authorRole" IN ('owner','admin','agent') AND p."authorMemberId" IS NULL)) AND p."createdAt">=$3 AND p."createdAt"<$4) AS "unknownPublicReplies",
-      (SELECT count(*)::int FROM first_replies WHERE (COALESCE("authorRole",'') NOT IN ('owner','admin','agent') OR "authorMemberId" IS NULL) AND "createdAt">=$3 AND "createdAt"<$4) AS "unknownFirstResponseTickets",
-      (SELECT count(*)::int FROM "ticketSlaOutcomes" o JOIN tickets t ON t.id=o."ticketId" AND t."ownerId"=o."ownerId" WHERE o."ownerId"=$1 AND ($6::boolean OR ${productionTicketSql('t')}) AND o."actorMemberId" IS NULL
-        AND ($5::text IS NULL OR o."customerCompanyId"=$5) AND o."resolvedAt">=$3 AND o."resolvedAt"<$4) AS "unattributedResolutions",
-      (SELECT count(*)::int FROM scoped t WHERE t.status='resolved' AND NOT EXISTS (SELECT 1 FROM "ticketSlaOutcomes" o WHERE o."ticketId"=t.id AND o."ownerId"=$1)) AS "historicalResolvedWithoutMeasurement"`,
-      values,
-    )
-  ).rows[0];
-  return { period: { ...period, timeZone: METRICS_TIME_ZONE }, generatedAt: now.toISOString(), agents: rows, coverage };
+  return rows;
 }

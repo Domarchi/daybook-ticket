@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { getAgentMetrics, recordSlaOutcome } from '../lib/agent-metrics.ts';
 import { parseMetricsQuery } from '../lib/agent-metrics-model.ts';
+import { getMonthlyMetrics } from '../lib/monthly-metrics.ts';
+import { parseMonthlyMetricsQuery } from '../lib/monthly-metrics-model.ts';
 import { databaseCheckCi } from './database-check-target.mjs';
 const databaseCi = databaseCheckCi();
 
@@ -186,6 +188,71 @@ try {
       getAgentMetrics(client, { ...access, role }, parseMetricsQuery(params, new Date(now))),
       error => error.status === 403,
     );
+
+  // F6 — Balance mensual, on the same fixtures and real SQL. A ticket solved by A at 23:30 on 31 October in Santiago
+  // (02:30 UTC on 1 November), with a status change at that same minute: both belong to October.
+  const lateOctober = '2026-11-01T02:30:00.000Z';
+  const late = await ticket(company, 'resolved', agentA, '2026-10-20T12:00:00.000Z');
+  await recordSlaOutcome(client, {
+    ...base,
+    ticketId: late,
+    actorMemberId: agentA,
+    startedAt: '2026-10-20T12:00:00.000Z',
+    resolvedAt: lateOctober,
+    dueAt: '2026-11-02T12:00:00.000Z',
+  });
+  await client.query(
+    'INSERT INTO "ticketEvents" (id,"ownerId","ticketId","actorMemberId","actorName",action,"beforeValue","afterValue","createdAt") VALUES ($1,$2,$3,$4,\'QA ficticio\',\'status\',\'open\',\'resolved\',$5)',
+    [randomUUID(), owner, late, agentA, lateOctober],
+  );
+  const monthlyNow = new Date(now);
+  const months = parseMonthlyMetricsQuery(new URLSearchParams('from=2026-09&months=3'), monthlyNow);
+  const monthly = await getMonthlyMetrics(client, access, months, monthlyNow);
+  assert.deepEqual(
+    monthly.balance.map(month => month.month),
+    ['2026-09', '2026-10', '2026-11'],
+  );
+  const [september, october, november] = monthly.balance;
+  // A month without data: zeros and no percentage, not an error.
+  assert.deepEqual(
+    [september.created, september.resolutions, september.slaMet, september.slaBreached, september.slaCompliancePercent],
+    [0, 0, 0, 0, null],
+  );
+  assert.ok(september.agents.length > 0);
+  assert.ok(september.agents.every(row => row.activeDays === 0 && row.publicReplies === 0 && row.resolutions === 0));
+  // Midnight at the end of the month: the 23:30 resolution and status change are October's, not November's.
+  assert.deepEqual([october.created, october.resolutions, october.slaMet, october.slaBreached], [2, 1, 1, 0]);
+  assert.equal(october.agents.find(row => row.memberId === agentA).activeDays, 1);
+  assert.equal(october.agents.find(row => row.memberId === agentA).resolutions, 1);
+  assert.deepEqual([november.created, november.resolutions], [5, 3]);
+  // Days with activity: replies and notes by members of the team, not requests nor unknown roles; B replied on two days.
+  assert.equal(november.agents.find(row => row.memberId === agentA).activeDays, 1);
+  assert.equal(november.agents.find(row => row.memberId === agentB).activeDays, 2);
+  // Each month squares with getAgentMetrics for that month: the same rows, plus the days with activity.
+  for (const [index, period] of months.periods.entries()) {
+    const legacy = await getAgentMetrics(client, access, period, monthlyNow);
+    const month = monthly.balance[index];
+    assert.deepEqual(
+      month.agents.map(({ activeDays, ...row }) => (assert.equal(typeof activeDays, 'number'), row)),
+      legacy.agents,
+      `${period.month} cuadra con getAgentMetrics`,
+    );
+    assert.equal(month.unattributedResolutions, legacy.coverage.unattributedResolutions);
+    assert.equal(
+      month.resolutions,
+      legacy.agents.reduce((sum, row) => sum + row.resolutions, 0) + legacy.coverage.unattributedResolutions,
+    );
+    assert.equal(
+      month.slaMet + month.slaBreached,
+      month.resolutions,
+      'cada resolución registrada está a tiempo o fuera de plazo',
+    );
+    assert.equal(
+      monthly.coverage.historicalResolvedWithoutMeasurement,
+      legacy.coverage.historicalResolvedWithoutMeasurement,
+    );
+  }
+  assert.ok(!JSON.stringify(monthly).includes(otherOwner), 'el otro espacio no entra en el balance');
   await client.query('ROLLBACK');
   const leftovers = (
     await client.query('SELECT count(*)::int AS n FROM organizations WHERE "ownerId"=ANY($1::text[])', [
@@ -206,6 +273,9 @@ try {
         'reopening-cycles',
         'tenant-company-scope',
         'admin-only',
+        'monthly-zero-month',
+        'monthly-santiago-midnight',
+        'monthly-squares-with-agent-metrics',
         'rollback-cleanup',
       ],
       externalEmailRequests: 0,

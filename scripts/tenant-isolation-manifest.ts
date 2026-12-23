@@ -85,6 +85,7 @@ export const CANARY_READS: readonly string[] = [
   'listAgentAvailability',
   // Métricas e informes.
   'getAgentMetrics',
+  'getMonthlyMetrics',
   'getCompanyOperationalReport',
   'listMonthlyReports',
   'getMonthlyReport',
@@ -189,6 +190,8 @@ export const CANARY_EXACT_READS: Record<string, string> = {
     'ids y unreadCount: mailOutbox de A dirigido al actor, sobre un ticket que canAccessTicket le deja ver, no leído y posterior a alertsActivatedAt de A.',
   getAgentMetrics:
     'Por integrante del equipo de A: currentOpen, publicReplies, resolutions, slaMet y slaBreached; y unattributedResolutions e historicalResolvedWithoutMeasurement, con SQL sobre tickets, messages y ticketSlaOutcomes de A en el período.',
+  getMonthlyMetrics:
+    'F6, por cada mes del rango (el anterior y el actual): created, resolutions, slaMet, slaBreached y unattributedResolutions con SQL sobre tickets y ticketSlaOutcomes de A, y por integrante del equipo de A publicReplies, resolutions, slaMet, slaBreached y activeDays (días de Santiago distintos con respuesta o nota en messages y cambio de estado en ticketEvents de A, agrupados en TypeScript con metricsDate); y historicalResolvedWithoutMeasurement. B siembra una resolución, una respuesta y un cambio de estado atribuidos al agente de A, los dos últimos sobre un ticket de A y en otro día.',
   getCompanyOperationalReport:
     'created, currentUnassigned, currentInProgress, currentOverdue, unknownResolved, resolutions y publicReplies de los tickets de A de su empresa 1 en el período.',
   listMonthlyReports: 'ids de companyMonthlyReports de A en su empresa 1.',
@@ -433,6 +436,7 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   'assignment-rules': workspace(['assignment-rules-and-availability']),
   'assignment-rules/[id]': workspace(['assignment-rules-and-availability']),
   'metrics/agents': workspace(['agent-metrics']),
+  'metrics/monthly': workspace(['monthly-metrics']),
   'reports/company': pending(PENDING_FEATURE),
   'reports/monthly': pending(PENDING_FEATURE),
   'reports/monthly/[id]': pending(PENDING_FEATURE),
@@ -654,9 +658,9 @@ export const COVERED_ISOLATION_TESTS: { audit: number; cases: string[]; scope: s
   { audit: 6, cases: ['attachments-by-id'], scope: 'Descarga y vista previa con id de B; sin leer almacenamiento.' },
   {
     audit: 7,
-    cases: ['ticket-search-and-counts', 'agent-metrics', 'business-export', 'canary-reads'],
+    cases: ['ticket-search-and-counts', 'agent-metrics', 'monthly-metrics', 'business-export', 'canary-reads'],
     scope:
-      'Búsqueda, conteos, contactos, métricas por agente y exportación del negocio, con el marcador de B; y el canario: cada lectura de CANARY_READS (alertas, informes mensuales, conocimiento, Bita, organización, tareas, relaciones, respuestas guardadas…) como owner, admin, agente, cliente own y manager de A, sin marcador ni ids de B y con el de A. Los agregados de CANARY_EXACT_READS (conteos, departamentos, feed, alertas, métricas, informes, exportación…) se comparan además por valor exacto con lo calculado solo con datos de A. La configuración, la automatización, las políticas, las solicitudes de acceso, las suscripciones push y los recordatorios de servicio tienen fila de A y de B (seedConfig), y fila de B apuntando a ids de A donde hay un segundo filtro (crossConfig). Las lecturas de una sola fila por ownerId detectan la fuga solo si la primera fila de la tabla no es la de A: B se siembra antes que A en seedConfig y plant, y un workspace señuelo sin acceso, sembrado antes de seed(A), precede a A en organizations y notificationSettings (I-7); depende del orden físico, que Postgres no garantiza.',
+      'Búsqueda, conteos, contactos, métricas por agente, balance mensual (F6) y exportación del negocio, con el marcador de B; y el canario: cada lectura de CANARY_READS (alertas, informes mensuales, conocimiento, Bita, organización, tareas, relaciones, respuestas guardadas…) como owner, admin, agente, cliente own y manager de A, sin marcador ni ids de B y con el de A. Los agregados de CANARY_EXACT_READS (conteos, departamentos, feed, alertas, métricas, informes, exportación…) se comparan además por valor exacto con lo calculado solo con datos de A. La configuración, la automatización, las políticas, las solicitudes de acceso, las suscripciones push y los recordatorios de servicio tienen fila de A y de B (seedConfig), y fila de B apuntando a ids de A donde hay un segundo filtro (crossConfig). Las lecturas de una sola fila por ownerId detectan la fuga solo si la primera fila de la tabla no es la de A: B se siembra antes que A en seedConfig y plant, y un workspace señuelo sin acceso, sembrado antes de seed(A), precede a A en organizations y notificationSettings (I-7); depende del orden físico, que Postgres no garantiza.',
   },
   { audit: 10, cases: ['business-export'], scope: 'Exportación del negocio de A: 0 filas ni archivos de B.' },
   {

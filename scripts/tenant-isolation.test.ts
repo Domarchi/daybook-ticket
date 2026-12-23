@@ -327,6 +327,10 @@ test('isolation cases also prove A sees its own content (m-2 positive controls)'
   const metrics = caseBody('agent-metrics');
   for (const needle of ['report.agents', 'currentOpen', 'A.actors.agent.member.id', 'A.actors.owner.member.id'])
     assert.ok(metrics.includes(needle), `agent-metrics sin control positivo: ${needle}`);
+  // F6: the monthly balance of A has A's staff, A's tickets and the activity of A's agent.
+  const monthly = caseBody('monthly-metrics');
+  for (const needle of ['report.balance', 'activeDays', 'A.actors.agent.member.id', 'A.actors.owner.member.id'])
+    assert.ok(monthly.includes(needle), `monthly-metrics sin control positivo: ${needle}`);
   const exported = caseBody('business-export');
   for (const needle of ['allTicketsOf(A)', 'A.companies', 'A.attachments.own1', '`${A.marker} archivo`', 'A.view'])
     assert.ok(exported.includes(needle), `business-export sin control positivo: ${needle}`);
@@ -340,7 +344,7 @@ test('F0b canary: every listed lib read runs as each actor of A, never returns B
   const declared = [...body.matchAll(/canary\(\s*'([A-Za-z]+)'/g)].map(match => match[1]);
   assert.deepEqual(declared, [...CANARY_READS]);
   // m-3 (revisión F0b r1): the exact number, not a floor. Removing a read means editing this line in the same PR.
-  assert.equal(CANARY_READS.length, 84, `Lecturas del canario: ${CANARY_READS.length}`);
+  assert.equal(CANARY_READS.length, 85, `Lecturas del canario: ${CANARY_READS.length}`);
   for (const name of CANARY_READS) assert.match(body, new RegExp(`\\b${name}\\(`), `El canario no llama ${name}`);
   // What stays out is explicit, reasoned and not also claimed as covered.
   for (const [name, reason] of Object.entries(CANARY_EXCLUDED)) {
@@ -411,6 +415,7 @@ test('F0b canary: aggregates are compared by exact value, not only by text', () 
     'getTicketDepartments',
     'getTicketFeed',
     'getAgentMetrics',
+    'getMonthlyMetrics',
     'getCompanyOperationalReport',
     'getMonthlyReport',
     'listMonthlyReports',
@@ -472,8 +477,18 @@ test('F0b canary: aggregates are compared by exact value, not only by text', () 
   assert.match(databaseSource, /status: 'resolved' \}/);
   assert.match(databaseSource, /status: 'closed' \}/);
   // And rows of B that point at ids of A, so filters by A's company, assignee or requester do not hide a leak.
-  for (const needle of ['requester.id', 'A.companies[0]', 'agent.id', 'B.canary.crossReport', 'B.canary.crossMail'])
+  for (const needle of [
+    'requester.id',
+    'A.companies[0]',
+    'agent.id',
+    'B.canary.crossReport',
+    'B.canary.crossMail',
+    // F6: a reply and a status change of B on A's ticket, by A's agent, on another day (days with activity).
+    'B.canary.crossReply',
+    'B.canary.crossStatus',
+  ])
     assert.ok(body.includes(needle), `El canario no siembra la fila cruzada de B: ${needle}`);
+  assert.match(body, /DELETE FROM messages WHERE id=\$1 AND "ownerId"=\$2/, 'removeCanary borra la respuesta cruzada');
   assert.match(body, /if \(B\.cross\) await pool\.query\('DELETE FROM tickets WHERE id=\$1 AND "ownerId"=\$2'/);
   assert.match(body, /for \(const row of A\.shapedFrom \?\? \[\]\)/);
 });

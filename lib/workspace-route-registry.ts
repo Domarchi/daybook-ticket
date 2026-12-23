@@ -29,6 +29,7 @@ import * as rMemberErase from '@/app/api/members/[id]/erase/route';
 import * as r21 from '@/app/api/members/[id]/route';
 import * as r22 from '@/app/api/members/route';
 import * as r23 from '@/app/api/metrics/agents/route';
+import * as rMonthlyMetrics from '@/app/api/metrics/monthly/route';
 import * as r24 from '@/app/api/notifications/process/route';
 import * as r25 from '@/app/api/notifications/route';
 import * as r26 from '@/app/api/notifications/settings/route';
@@ -183,6 +184,7 @@ export const WORKSPACE_ROUTE_REGISTRY = [
   { pattern: new RegExp('^members/([^/]+)$'), names: ['id'], handlers: r21 },
   { pattern: new RegExp('^members$'), names: [], handlers: r22 },
   { pattern: new RegExp('^metrics/agents$'), names: [], handlers: r23 },
+  { pattern: new RegExp('^metrics/monthly$'), names: [], handlers: rMonthlyMetrics },
   { pattern: new RegExp('^notifications/process$'), names: [], handlers: r24 },
   { pattern: new RegExp('^notifications$'), names: [], handlers: r25 },
   { pattern: new RegExp('^notifications/settings$'), names: [], handlers: r26 },
