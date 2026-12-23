@@ -5,6 +5,8 @@
 .metrics-tabs>button:hover{color:var(--db-text)}
 .metrics-tabs>button[aria-pressed='true']{color:var(--db-text);border-bottom-color:var(--db-brand)}
 .metrics-tabs>button:focus-visible{outline:2px solid var(--db-focus);outline-offset:-3px}
+/* m-5: lo que es solo de «Período» (Satisfacción) se oculta en «Mensual»; visible, no agrega una caja al diseño. */
+.metrics-period-only:not([hidden]){display:contents}
 .monthly-metrics-body{display:grid;gap:20px;min-width:0}
 .monthly-range{display:inline-flex;align-items:center;gap:var(--db-space-2);font-size:var(--db-text-meta);font-weight:var(--db-weight-semibold);color:var(--db-text)}
 .monthly-range select{min-height:42px;border:1px solid var(--db-border);border-radius:var(--db-radius-control);background:var(--db-surface-raised);color:var(--db-text);padding:9px 12px;font:inherit}

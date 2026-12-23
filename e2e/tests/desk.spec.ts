@@ -2667,9 +2667,13 @@ test.describe('the support desk', () => {
       const period = tabs.getByRole('button', { name: 'Período', exact: true });
       const monthly = tabs.getByRole('button', { name: 'Mensual', exact: true });
       await expect(period).toHaveAttribute('aria-pressed', 'true');
+      // m-5: Satisfacción, with filters of its own period, belongs to «Período» and is not shown under «Mensual».
+      const satisfaction = page.getByRole('heading', { name: 'Satisfacción de la atención', level: 2 });
+      await expect(satisfaction).toBeVisible();
       await monthly.click();
       await expect(monthly).toHaveAttribute('aria-pressed', 'true');
       await expect(period).toHaveAttribute('aria-pressed', 'false');
+      await expect(satisfaction).toBeHidden();
 
       // Six months by default, two bars each, with a title and a description in words.
       const chart = page.getByRole('img', { name: 'Tickets creados y resueltos por mes' });
@@ -2732,6 +2736,7 @@ test.describe('the support desk', () => {
       await page.setViewportSize({ width: 1280, height: 720 });
       await period.click();
       await expect(page.getByRole('region', { name: 'Filtros de métricas' })).toBeVisible();
+      await expect(satisfaction).toBeVisible();
     } finally {
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.emulateMedia({ colorScheme: 'light' });

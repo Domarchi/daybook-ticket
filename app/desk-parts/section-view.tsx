@@ -194,15 +194,19 @@ export function SectionView({
           )}
         </>
       ) : view === 'metrics' && isAdmin ? (
-        <>
-          <AgentMetricsPanel key={data.viewer!.id} memberId={data.viewer!.id} companies={data.companies} />
-          <SatisfactionReportPanel
-            key={`satisfaction:${data.viewer!.id}`}
-            memberId={data.viewer!.id}
-            companies={data.companies}
-            members={data.members}
-          />
-        </>
+        <AgentMetricsPanel
+          key={data.viewer!.id}
+          memberId={data.viewer!.id}
+          companies={data.companies}
+          periodOnly={
+            <SatisfactionReportPanel
+              key={`satisfaction:${data.viewer!.id}`}
+              memberId={data.viewer!.id}
+              companies={data.companies}
+              members={data.members}
+            />
+          }
+        />
       ) : view === 'performance' ? (
         <MonthlyMetricsPanel key={data.viewer!.id} memberId={data.viewer!.id} scope="self" />
       ) : view === 'team' && isAdmin ? (

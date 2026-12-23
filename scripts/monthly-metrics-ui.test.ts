@@ -127,6 +127,23 @@ test('«Mensual» es una pestaña de Métricas del equipo, con su gráfico acces
   assert.match(css, /\.monthly-chart \.sla-line\{[^}]*stroke:var\(--db-success\)/);
 });
 
+test('en «Mensual» no se muestra el panel de Satisfacción, que es del período (m-5)', () => {
+  // Section view hands the panel to Métricas del equipo, which shows it only under «Período».
+  const section = read('app/desk-parts/section-view.tsx');
+  assert.match(
+    section,
+    /<AgentMetricsPanel\s+key=\{data\.viewer!\.id\}\s+memberId=\{data\.viewer!\.id\}\s+companies=\{data\.companies\}\s+periodOnly=\{\s*<SatisfactionReportPanel/,
+  );
+  assert.equal(section.match(/<SatisfactionReportPanel/g)?.length, 1);
+  // Hidden, not unmounted: its own filters are as they were when the person comes back to «Período».
+  const metrics = read('app/agent-metrics.tsx');
+  assert.match(
+    metrics,
+    /<div className="metrics-period-only" hidden=\{tab === 'monthly'\}>\s*\{periodOnly\}\s*<\/div>/,
+  );
+  assert.match(read('app/monthly-metrics.css'), /\.metrics-period-only:not\(\[hidden\]\)\{display:contents\}/);
+});
+
 test('bajo 1024 px las tablas mensuales dejan libre a su derecha el ancho de Bita (m-3)', () => {
   const css = read('app/monthly-metrics.css');
   // The last column ends left of the round button when the table is scrolled to its end, like «Prioridad alta».

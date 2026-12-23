@@ -36,7 +36,16 @@ function MetricsTabs({ value, onChange }: { value: MetricsTab; onChange: (tab: M
   );
 }
 
-export function AgentMetricsPanel({ companies, memberId }: { companies: CustomerCompany[]; memberId?: string }) {
+export function AgentMetricsPanel({
+  companies,
+  memberId,
+  periodOnly,
+}: {
+  companies: CustomerCompany[];
+  memberId?: string;
+  /** m-5: what belongs to «Período» only (Satisfacción, with its own period filters): hidden under «Mensual». */
+  periodOnly?: ReactNode;
+}) {
   const [tab, setTab] = useState<MetricsTab>('period');
   const [today] = useState(() => metricsDate(new Date()));
   // Here and not in the period tab: the filters stay as they were after a look at «Mensual».
@@ -47,17 +56,27 @@ export function AgentMetricsPanel({ companies, memberId }: { companies: Customer
     companyId: '',
   }));
   const tabs = <MetricsTabs value={tab} onChange={setTab} />;
-  return tab === 'monthly' ? (
-    <MonthlyMetricsPanel memberId={memberId} scope="team" tabs={tabs} />
-  ) : (
-    <PeriodMetrics
-      companies={companies}
-      memberId={memberId}
-      today={today}
-      filters={filters}
-      setFilters={setFilters}
-      tabs={tabs}
-    />
+  return (
+    <>
+      {tab === 'monthly' ? (
+        <MonthlyMetricsPanel memberId={memberId} scope="team" tabs={tabs} />
+      ) : (
+        <PeriodMetrics
+          companies={companies}
+          memberId={memberId}
+          today={today}
+          filters={filters}
+          setFilters={setFilters}
+          tabs={tabs}
+        />
+      )}
+      {/* Hidden, not unmounted: its filters stay as they were after a look at «Mensual». */}
+      {periodOnly && (
+        <div className="metrics-period-only" hidden={tab === 'monthly'}>
+          {periodOnly}
+        </div>
+      )}
+    </>
   );
 }
 
