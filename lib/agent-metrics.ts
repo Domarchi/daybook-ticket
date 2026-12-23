@@ -67,8 +67,10 @@ export async function getAgentMetrics(
 ): Promise<AgentMetricsReport> {
   requireAdmin(access);
   if (period.companyId) {
+    // No FOR SHARE: the route reads in a READ ONLY snapshot (lib/metrics-snapshot.ts), where the company and every
+    // figure below come from the same instant; PostgreSQL refuses row locks in a read-only transaction.
     const company = await tx.query(
-      'SELECT id FROM "customerCompanies" WHERE id=$1 AND "ownerId"=$2 AND "organizationId"=$3 FOR SHARE',
+      'SELECT id FROM "customerCompanies" WHERE id=$1 AND "ownerId"=$2 AND "organizationId"=$3',
       [period.companyId, access.ownerId, access.organizationId],
     );
     if (!company.rowCount) throw new ApiError(400, 'Selecciona una empresa de este espacio.');

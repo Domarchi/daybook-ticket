@@ -11,10 +11,9 @@ import {
   type MonthlyMetricsReport,
   type MonthlyScope,
 } from './monthly-metrics-model';
+import { readInSnapshot } from './metrics-snapshot';
 import { ApiError, db } from './server';
 import { productionTicketSql } from './test-data';
-import { lockAccess } from './ticket-mutations';
-import { acquireTicketWorkLock } from './work-lock';
 
 type Totals = {
   n: number;
@@ -184,16 +183,15 @@ async function monthlyActivity(tx: PoolClient, ownerId: string, query: MonthlyMe
   return new Map(rows.map(row => [`${Number(row.n)}:${row.memberId}`, Number(row.activeDays)]));
 }
 
-/** The route's transaction: the ticket work lock (a consistent snapshot of every month) and the access re-read. */
+/**
+ * The route's transaction: a REPEATABLE READ READ ONLY snapshot, so every month is read from the same instant without
+ * a lock a ticket write could wait on (lib/metrics-snapshot.ts), and the scope decided with the actor re-read there.
+ */
 export async function readMonthlyMetrics(
   access: AccessContext,
   query: MonthlyMetricsQuery,
   now = new Date(),
   database: Database = db(),
 ): Promise<MonthlyMetricsReport> {
-  return database.transaction(async tx => {
-    await acquireTicketWorkLock(tx, access.ownerId);
-    const fresh = requireStaff(await lockAccess(tx, access));
-    return getMonthlyMetrics(tx, fresh, query, now);
-  });
+  return readInSnapshot(database, access, (tx, fresh) => getMonthlyMetrics(tx, requireStaff(fresh), query, now));
 }

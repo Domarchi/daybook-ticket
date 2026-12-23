@@ -10,7 +10,9 @@ import type { PoolClient } from 'pg';
 import type { AccessContext } from '../lib/access';
 import { getAgentMetrics } from '../lib/agent-metrics';
 import { MetricsQueryError, parseMetricsQuery, type AgentMetric } from '../lib/agent-metrics-model';
-import { getMonthlyMetrics } from '../lib/monthly-metrics';
+import type { Database } from '../db/database';
+import { readAgentMetrics } from '../lib/metrics-snapshot';
+import { getMonthlyMetrics, readMonthlyMetrics } from '../lib/monthly-metrics';
 import { parseMonthlyMetricsQuery, periodIndexOf, shiftMonth } from '../lib/monthly-metrics-model';
 import { WORKSPACE_ROUTE_REGISTRY } from '../lib/workspace-route-registry';
 import { TENANT_ISOLATION_MANIFEST } from './tenant-isolation-manifest';
@@ -375,11 +377,113 @@ test('la ruta valida con 400, exige sesión del espacio y está en el registro y
   assert.match(route, /readMonthlyMetrics\(/);
   assert.match(route, /requireStaff\(await requireAccess\(request\)\)/);
   assert.doesNotMatch(route, /requireAdmin/);
-  const lib = read('lib/monthly-metrics.ts');
-  assert.match(lib, /await acquireTicketWorkLock\(tx, access\.ownerId\);/);
-  // The scope is decided with the role re-read inside the transaction, never with the one of the request.
-  assert.match(lib, /requireStaff\(await lockAccess\(tx, access\)\)/);
+  // I-1 (revisión r1): a read never takes the ticket work lock that every ticket write takes.
+  for (const file of ['lib/monthly-metrics.ts', 'lib/metrics-snapshot.ts', 'app/api/metrics/agents/route.ts'])
+    assert.doesNotMatch(read(file), /acquireTicketWorkLock|lockAccess\(/, file);
+  assert.match(read('lib/monthly-metrics.ts'), /readInSnapshot\(database, access,/);
+  const agentsRoute = read('app/api/metrics/agents/route.ts');
+  assert.match(agentsRoute, /requireAdmin\(await requireAccess\(request\)\)/);
+  assert.match(agentsRoute, /json\(await readAgentMetrics\(access, period\)\)/);
   const dispatched = WORKSPACE_ROUTE_REGISTRY.find(item => item.pattern.test('metrics/monthly'));
   assert.equal(typeof (dispatched?.handlers as { GET?: unknown } | undefined)?.GET, 'function');
   assert.deepEqual(TENANT_ISOLATION_MANIFEST['metrics/monthly'], { class: 'workspace', cases: ['monthly-metrics'] });
+});
+
+/**
+ * I-1 (revisión r1): the two metrics reads run in a REPEATABLE READ READ ONLY snapshot, with no lock a writer could
+ * wait on (neither the ticket work lock, nor a row lock, nor the shared advisory locks of lockAccess), and still
+ * decide with the actor re-read in that same snapshot, never with the role of the request.
+ */
+const LOCKS = /pg_advisory|FOR (NO KEY )?UPDATE|FOR (KEY )?SHARE|LOCK TABLE/i;
+function snapshotDatabase(member: Record<string, unknown> | null, answer: (call: Call) => unknown[] = () => []) {
+  const { tx, calls } = fakeTx(call => {
+    if (call.sql.includes('SELECT * FROM members WHERE')) return member ? [member] : [];
+    if (call.sql.includes('LEFT JOIN "workspaceProfiles"')) return [{ id: 'org', state: 'active' }];
+    if (call.sql.includes('FROM "authUser" u')) return [{ twoFactorEnabled: false, requireStaffMfa: false }];
+    return answer(call);
+  });
+  let transactions = 0;
+  const database = {
+    transaction: async <T>(work: (client: PoolClient) => Promise<T>) => (transactions++, work(tx)),
+  } as unknown as Database;
+  return { database, calls, transactions: () => transactions };
+}
+const memberRow = (role: string, id = `${role}-1`) => ({ id, name: id, role, status: 'active', email: `${id}@x.test` });
+const withSession = (context: AccessContext) => ({ ...context, sessionId: 'session-1' }) as AccessContext;
+
+test('el balance mensual se lee en una instantánea de solo lectura, sin bloqueo de escritura', async () => {
+  const { database, calls, transactions } = snapshotDatabase(memberRow('admin'));
+  await readMonthlyMetrics(
+    withSession(access('admin')),
+    parseMonthlyMetricsQuery(params('months=12'), now),
+    now,
+    database,
+  );
+  assert.equal(transactions(), 1);
+  assert.equal(calls[0].sql, 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+  // The actor is re-read first, in the snapshot: its role, its workspace and its session decide the read.
+  assert.match(calls[1].sql, /^SELECT \* FROM members WHERE id=\$1 AND "ownerId"=\$2 AND "organizationId"=\$3/);
+  assert.deepEqual(calls[1].values, ['admin-1', 'owner', 'org', 'user-admin-1']);
+  assert.ok(calls.some(call => call.sql.includes('LEFT JOIN "workspaceProfiles"')));
+  assert.ok(calls.some(call => call.sql.includes('FROM "authUser" u')));
+  for (const call of calls) assert.doesNotMatch(call.sql, LOCKS, call.sql.slice(0, 80));
+});
+
+test('en la instantánea decide el rol releído: un admin degradado a agente recibe solo lo suyo', async () => {
+  const { database, calls } = snapshotDatabase(memberRow('agent', 'admin-1'), selfAnswer);
+  const report = await readMonthlyMetrics(
+    access('admin'),
+    parseMonthlyMetricsQuery(params('from=2026-10&months=1&memberId=agent-2'), now),
+    now,
+    database,
+  );
+  assert.equal(report.scope, 'self');
+  assert.equal(report.memberId, 'admin-1');
+  assert.equal(calls.filter(isTotals).length, 0);
+  // Revoked or gone (no active row in the snapshot): 403, and nothing else is read.
+  const gone = snapshotDatabase(null);
+  await assert.rejects(
+    readMonthlyMetrics(access('admin'), parseMonthlyMetricsQuery(params(''), now), now, gone.database),
+    error => (error as { status?: number }).status === 403,
+  );
+  assert.equal(gone.calls.length, 2);
+  // A member re-read as a client: 403 before any metric.
+  const client = snapshotDatabase(memberRow('client', 'admin-1'));
+  await assert.rejects(
+    readMonthlyMetrics(access('admin'), parseMonthlyMetricsQuery(params(''), now), now, client.database),
+    error => (error as { status?: number }).status === 403,
+  );
+  assert.equal(client.calls.filter(isAgentRows).length, 0);
+});
+
+test('/api/metrics/agents usa la misma instantánea, sin bloqueo, y conserva la forma de su respuesta', async () => {
+  const company = '6f1b8a52-0000-4000-8000-000000000000';
+  const coverage = {
+    unknownPublicReplies: 0,
+    unknownFirstResponseTickets: 0,
+    unattributedResolutions: 0,
+    historicalResolvedWithoutMeasurement: 0,
+  };
+  const { database, calls } = snapshotDatabase(memberRow('owner'), call => {
+    if (call.sql.includes('FROM "customerCompanies"')) return [{ id: company }];
+    if (isAgentRows(call)) return [row('agent-1')];
+    if (call.sql.includes('AS "historicalResolvedWithoutMeasurement"')) return [coverage];
+    return [];
+  });
+  const period = parseMetricsQuery(params(`from=2026-10-01&to=2026-10-31&companyId=${company}`), now);
+  const report = await readAgentMetrics(withSession(access('owner')), period, now, database);
+  assert.equal(calls[0].sql, 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+  for (const call of calls) assert.doesNotMatch(call.sql, LOCKS, call.sql.slice(0, 80));
+  // The mobile app reads this response: same keys as before, and no internal month index on the rows.
+  assert.deepEqual(Object.keys(report), ['period', 'generatedAt', 'agents', 'coverage']);
+  assert.deepEqual(report.agents, [row('agent-1')]);
+  assert.deepEqual(report.coverage, coverage);
+  assert.equal(report.period.timeZone, 'America/Santiago');
+  // An admin re-read as an agent: 403, before any metric.
+  const demoted = snapshotDatabase(memberRow('agent', 'owner-1'));
+  await assert.rejects(
+    readAgentMetrics(access('owner'), period, now, demoted.database),
+    error => (error as { status?: number }).status === 403,
+  );
+  assert.equal(demoted.calls.filter(isAgentRows).length, 0);
 });

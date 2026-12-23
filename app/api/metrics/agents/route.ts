@@ -1,8 +1,6 @@
 import { requireAccess, requireAdmin } from '@/lib/access';
-import { ApiError, db, handle, json } from '@/lib/server';
-import { lockAccess } from '@/lib/ticket-mutations';
-import { acquireTicketWorkLock } from '@/lib/work-lock';
-import { getAgentMetrics } from '@/lib/agent-metrics';
+import { ApiError, handle, json } from '@/lib/server';
+import { readAgentMetrics } from '@/lib/metrics-snapshot';
 import { MetricsQueryError, parseMetricsQuery } from '@/lib/agent-metrics-model';
 
 export const dynamic = 'force-dynamic';
@@ -17,11 +15,7 @@ export async function GET(request: Request) {
       if (error instanceof MetricsQueryError) throw new ApiError(400, error.message);
       throw error;
     }
-    const report = await db().transaction(async tx => {
-      await acquireTicketWorkLock(tx, access.ownerId);
-      const fresh = requireAdmin(await lockAccess(tx, access));
-      return getAgentMetrics(tx, fresh, period);
-    });
-    return json(report);
+    // A read-only snapshot, without the ticket work lock: no ticket write waits for this report (I-1, F6 r1).
+    return json(await readAgentMetrics(access, period));
   });
 }
