@@ -2599,6 +2599,165 @@ test.describe('the support desk', () => {
     }
   });
 
+  // F6 — Balance mensual. The admin's «Mensual» in Métricas del equipo: the chart (created and solved, with the SLA
+  // line), its table and the table per person with the days of activity. Captures in light, dark and on a phone.
+  test('Métricas del equipo › Mensual: the chart, its table and the table per person', async ({ page }, testInfo) => {
+    test.slow();
+    const capture = async (name: string, fullPage = true) => {
+      await page.mouse.move(0, 0);
+      await page.screenshot({ path: testInfo.outputPath(name), fullPage });
+    };
+    try {
+      await page.goto('/?view=metrics');
+      await expect(page.getByRole('heading', { name: 'Métricas del equipo', level: 1 })).toBeVisible();
+      const tabs = page.getByRole('group', { name: 'Vista de las métricas' });
+      const period = tabs.getByRole('button', { name: 'Período', exact: true });
+      const monthly = tabs.getByRole('button', { name: 'Mensual', exact: true });
+      await expect(period).toHaveAttribute('aria-pressed', 'true');
+      await monthly.click();
+      await expect(monthly).toHaveAttribute('aria-pressed', 'true');
+      await expect(period).toHaveAttribute('aria-pressed', 'false');
+
+      // Six months by default, two bars each, with a title and a description in words.
+      const chart = page.getByRole('img', { name: 'Tickets creados y resueltos por mes' });
+      await expect(chart).toBeVisible();
+      await expect(chart.locator('rect.bar-first')).toHaveCount(6);
+      await expect(chart.locator('rect.bar-second')).toHaveCount(6);
+      await expect(chart.locator('desc')).toContainText('Creados y resueltos por mes, con el cumplimiento del SLA.');
+      const months = page.getByRole('region', { name: 'Balance por mes' });
+      await expect(months.locator('tbody tr')).toHaveCount(6);
+      // The table per person, by name: the owner replied and changed states earlier in this run.
+      const people = page.getByRole('region', { name: 'Desempeño por persona' });
+      await expect(people.getByRole('columnheader', { name: 'Días con actividad' })).toBeVisible();
+      const owner = people.getByRole('row', { name: /Propietaria de Prueba/ });
+      await expect(owner).toHaveCount(1);
+      expect(Number(await owner.getByRole('cell').first().innerText())).toBeGreaterThanOrEqual(1);
+
+      // Twelve months: twelve of each bar.
+      await page.getByRole('combobox', { name: 'Meses del balance' }).selectOption('12');
+      await expect(chart.locator('rect.bar-first')).toHaveCount(12);
+      await expect(months.locator('tbody tr')).toHaveCount(12);
+      await expectNoSeriousViolations(page, 'Métricas mensuales');
+      await capture('metricas-mensual.png');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await expectNoSeriousViolations(page, 'Métricas mensuales, oscuro');
+      await capture('metricas-mensual-oscuro.png');
+      await page.emulateMedia({ colorScheme: 'light' });
+
+      // On a phone the chart fits the screen and nothing scrolls sideways (the tables scroll inside their frame).
+      await page.setViewportSize({ width: 375, height: 812 });
+      await expect(chart).toBeVisible();
+      expect(await chart.evaluate(svg => svg.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
+      const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(sideways).toBeLessThanOrEqual(0);
+      await expectNoSeriousViolations(page, 'Métricas mensuales en el teléfono');
+      await capture('metricas-mensual-telefono.png');
+
+      // «Período» is still there, as it was.
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await period.click();
+      await expect(page.getByRole('region', { name: 'Filtros de métricas' })).toBeVisible();
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
+  });
+
+  // F6 — «Mi desempeño»: an agent with an account of their own finds it in their menu and sees only their own row,
+  // also when the request names someone else. No «Métricas del equipo» for them.
+  test('an agent sees «Mi desempeño» with only their own row', async ({ browser }, testInfo) => {
+    test.slow();
+    const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
+    const token = 'cd'.repeat(32),
+      tokenHash = createHash('sha256').update(token).digest('hex'),
+      agentId = randomUUID(),
+      agentName = 'Agustina Desempeño',
+      now = new Date().toISOString();
+    // The agent's own browser, without the owner's session.
+    const agentContext = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      storageState: { cookies: [], origins: [] },
+    });
+    try {
+      const owner = (
+        await pool.query(`SELECT id, "ownerId", "organizationId" FROM members WHERE email=$1`, [OWNER_EMAIL])
+      ).rows[0];
+      await pool.query(
+        `INSERT INTO members (id,"organizationId","ownerId",email,name,role,status,"createdAt","updatedAt")
+         VALUES ($1,$2,$3,'agente.desempeno@example.test',$4,'agent','invited',$5,$5)`,
+        [agentId, owner.organizationId, owner.ownerId, agentName, now],
+      );
+      await pool.query(
+        `INSERT INTO invitations ("memberId","ownerId","tokenHash","expiresAt","createdAt") VALUES ($1,$2,$3,$4,$5)`,
+        [agentId, owner.ownerId, tokenHash, new Date(Date.now() + 3_600_000).toISOString(), now],
+      );
+      const agent = await agentContext.newPage();
+      await agent.goto(`/login?invite=${token}`);
+      const password = `Agente-e2e-${randomUUID()}`;
+      await agent.getByLabel('Contraseña', { exact: true }).fill(password);
+      await agent.getByLabel('Repite tu contraseña').fill(password);
+      await agent.getByRole('button', { name: 'Activar mi cuenta' }).click();
+      await agent.waitForURL(url => url.pathname === '/', { timeout: 30_000 });
+
+      const rail = agent.locator('#daybook-navigation');
+      await expect(rail.getByRole('button', { name: 'Métricas del equipo', exact: true })).toHaveCount(0);
+      await rail.getByRole('button', { name: 'Mi desempeño', exact: true }).click();
+      await expect(agent).toHaveURL(/view=performance/);
+      const main = agent.locator('main');
+      await expect(main.getByRole('heading', { name: 'Mi desempeño', level: 1 })).toBeVisible();
+      const chart = main.getByRole('img', { name: 'Tus respuestas públicas y resoluciones por mes' });
+      await expect(chart).toBeVisible();
+      await expect(chart.locator('rect.bar-first')).toHaveCount(6);
+      const months = main.getByRole('region', { name: 'Balance por mes' });
+      await expect(months.getByRole('columnheader', { name: 'Días con actividad' })).toBeVisible();
+      await expect(months.locator('tbody tr')).toHaveCount(6);
+      // One row, theirs; nobody else's name on the page.
+      const mine = main.getByRole('region', { name: 'Tu desempeño del mes' });
+      await expect(mine.locator('tbody tr')).toHaveCount(1);
+      await expect(mine.getByRole('rowheader')).toHaveText(agentName);
+      await expect(main.getByText('Propietaria de Prueba')).toHaveCount(0);
+      await expect(main.getByRole('region', { name: 'Desempeño por persona' })).toHaveCount(0);
+
+      // The server decides, not the screen: asking for the owner's row still returns only the agent's own.
+      const asked = await agent.request.get(`/api/metrics/monthly?months=2&memberId=${owner.id}`);
+      expect(asked.status()).toBe(200);
+      const report = await asked.json();
+      expect(report.scope).toBe('self');
+      expect(report.memberId).toBe(agentId);
+      for (const month of report.balance) {
+        expect(month.agents.map((row: { memberId: string }) => row.memberId)).toEqual([agentId]);
+        expect(month.created).toBeNull();
+        expect(month.unattributedResolutions).toBeNull();
+      }
+      expect(JSON.stringify(report)).not.toContain(owner.id);
+      expect((await agent.request.get('/api/metrics/monthly?months=13')).status()).toBe(400);
+      expect((await agent.request.get('/api/metrics/agents')).status()).toBe(403);
+
+      await expectNoSeriousViolations(agent, 'Mi desempeño');
+      await agent.mouse.move(0, 0);
+      await agent.screenshot({ path: testInfo.outputPath('mi-desempeno.png'), fullPage: true });
+      await agent.emulateMedia({ colorScheme: 'dark' });
+      await expect(agent.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await expectNoSeriousViolations(agent, 'Mi desempeño, oscuro');
+      await agent.screenshot({ path: testInfo.outputPath('mi-desempeno-oscuro.png'), fullPage: true });
+      await agent.emulateMedia({ colorScheme: 'light' });
+      await agent.setViewportSize({ width: 375, height: 812 });
+      await expect(chart).toBeVisible();
+      const sideways = await agent.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(sideways).toBeLessThanOrEqual(0);
+      await expectNoSeriousViolations(agent, 'Mi desempeño en el teléfono');
+      await agent.screenshot({ path: testInfo.outputPath('mi-desempeno-telefono.png'), fullPage: true });
+    } finally {
+      await agentContext.close();
+      // Revoked, not deleted: the activation may have left rows that point at the member. A revoked agent receives
+      // no tickets, so the tests after this one see the team as before.
+      await pool.query(`DELETE FROM invitations WHERE "memberId"=$1`, [agentId]);
+      await pool.query(`UPDATE members SET status='revoked' WHERE id=$1`, [agentId]);
+      await pool.end();
+    }
+  });
+
   test.describe('dark mode', () => {
     test.use({ colorScheme: 'dark' });
     test('the inbox and an open ticket pass the accessibility gate in dark mode', async ({ page }) => {

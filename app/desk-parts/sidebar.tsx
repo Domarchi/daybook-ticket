@@ -15,6 +15,7 @@ import {
   LifeBuoy,
   Settings,
   SlidersHorizontal,
+  TrendingUp,
   UserCheck,
   Users,
   X,
@@ -188,6 +189,10 @@ export function Sidebar({
           )}
           {isAdmin && (
             <RailLink view="metrics" current={view} go={go} icon={<BarChart3 />} label="Métricas del equipo" />
+          )}
+          {/* F6: the agent's own monthly balance; admins see everyone's in Métricas del equipo › Mensual. */}
+          {data.viewer?.role === 'agent' && (
+            <RailLink view="performance" current={view} go={go} icon={<TrendingUp />} label="Mi desempeño" />
           )}
         </nav>
         <nav className="db-rail-nav" aria-label="Vistas rápidas">

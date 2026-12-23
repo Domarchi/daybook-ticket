@@ -1,0 +1,30 @@
+/* F6 — Balance mensual: pestañas de Métricas del equipo, gráfico SVG propio y tablas. Solo tokens del sistema, así
+   que sigue al tema claro y al oscuro sin reglas propias. Las tablas heredan de .agent-metrics (agent-metrics.css). */
+.metrics-tabs{display:flex;gap:var(--db-space-1);border-bottom:1px solid var(--db-border);overflow-x:auto}
+.metrics-tabs>button{min-height:44px;margin-bottom:-1px;padding:0 var(--db-space-4);border:0;border-bottom:2px solid transparent;background:transparent;color:var(--db-text-muted);font:inherit;font-size:var(--db-text-meta);font-weight:var(--db-weight-semibold);white-space:nowrap;cursor:pointer}
+.metrics-tabs>button:hover{color:var(--db-text)}
+.metrics-tabs>button[aria-pressed='true']{color:var(--db-text);border-bottom-color:var(--db-brand)}
+.metrics-tabs>button:focus-visible{outline:2px solid var(--db-focus);outline-offset:-3px}
+.monthly-metrics-body{display:grid;gap:20px;min-width:0}
+.monthly-range{display:inline-flex;align-items:center;gap:var(--db-space-2);font-size:var(--db-text-meta);font-weight:var(--db-weight-semibold);color:var(--db-text)}
+.monthly-range select{min-height:42px;border:1px solid var(--db-border);border-radius:var(--db-radius-control);background:var(--db-surface-raised);color:var(--db-text);padding:9px 12px;font:inherit}
+.monthly-chart-panel{display:grid;gap:var(--db-space-4);min-width:0;padding-bottom:var(--db-space-4)}
+.monthly-chart-frame{display:grid;gap:var(--db-space-3);min-width:0;padding:0 22px}
+.monthly-chart{display:block;max-width:100%;height:auto;overflow:visible}
+.monthly-chart .grid{stroke:var(--db-border-subtle);stroke-width:1}
+.monthly-chart .axis{fill:var(--db-text-muted);font-size:11px;font-family:inherit}
+.monthly-chart .bar-first{fill:var(--db-info)}
+.monthly-chart .bar-second{fill:var(--db-brand)}
+.monthly-chart .sla-line{fill:none;stroke:var(--db-success);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.monthly-chart .sla-dot{fill:var(--db-surface-raised);stroke:var(--db-success);stroke-width:2}
+.monthly-legend{display:flex;flex-wrap:wrap;gap:var(--db-space-2) var(--db-space-5);margin:0;padding:0;list-style:none;font-size:var(--db-text-caption);color:var(--db-text-muted)}
+.monthly-legend li{display:inline-flex;align-items:center;gap:var(--db-space-2)}
+.monthly-legend .swatch{display:inline-block;width:12px;height:12px;border-radius:3px}
+.monthly-legend .swatch.first{background:var(--db-info)}
+.monthly-legend .swatch.second{background:var(--db-brand)}
+.monthly-legend .swatch.line{height:3px;width:16px;border-radius:2px;background:var(--db-success)}
+.agent-metrics .monthly-table{min-width:640px}
+.agent-metrics .monthly-table tbody th{min-width:140px}
+.monthly-people-head{flex-wrap:wrap;gap:var(--db-space-3)}
+.monthly-metrics :is(button,select):focus-visible{outline:2px solid var(--db-focus);outline-offset:3px}
+@media(max-width:750px){.monthly-chart-frame{padding:0 16px}.monthly-metrics .heading-actions{flex-wrap:wrap}.monthly-range{flex:1 1 auto}.monthly-range select{flex:1}}

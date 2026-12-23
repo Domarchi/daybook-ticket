@@ -1,25 +1,81 @@
 'use client';
 import { daybookFetch } from '@/lib/browser-request';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ArrowDownToLine, BarChart3, Clock3, RefreshCw, ShieldCheck, Users } from 'lucide-react';
 import type { CustomerCompany } from '@/lib/types';
 import { agentMetricsCsv, metricsDate, shiftMetricsDate, type AgentMetricsReport } from '@/lib/agent-metrics-model';
 import './agent-metrics.css';
 import { EmptyState, SkeletonTable } from './estados';
+import { MonthlyMetricsPanel } from './monthly-metrics';
 
 const number = new Intl.NumberFormat('es-CL', { maximumFractionDigits: 1 });
 const hours = (value: number | null) => (value === null ? 'Sin datos' : `${number.format(value)} h`);
 const percentage = (value: number | null) => (value === null ? 'Sin datos' : `${number.format(value)} %`);
 
+type MetricsTab = 'period' | 'monthly';
+const TABS: [MetricsTab, string][] = [
+  ['period', 'Período'],
+  ['monthly', 'Mensual'],
+];
+type PeriodFilters = { from: string; to: string; includeTests: string; companyId: string };
+
+/**
+ * «Período» (any range, by agent) and «Mensual» (F6: month by month). Pressed buttons in a named group, like the
+ * queue tabs of the inbox and the scope of the Resumen: the view below changes, the page stays the same.
+ */
+function MetricsTabs({ value, onChange }: { value: MetricsTab; onChange: (tab: MetricsTab) => void }) {
+  return (
+    <div className="metrics-tabs" role="group" aria-label="Vista de las métricas">
+      {TABS.map(([key, label]) => (
+        <button key={key} type="button" aria-pressed={value === key} onClick={() => onChange(key)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function AgentMetricsPanel({ companies, memberId }: { companies: CustomerCompany[]; memberId?: string }) {
+  const [tab, setTab] = useState<MetricsTab>('period');
   const [today] = useState(() => metricsDate(new Date()));
+  // Here and not in the period tab: the filters stay as they were after a look at «Mensual».
   const [filters, setFilters] = useState(() => ({
     from: shiftMetricsDate(today, -29),
     to: today,
     includeTests: 'false',
     companyId: '',
   }));
+  const tabs = <MetricsTabs value={tab} onChange={setTab} />;
+  return tab === 'monthly' ? (
+    <MonthlyMetricsPanel memberId={memberId} scope="team" tabs={tabs} />
+  ) : (
+    <PeriodMetrics
+      companies={companies}
+      memberId={memberId}
+      today={today}
+      filters={filters}
+      setFilters={setFilters}
+      tabs={tabs}
+    />
+  );
+}
+
+function PeriodMetrics({
+  companies,
+  memberId,
+  today,
+  filters,
+  setFilters,
+  tabs,
+}: {
+  companies: CustomerCompany[];
+  memberId?: string;
+  today: string;
+  filters: PeriodFilters;
+  setFilters: (update: (value: PeriodFilters) => PeriodFilters) => void;
+  tabs: ReactNode;
+}) {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ key: string; data: AgentMetricsReport | null; error: string } | null>(null);
   const query = new URLSearchParams(filters).toString();
@@ -96,6 +152,7 @@ export function AgentMetricsPanel({ companies, memberId }: { companies: Customer
           </button>
         </div>
       </div>
+      {tabs}
       <section className="panel agent-metrics-filters" aria-label="Filtros de métricas">
         <label>
           Desde
