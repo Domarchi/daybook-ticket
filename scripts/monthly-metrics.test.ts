@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { PoolClient } from 'pg';
 import type { AccessContext } from '../lib/access';
-import { getAgentMetrics } from '../lib/agent-metrics';
+import { agentMetricRows, getAgentMetrics } from '../lib/agent-metrics';
 import { MetricsQueryError, parseMetricsQuery, type AgentMetric } from '../lib/agent-metrics-model';
 import type { Database } from '../db/database';
 import { readAgentMetrics } from '../lib/metrics-snapshot';
@@ -38,6 +38,9 @@ function fakeTx(answer: (call: Call) => unknown[] = () => []) {
 const isAgentRows = (call: Call) => call.sql.includes('AS "currentOpen"');
 const isTotals = (call: Call) => call.sql.includes('AS "unattributedResolutions"') && call.sql.includes('AS created');
 const isActivity = (call: Call) => call.sql.includes('AS "activeDays"');
+/** The agent statement answers for every month of its bounds ($3, $4) at once, each row with its 1-based month `n`. */
+const perMonth = (call: Call, rows: AgentMetric[]) =>
+  (call.values[2] as string[]).flatMap((_, index) => rows.map(item => ({ ...item, n: index + 1 })));
 
 function access(role: string, id = `${role}-1`): AccessContext {
   const member = { id, name: id, role, status: 'active' };
@@ -140,7 +143,7 @@ test('los meses son de Santiago: el cambio de hora y la medianoche de fin de mes
 });
 
 test('un mes sin datos devuelve ceros, no un error', async () => {
-  const { tx } = fakeTx(call => (isAgentRows(call) ? [row('agent-1')] : []));
+  const { tx } = fakeTx(call => (isAgentRows(call) ? perMonth(call, [row('agent-1')]) : []));
   const report = await getMonthlyMetrics(
     tx,
     access('admin'),
@@ -178,7 +181,7 @@ test('el balance de un mes cuadra con getAgentMetrics: la misma consulta, los mi
   };
   const totalsRow = { n: 1, created: 9, resolutions: 6, slaMet: 4, slaBreached: 2, unattributedResolutions: 1 };
   const answer = (call: Call): unknown[] => {
-    if (isAgentRows(call)) return rows;
+    if (isAgentRows(call)) return perMonth(call, rows);
     if (isTotals(call)) return [totalsRow];
     if (isActivity(call)) return [{ n: 1, memberId: 'agent-1', activeDays: 3 }];
     if (call.sql.includes('AS "historicalResolvedWithoutMeasurement"')) return [coverage];
@@ -238,7 +241,50 @@ test('cada sentencia del balance filtra por el "ownerId" del contexto y por prue
     assert.match(call.sql, /"ownerId"=\$1/, call.sql.slice(0, 60));
     assert.equal(call.values[0], 'owner');
   }
-  assert.equal(calls.filter(isAgentRows).length, 3, 'una lectura por mes, la de getAgentMetrics');
+  assert.equal(calls.filter(isAgentRows).length, 1, 'una sola lectura por agente para los tres meses');
+});
+
+test('I-1: el número de sentencias no depende de los meses pedidos y cada mes recibe sus propias filas', async () => {
+  const count = async (months: number, role = 'admin') => {
+    const { tx, calls } = fakeTx();
+    await getMonthlyMetrics(tx, access(role), parseMonthlyMetricsQuery(params(`months=${months}`), now), now);
+    return calls.length;
+  };
+  for (const role of ['admin', 'agent']) {
+    const one = await count(1, role);
+    assert.equal(await count(6, role), one, role);
+    assert.equal(await count(12, role), one, role);
+  }
+  // Twelve months in one statement: the bounds go as two arrays and every row comes back with its month.
+  const query = parseMonthlyMetricsQuery(params('months=12'), now);
+  const byIndex = (call: Call) =>
+    (call.values[2] as string[]).map((_, index) => ({ ...row('agent-1', { publicReplies: index + 1 }), n: index + 1 }));
+  const { tx, calls } = fakeTx(call => (isAgentRows(call) ? byIndex(call) : []));
+  const report = await getMonthlyMetrics(tx, access('admin'), query, now);
+  const [agentCall] = calls.filter(isAgentRows);
+  assert.deepEqual(agentCall.values.slice(2, 4), [
+    query.periods.map(period => period.fromInstant),
+    query.periods.map(period => period.untilInstant),
+  ]);
+  assert.deepEqual(
+    report.balance.map(month => month.agents.map(agent => agent.publicReplies)),
+    query.periods.map((_, index) => [index + 1]),
+  );
+  // The month index stays inside: the rows are exactly those of getAgentMetrics, plus activeDays.
+  for (const month of report.balance) for (const agent of month.agents) assert.equal('n' in agent, false);
+});
+
+test('I-1: una lectura de varios meses exige los mismos filtros en todos', async () => {
+  const [october, november] = parseMonthlyMetricsQuery(params('from=2026-10&months=2'), now).periods;
+  const { tx, calls } = fakeTx();
+  for (const mixed of [
+    [october, { ...november, includeTests: true }],
+    [october, { ...november, companyId: '6f1b8a52-0000-4000-8000-000000000000' }],
+  ])
+    await assert.rejects(agentMetricRows(tx, access('admin'), mixed, null), /mismos filtros/);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await agentMetricRows(tx, access('admin'), [], null), []);
+  assert.equal(calls.length, 0);
 });
 
 test('memberId es opcional, único y con formato de id; vacío o repetido es 400', () => {
@@ -257,10 +303,10 @@ test('memberId es opcional, único y con formato de id; vacío o repetido es 400
 /** What a self scope transaction answers: two people in the agent statement, whatever the filter says. */
 function selfAnswer(call: Call): unknown[] {
   if (isAgentRows(call))
-    return [
+    return perMonth(call, [
       row('agent-1', { publicReplies: 3, resolutions: 2, slaMet: 1, slaBreached: 1 }),
       row('agent-2', { publicReplies: 9, resolutions: 5, slaMet: 5 }),
-    ];
+    ]);
   if (isActivity(call))
     return [
       { n: 1, memberId: 'agent-1', activeDays: 4 },
@@ -466,7 +512,7 @@ test('/api/metrics/agents usa la misma instantánea, sin bloqueo, y conserva la 
   };
   const { database, calls } = snapshotDatabase(memberRow('owner'), call => {
     if (call.sql.includes('FROM "customerCompanies"')) return [{ id: company }];
-    if (isAgentRows(call)) return [row('agent-1')];
+    if (isAgentRows(call)) return [{ ...row('agent-1'), n: 1 }];
     if (call.sql.includes('AS "historicalResolvedWithoutMeasurement"')) return [coverage];
     return [];
   });

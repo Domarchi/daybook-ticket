@@ -228,31 +228,94 @@ try {
   // Days with activity: replies and notes by members of the team, not requests nor unknown roles; B replied on two days.
   assert.equal(november.agents.find(row => row.memberId === agentA).activeDays, 1);
   assert.equal(november.agents.find(row => row.memberId === agentB).activeDays, 2);
-  // Each month squares with getAgentMetrics for that month: the same rows, plus the days with activity.
-  for (const [index, period] of months.periods.entries()) {
-    const legacy = await getAgentMetrics(client, access, period, monthlyNow);
-    const month = monthly.balance[index];
-    assert.deepEqual(
-      month.agents.map(({ activeDays, ...row }) => (assert.equal(typeof activeDays, 'number'), row)),
-      legacy.agents,
-      `${period.month} cuadra con getAgentMetrics`,
-    );
-    assert.equal(month.unattributedResolutions, legacy.coverage.unattributedResolutions);
-    assert.equal(
-      month.resolutions,
-      legacy.agents.reduce((sum, row) => sum + row.resolutions, 0) + legacy.coverage.unattributedResolutions,
-    );
-    assert.equal(
-      month.slaMet + month.slaBreached,
-      month.resolutions,
-      'cada resolución registrada está a tiempo o fuera de plazo',
-    );
-    assert.equal(
-      monthly.coverage.historicalResolvedWithoutMeasurement,
-      legacy.coverage.historicalResolvedWithoutMeasurement,
-    );
+  // Each month squares with getAgentMetrics for that month: the same rows, plus the days with activity. The monthly
+  // report reads its N months in one statement; getAgentMetrics reads one period: different bounds, same figures.
+  async function squaresWithAgentMetrics(report) {
+    for (const [index, period] of months.periods.entries()) {
+      const legacy = await getAgentMetrics(client, access, period, monthlyNow);
+      const month = report.balance[index];
+      assert.deepEqual(
+        month.agents.map(({ activeDays, ...row }) => (assert.equal(typeof activeDays, 'number'), row)),
+        legacy.agents,
+        `${period.month} cuadra con getAgentMetrics`,
+      );
+      assert.equal(month.unattributedResolutions, legacy.coverage.unattributedResolutions);
+      assert.equal(
+        month.resolutions,
+        legacy.agents.reduce((sum, row) => sum + row.resolutions, 0) + legacy.coverage.unattributedResolutions,
+      );
+      assert.equal(
+        month.slaMet + month.slaBreached,
+        month.resolutions,
+        'cada resolución registrada está a tiempo o fuera de plazo',
+      );
+      assert.equal(
+        report.coverage.historicalResolvedWithoutMeasurement,
+        legacy.coverage.historicalResolvedWithoutMeasurement,
+      );
+    }
   }
+  await squaresWithAgentMetrics(monthly);
   assert.ok(!JSON.stringify(monthly).includes(otherOwner), 'el otro espacio no entra en el balance');
+
+  // I-1 (F6 r2): the agent statement reads replies only inside the range, with the margin a first reply needs.
+  // - created in October, a client reply that does not count, and B's first reply on 2 November (13 days later);
+  // - created in October, A's first reply on 25 October (5 days), then B's reply in November: not a first one;
+  // - B's reply dated before its ticket was created: a public reply, never a first one.
+  const before = monthly;
+  const marginFirst = await ticket(company, 'open', agentB, '2026-10-20T12:00:00.000Z');
+  await message(marginFirst, customer, 'client', 'request', '2026-10-20T12:00:00.000Z');
+  await message(marginFirst, customer, 'client', 'reply', '2026-10-21T12:00:00.000Z');
+  await message(marginFirst, agentB, 'agent', 'reply', '2026-11-02T12:00:00.000Z');
+  const marginEarlier = await ticket(company, 'open', agentA, '2026-10-20T12:00:00.000Z');
+  await message(marginEarlier, agentA, 'admin', 'reply', '2026-10-25T12:00:00.000Z');
+  await message(marginEarlier, agentB, 'agent', 'reply', '2026-11-02T13:00:00.000Z');
+  const beforeCreation = await ticket(company, 'open', null, '2026-11-03T12:00:00.000Z');
+  await message(beforeCreation, agentB, 'agent', 'reply', '2026-11-02T20:00:00.000Z');
+  const after = await getMonthlyMetrics(client, access, months, monthlyNow);
+  const pick = (report, index, member) => report.balance[index].agents.find(row => row.memberId === member);
+  const average = (old, extra) =>
+    ((old.averageFirstResponseHours ?? 0) * old.firstResponseCount + extra) / (old.firstResponseCount + 1);
+  // November: B gets one first response (312 h) and three public replies; A gets nothing new.
+  const [bBefore, bAfter] = [pick(before, 2, agentB), pick(after, 2, agentB)];
+  assert.equal(bAfter.publicReplies, bBefore.publicReplies + 3);
+  assert.equal(bAfter.firstResponseCount, bBefore.firstResponseCount + 1);
+  assert.ok(Math.abs(bAfter.averageFirstResponseHours - average(bBefore, 312)) < 1e-9);
+  assert.equal(bAfter.activeDays, bBefore.activeDays, 'B ya tenía actividad el 2 de noviembre');
+  const [aNovember, aNovemberAfter] = [pick(before, 2, agentA), pick(after, 2, agentA)];
+  assert.equal(aNovemberAfter.publicReplies, aNovember.publicReplies);
+  assert.equal(aNovemberAfter.firstResponseCount, aNovember.firstResponseCount);
+  // October: A's first response of the ticket created that month (120 h), and a new day with activity.
+  const [aOctober, aOctoberAfter] = [pick(before, 1, agentA), pick(after, 1, agentA)];
+  assert.equal(aOctoberAfter.publicReplies, aOctober.publicReplies + 1);
+  assert.equal(aOctoberAfter.firstResponseCount, aOctober.firstResponseCount + 1);
+  assert.ok(Math.abs(aOctoberAfter.averageFirstResponseHours - average(aOctober, 120)) < 1e-9);
+  assert.equal(aOctoberAfter.activeDays, aOctober.activeDays + 1);
+  // The current workload is the same in every month: one more open ticket for A and for B.
+  for (const index of [0, 1, 2]) {
+    assert.equal(pick(after, index, agentA).currentOpen, pick(before, index, agentA).currentOpen + 1);
+    assert.equal(pick(after, index, agentB).currentOpen, pick(before, index, agentB).currentOpen + 1);
+  }
+  // November alone (the range starts after the October tickets were created): the same November figures.
+  const novemberOnly = await getMonthlyMetrics(
+    client,
+    access,
+    parseMonthlyMetricsQuery(new URLSearchParams('from=2026-11&months=1'), monthlyNow),
+    monthlyNow,
+  );
+  assert.deepEqual(novemberOnly.balance[0].agents, after.balance[2].agents);
+  await squaresWithAgentMetrics(after);
+  // The same number of statements for 3 months as for 12, as admin and as agent (no N+1 per month).
+  async function statements(query, actor) {
+    let count = 0;
+    const counting = { query: (...args) => (count++, client.query(...args)) };
+    await getMonthlyMetrics(counting, actor, query, monthlyNow);
+    return count;
+  }
+  const twelve = parseMonthlyMetricsQuery(new URLSearchParams('months=12'), monthlyNow);
+  const agentAccess = { ...access, role: 'agent', member: { id: agentB } };
+  for (const actor of [access, agentAccess])
+    assert.equal(await statements(twelve, actor), await statements(months, actor), actor.role);
   await client.query('ROLLBACK');
   const leftovers = (
     await client.query('SELECT count(*)::int AS n FROM organizations WHERE "ownerId"=ANY($1::text[])', [
@@ -276,6 +339,8 @@ try {
         'monthly-zero-month',
         'monthly-santiago-midnight',
         'monthly-squares-with-agent-metrics',
+        'monthly-first-reply-margin',
+        'monthly-one-statement-per-report',
         'rollback-cleanup',
       ],
       externalEmailRequests: 0,

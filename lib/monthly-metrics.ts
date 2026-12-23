@@ -46,14 +46,16 @@ export async function getMonthlyMetrics(
   requireStaff(access);
   const { scope, memberId } = await monthlyScope(tx, access, query);
   const includeTests = query.includeTests === true;
-  const agents: MonthlyAgentMetric[][] = [];
   const activity = await monthlyActivity(tx, access.ownerId, query, memberId);
-  for (const [index, period] of query.periods.entries()) {
-    const rows = await agentMetricRows(tx, access, period, memberId);
+  // Every month in one statement (I-1, F6 r1): the number of statements of this report does not depend on N.
+  const perMonth = await agentMetricRows(tx, access, query.periods, memberId);
+  const agents: MonthlyAgentMetric[][] = perMonth.map((rows, index) =>
     // Already filtered in SQL; filtered again so that no other person's row can ever leave through this report.
-    const visible = memberId === null ? rows : rows.filter(row => row.memberId === memberId);
-    agents.push(visible.map(row => ({ ...row, activeDays: activity.get(`${index + 1}:${row.memberId}`) ?? 0 })));
-  }
+    (memberId === null ? rows : rows.filter(row => row.memberId === memberId)).map(row => ({
+      ...row,
+      activeDays: activity.get(`${index + 1}:${row.memberId}`) ?? 0,
+    })),
+  );
   const totals = memberId === null ? await monthlyTotals(tx, access.ownerId, query) : null;
   const historical = (
     await tx.query<{ historicalResolvedWithoutMeasurement: number }>(
@@ -136,7 +138,8 @@ async function monthlyTotals(tx: PoolClient, ownerId: string, query: MonthlyMetr
       SELECT b.n::int AS n,b.starts_at,b.ends_at FROM unnest($2::text[],$3::text[]) WITH ORDINALITY AS b(starts_at,ends_at,n)
     ), created AS (
       SELECT b.n,count(*)::int AS total FROM tickets t JOIN bounds b ON t."createdAt">=b.starts_at AND t."createdAt"<b.ends_at
-      WHERE t."ownerId"=$1 AND ($4::boolean OR ${productionTicketSql('t')}) GROUP BY b.n
+      WHERE t."ownerId"=$1 AND ($4::boolean OR ${productionTicketSql('t')})
+        AND t."createdAt">=$5 AND t."createdAt"<$6 GROUP BY b.n
     ), outcomes AS (
       SELECT b.n,count(*)::int AS total,
         count(*) FILTER (WHERE o."resolvedAt"<= o."dueAt")::int AS met,
@@ -144,12 +147,14 @@ async function monthlyTotals(tx: PoolClient, ownerId: string, query: MonthlyMetr
         count(*) FILTER (WHERE o."actorMemberId" IS NULL)::int AS unattributed
       FROM "ticketSlaOutcomes" o JOIN tickets t ON t.id=o."ticketId" AND t."ownerId"=o."ownerId"
         JOIN bounds b ON o."resolvedAt">=b.starts_at AND o."resolvedAt"<b.ends_at
-      WHERE o."ownerId"=$1 AND ($4::boolean OR ${productionTicketSql('t')}) GROUP BY b.n
+      WHERE o."ownerId"=$1 AND ($4::boolean OR ${productionTicketSql('t')})
+        AND o."resolvedAt">=$5 AND o."resolvedAt"<$6 GROUP BY b.n
     ) SELECT b.n,COALESCE(c.total,0)::int AS created,COALESCE(o.total,0)::int AS resolutions,
       COALESCE(o.met,0)::int AS "slaMet",COALESCE(o.breached,0)::int AS "slaBreached",
       COALESCE(o.unattributed,0)::int AS "unattributedResolutions"
     FROM bounds b LEFT JOIN created c ON c.n=b.n LEFT JOIN outcomes o ON o.n=b.n ORDER BY b.n`,
-    [ownerId, starts, untils, query.includeTests === true],
+    // $5 and $6, the whole range (the months are contiguous and ascending): a plain range an index can use.
+    [ownerId, starts, untils, query.includeTests === true, starts[0], untils.at(-1)],
   );
   return new Map(rows.map(row => [Number(row.n), row]));
 }
@@ -164,17 +169,18 @@ async function monthlyActivity(tx: PoolClient, ownerId: string, query: MonthlyMe
   const { rows } = await tx.query<Activity>(
     `WITH bounds AS (
       SELECT b.n::int AS n,b.starts_at,b.ends_at FROM unnest($2::text[],$3::text[]) WITH ORDINALITY AS b(starts_at,ends_at,n)
-    ), scoped AS (
-      SELECT t.id FROM tickets t WHERE t."ownerId"=$1 AND ($4::boolean OR ${productionTicketSql('t')})
     ), actions AS (
-      SELECT p."authorMemberId" AS member_id,p."createdAt" AS acted_at FROM messages p JOIN scoped t ON t.id=p."ticketId"
+      SELECT p."authorMemberId" AS member_id,p."createdAt" AS acted_at
+      FROM messages p JOIN tickets t ON t.id=p."ticketId" AND t."ownerId"=$1
       WHERE p."ownerId"=$1 AND p.kind IN ('reply','note') AND p."authorRole" IN ('owner','admin','agent')
         AND p."authorMemberId" IS NOT NULL AND ($5::text IS NULL OR p."authorMemberId"=$5)
-        AND p."createdAt">=$6 AND p."createdAt"<$7
+        AND p."createdAt">=$6 AND p."createdAt"<$7 AND ($4::boolean OR ${productionTicketSql('t')})
       UNION ALL
-      SELECT e."actorMemberId",e."createdAt" FROM "ticketEvents" e JOIN scoped t ON t.id=e."ticketId"
+      SELECT e."actorMemberId",e."createdAt"
+      FROM "ticketEvents" e JOIN tickets t ON t.id=e."ticketId" AND t."ownerId"=$1
       WHERE e."ownerId"=$1 AND e.action='status' AND e."actorMemberId" IS NOT NULL
         AND ($5::text IS NULL OR e."actorMemberId"=$5) AND e."createdAt">=$6 AND e."createdAt"<$7
+        AND ($4::boolean OR ${productionTicketSql('t')})
     ) SELECT b.n,a.member_id AS "memberId",
       count(DISTINCT (a.acted_at::timestamptz AT TIME ZONE $8::text)::date)::int AS "activeDays"
     FROM actions a JOIN bounds b ON a.acted_at>=b.starts_at AND a.acted_at<b.ends_at GROUP BY b.n,a.member_id`,
