@@ -8,6 +8,7 @@ import {
   MigrationOperatorError,
   EVOLUTION_PINNED_MIGRATIONS,
   REVIEWED_EVOLUTION_MIGRATIONS,
+  MEMBER_ATTRIBUTES_CATALOG,
   evolutionConfirmTarget,
   validateEvolutionCliArguments,
   validateEvolutionProductionTargets,
@@ -47,6 +48,70 @@ const column = (table, name, position, type = 'text', notNull = true, defaultVal
   generated: '',
   collation: type === 'text' ? '100' : '0',
 });
+/** Every reviewed artifact, 0000 to 0023, already checked against its pinned hash. */
+const latest = await loadEvolutionMigrationArtifacts('0023');
+const constraintRow = item => ({
+  table_name: item.table,
+  constraint_name: item.name,
+  type: item.type,
+  validated: item.validated,
+  deferrable: false,
+  deferred: false,
+  definition: item.definition,
+});
+const indexRow = item => ({ indexname: item.name, tablename: item.table, indexdef: item.definition });
+/** Brings the base fixture (0000–0006) to a database where the first `applied` migrations are already in the journal. */
+function evolve(state, applied) {
+  state.journal = EVOLUTION_PINNED_MIGRATIONS.slice(0, applied).map((entry, i) => ({
+    id: i + 1,
+    hash: entry.hash,
+    created_at: String(entry.when),
+  }));
+  for (const file of latest.files.slice(7, applied)) {
+    for (const table of file.plan.tables)
+      state.tables[table.name] = {
+        columns: table.columns.map((field, i) =>
+          column(table.name, field.column_name, i + 1, field.data_type, field.not_null, field.column_default),
+        ),
+        rows: [],
+      };
+    for (const field of file.plan.additions) {
+      const table = (state.tables[field.table] ??= { columns: [column(field.table, 'id', 1)], rows: [] });
+      table.columns.push(
+        column(
+          field.table,
+          field.column_name,
+          table.columns.length + 1,
+          field.data_type,
+          field.not_null,
+          field.column_default,
+        ),
+      );
+      for (const row of table.rows) row[field.column_name] = field.defaultValue;
+    }
+    for (const index of file.plan.indexes.filter(index => index.name !== 'push_subscription_endpoint'))
+      state.indexes.push({
+        indexname: index.name,
+        tablename: index.table,
+        indexdef: `CREATE INDEX ${index.name} ON public.${index.table} USING btree (id)`,
+      });
+  }
+  // The three reviewed replacements (0009, 0013, 0018), as they stand after being applied.
+  state.indexes[0].indexdef =
+    'CREATE UNIQUE INDEX push_subscription_endpoint ON public."pushSubscriptions" USING btree ("ownerId", "memberId", endpoint)';
+  state.constraints[0].definition =
+    "CHECK (kind = ANY (ARRAY['request'::text,'reply'::text,'note'::text,'contract'::text]))";
+  const actions = /CHECK\(action IN \(([^)]*)\)\)/.exec(latest.files[18].content.toString('utf8'))[1];
+  state.constraints.push({
+    table_name: 'securityAudit',
+    constraint_name: 'security_audit_action',
+    type: 'c',
+    validated: true,
+    deferrable: false,
+    deferred: false,
+    definition: `CHECK (action IN (${actions}))`,
+  });
+}
 
 /** Exercises the ACTUAL installed Drizzle migrator on a transactional fake client. It does not validate PostgreSQL syntax. */
 class FixtureClient {
@@ -158,7 +223,48 @@ class FixtureClient {
         ),
       },
     };
+    if (options.applied) evolve(this.state, options.applied);
+    this.options.journalAfter ??= options.applied ? 24 : 8;
     this.initial = clone(this.state);
+  }
+  /** The reviewed file a statement handed over by the migrator comes from (0007 for the base fixture). */
+  fileIndex(statement) {
+    if (!this.options.applied) return 7;
+    const index = latest.files.findIndex((file, i) => i >= 7 && file.content.toString('utf8').includes(statement));
+    assert.ok(index >= 7, statement);
+    return index;
+  }
+  /** Mirrors what PostgreSQL adds to its catalog for 0023: the reviewed rows, as pg_constraint and pg_indexes show them. */
+  addReviewedCatalog(plan) {
+    if (!plan.catalog) return;
+    const explicit = new Set(
+      analyzeEvolutionSql(23, latest.files[23].content.toString('utf8')).indexes.map(i => i.name),
+    );
+    for (const table of plan.tables) {
+      for (const item of plan.catalog.constraints.filter(item => item.table === table.name))
+        this.state.constraints.push(constraintRow(item));
+      for (const item of plan.catalog.indexes.filter(item => item.table === table.name && !explicit.has(item.name)))
+        this.state.indexes.push(indexRow(item));
+    }
+    for (const added of plan.constraints)
+      this.state.constraints.push(
+        constraintRow(plan.catalog.constraints.find(item => item.table === added.table && item.name === added.name)),
+      );
+  }
+  newState(sql, values) {
+    return sql
+      .slice(sql.indexOf('FROM (') + 'FROM ('.length, sql.lastIndexOf(') evolution_new_state'))
+      .split(' UNION ALL ')
+      .map(part => {
+        const subject = values[Number(/^SELECT \$(\d+)::text AS subject/.exec(part)[1]) - 1],
+          table = /FROM public\."((?:""|[^"])*)"/.exec(part)[1].replaceAll('""', '"'),
+          filter = /WHERE "((?:""|[^"])*)" IS DISTINCT FROM \$(\d+)::/.exec(part),
+          rows = this.state.tables[table].rows.filter(row =>
+            filter ? (row[filter[1].replaceAll('""', '"')] ?? null) !== values[Number(filter[2]) - 1] : true,
+          );
+        return { subject, invalid: String(rows.length) };
+      })
+      .sort((a, b) => compare(a.subject, b.subject));
   }
   catalog() {
     return Object.keys(this.state.tables)
@@ -226,7 +332,7 @@ class FixtureClient {
     }
     if (/^RELEASE SAVEPOINT /.test(trimmed)) {
       this.savepointSnapshot = undefined;
-      if (!this.injected && this.state.journal.length === 8) {
+      if (!this.injected && this.state.journal.length === this.options.journalAfter) {
         await this.options.afterMigration?.(this.state);
         this.injected = true;
       }
@@ -236,8 +342,8 @@ class FixtureClient {
       this.state.journal.push({ id: this.state.journal.length + 1, hash: values[0], created_at: String(values[1]) });
       return result([]);
     }
-    if (/^(?:ALTER TABLE|CREATE TABLE|CREATE (?:UNIQUE )?INDEX)/.test(trimmed)) {
-      const plan = analyzeEvolutionSql(7, sql);
+    if (/^(?:ALTER TABLE|CREATE TABLE|CREATE (?:UNIQUE )?INDEX)/.test(trimmed.replace(/^(?:--[^\n]*\n\s*)+/, ''))) {
+      const plan = analyzeEvolutionSql(this.fileIndex(trimmed), sql);
       for (const table of plan.tables) {
         assert.equal(this.state.tables[table.name], undefined);
         this.state.tables[table.name] = {
@@ -264,24 +370,16 @@ class FixtureClient {
           row[field.column_name] = field.defaultValue;
         });
       }
-      for (const index of plan.indexes)
-        this.state.indexes.push({ indexname: index.name, tablename: index.table, indexdef: sql.trim() });
+      for (const index of plan.indexes) {
+        const reviewed = plan.catalog?.indexes.find(item => item.name === index.name);
+        this.state.indexes.push(
+          reviewed ? indexRow(reviewed) : { indexname: index.name, tablename: index.table, indexdef: sql.trim() },
+        );
+      }
+      this.addReviewedCatalog(plan);
       return result([]);
     }
-    if (sql.includes('evolution_new_state')) {
-      const plan = analyzeEvolutionSql(7, (await source()).files[7].content.toString()),
-        rows = [];
-      for (const table of plan.tables)
-        rows.push({ subject: table.name, invalid: String(this.state.tables[table.name].rows.length) });
-      for (const field of plan.additions)
-        rows.push({
-          subject: `${field.table}.${field.column_name}`,
-          invalid: String(
-            this.state.tables[field.table].rows.filter(row => row[field.column_name] !== field.defaultValue).length,
-          ),
-        });
-      return result(rows.sort((a, b) => compare(a.subject, b.subject)));
-    }
+    if (sql.includes('evolution_new_state')) return result(this.newState(sql, values));
     if (trimmed === 'COMMIT') {
       if (this.options.commitFailure === 'before')
         throw Object.assign(new Error('PRIVATE_FICTIONAL_LOST_COMMIT'), { code: 'ECONNRESET' });
@@ -304,8 +402,8 @@ class FixtureClient {
   }
 }
 const source = () => loadEvolutionMigrationArtifacts(through);
-async function artifactFolder(t, change = () => undefined) {
-  const artifacts = await source();
+async function artifactFolder(t, change = () => undefined, load = source) {
+  const artifacts = await load();
   change(artifacts);
   const directory = await mkdtemp(join(tmpdir(), 'daybook-evolution-test-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -358,13 +456,17 @@ test('evolution requires a single explicit reviewed prefix, exact confirmation a
     mode: 'audit',
     through: '0022',
   });
+  assert.deepEqual(validateEvolutionCliArguments(['--audit', '--through=0023'], {}), {
+    mode: 'audit',
+    through: '0023',
+  });
   for (const args of [
     [],
     ['--audit'],
     ['--apply', '--audit'],
     ['--apply', '--through=0007', 'secret'],
     ['--audit', '--through=0006'],
-    ['--audit', '--through=0023'],
+    ['--audit', '--through=0024'],
     ['--audit', '--through=7'],
     ['--audit', '--through=0007,0009'],
     ['--audit', '--through=0007;SELECT 1'],
@@ -887,7 +989,7 @@ test('0014 adds only the two reviewed ticket-queue indexes: no extension, data, 
     'CREATE INDEX CONCURRENTLY x ON tickets (id) ; INSERT INTO tickets DEFAULT VALUES;',
   ])
     assert.throws(() => analyzeEvolutionSql(14, `${sql}\n${statement}`), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(24, sql), MigrationOperatorError);
 });
 
 test('0015 adds only five nullable ticket columns: no default, backfill, constraint, index or data change', async () => {
@@ -920,7 +1022,7 @@ test('0015 adds only five nullable ticket columns: no default, backfill, constra
     'DROP INDEX tickets_owner_page;',
   ])
     assert.throws(() => analyzeEvolutionSql(15, `${sql}\n${statement}`), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(24, sql), MigrationOperatorError);
 });
 
 test('0016 adds the nullable inventory ID with a unique index and one new empty table: no backfill or destructive DDL', async () => {
@@ -987,7 +1089,7 @@ test('0016 adds the nullable inventory ID with a unique index and one new empty 
     'INSERT INTO "ticketFulfillment" ("ticketId") VALUES (1);',
   ])
     assert.throws(() => analyzeEvolutionSql(16, `${sql}\n${statement}`), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(24, sql), MigrationOperatorError);
 });
 
 test('0017 adds only the unique serial index on equipment: no data, column or constraint change', async () => {
@@ -1015,7 +1117,7 @@ test('0017 adds only the unique serial index on equipment: no data, column or co
     'DROP INDEX customer_assets_owner_tag;',
   ])
     assert.throws(() => analyzeEvolutionSql(17, `${sql}\n${statement}`), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(24, sql), MigrationOperatorError);
 });
 
 test('0018 only widens the security audit action list: same name, every old action kept, two added', async () => {
@@ -1054,7 +1156,7 @@ test('0018 only widens the security audit action list: same name, every old acti
   ])
     assert.throws(() => analyzeEvolutionSql(18, statement), MigrationOperatorError, statement);
   for (const index of [9, 12, 13, 17]) assert.throws(() => analyzeEvolutionSql(index, sql), MigrationOperatorError);
-  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(24, sql), MigrationOperatorError);
 });
 
 test('0019 adds only two nullable text columns to members: no default, backfill, constraint, index or data change', async () => {
@@ -1090,7 +1192,7 @@ test('0019 adds only two nullable text columns to members: no default, backfill,
     'DROP INDEX members_owner_status;',
   ])
     assert.throws(() => analyzeEvolutionSql(19, `${sql}\n${statement}`), MigrationOperatorError, statement);
-  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(24, sql), MigrationOperatorError);
 });
 
 test('0020 creates two new empty tables for the form registration: no backfill, column change or destructive DDL', async () => {
@@ -1173,7 +1275,7 @@ test('0020 creates two new empty tables for the form registration: no backfill, 
     'DROP INDEX members_owner_status;',
   ])
     assert.throws(() => analyzeEvolutionSql(20, `${sql}\n${statement}`), MigrationOperatorError, statement);
-  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(24, sql), MigrationOperatorError);
 });
 
 test('0021 creates one new empty table for the company logo: no backfill, column change or destructive DDL', async () => {
@@ -1210,7 +1312,7 @@ test('0021 creates one new empty table for the company logo: no backfill, column
     'DROP TABLE "workspaceLogos";',
   ])
     assert.throws(() => analyzeEvolutionSql(21, `${sql}\n${statement}`), MigrationOperatorError, statement);
-  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(24, sql), MigrationOperatorError);
 });
 
 test('0022 creates three new empty tables for the Centro de control campaigns: no backfill, column change or destructive DDL', async () => {
@@ -1245,5 +1347,560 @@ test('0022 creates three new empty tables for the Centro de control campaigns: n
     'DROP TABLE "controlCampaigns";',
   ])
     assert.throws(() => analyzeEvolutionSql(22, `${sql}\n${statement}`), MigrationOperatorError, statement);
-  assert.throws(() => analyzeEvolutionSql(23, sql), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(24, sql), MigrationOperatorError);
+});
+
+const sql0023 = latest.files[23].content.toString('utf8');
+const rejects0023 = async (client, options, code) => {
+  await assert.rejects(
+    runEvolutionMigrationOperator(client, { through: '0023', ...options }),
+    error => error.operatorCode === code,
+    code,
+  );
+};
+/** A database where 0023 has just been applied through the operator, on the fixture. */
+async function applied0023() {
+  const client = new FixtureClient({ applied: 23 });
+  assert.equal((await runEvolutionMigrationOperator(client, { mode: 'apply', through: '0023' })).migration, 'applied');
+  return client;
+}
+const memberConstraint = (state, name) =>
+  state.constraints.find(row => row.table_name === 'members' && row.constraint_name === name);
+
+test('0023 is pinned to its reviewed hash and journal date, after 0022', async t => {
+  assert.equal(latest.files.length, 24);
+  const last = latest.files[23];
+  assert.equal(last.tag, '0023_member_attributes');
+  assert.equal(last.when, 1793912016000);
+  assert.equal(hash(last.content), REVIEWED_EVOLUTION_MIGRATIONS.at(-1).hash);
+  assert.equal(REVIEWED_EVOLUTION_MIGRATIONS.at(-1).tag, '0023_member_attributes');
+  // One changed byte, or one more statement, in 0023 stops before any database query.
+  for (const change of [
+    content => Buffer.from(content.toString('utf8').replace("'high'", "'vip'")),
+    content => Buffer.concat([content, Buffer.from('\n')]),
+    content =>
+      Buffer.from(
+        content
+          .toString('utf8')
+          .replace(' NOT VALID;\n--> statement-breakpoint\n--', ';\n--> statement-breakpoint\n--'),
+      ),
+  ]) {
+    const directory = await artifactFolder(
+      t,
+      artifacts => {
+        artifacts.files[23].content = change(artifacts.files[23].content);
+      },
+      () => loadEvolutionMigrationArtifacts('0023'),
+    );
+    await assert.rejects(
+      loadEvolutionMigrationArtifacts('0023', directory),
+      error => error.operatorCode === 'migration_source_hash_mismatch',
+    );
+  }
+  const tampered = await loadEvolutionMigrationArtifacts('0023'),
+    untouched = new FixtureClient({ applied: 23 });
+  tampered.files[23].content = Buffer.from(sql0023.replace('<= 160', '<= 1600'));
+  await assert.rejects(
+    runEvolutionMigrationOperator(untouched, { mode: 'apply', through: '0023', artifacts: tampered }),
+    error => error.operatorCode === 'migration_source_hash_mismatch',
+  );
+  assert.equal(untouched.queries.length, 0);
+  // 0022 alone is still a valid target and does not read 0023.
+  assert.equal((await loadEvolutionMigrationArtifacts('0022')).files.length, 23);
+});
+
+test('0023 grammar: one new empty table, four additive columns, two indexes and exactly three NOT VALID constraints', () => {
+  const plan = analyzeEvolutionSql(23, sql0023);
+  assert.deepEqual(
+    plan.tables.map(table => table.name),
+    ['memberAreas'],
+  );
+  assert.deepEqual(
+    plan.tables[0].columns.map(item => [item.column_name, item.data_type, item.not_null, item.defaultValue]),
+    [
+      ['id', 'text', true, null],
+      ['ownerId', 'text', true, null],
+      ['name', 'text', true, null],
+      ['archived', 'boolean', true, false],
+      ['version', 'integer', true, 0],
+      ['createdAt', 'text', true, null],
+      ['updatedAt', 'text', true, null],
+    ],
+  );
+  assert.deepEqual(plan.additions, [
+    {
+      table: 'members',
+      column_name: 'userTier',
+      data_type: 'text',
+      not_null: true,
+      column_default: "'normal'::text",
+      defaultValue: 'normal',
+    },
+    ...['jobTitle', 'areaId'].map(column_name => ({
+      table: 'members',
+      column_name,
+      data_type: 'text',
+      not_null: false,
+      column_default: null,
+      defaultValue: null,
+    })),
+    {
+      table: 'securityAudit',
+      column_name: 'detailJson',
+      data_type: 'text',
+      not_null: false,
+      column_default: null,
+      defaultValue: null,
+    },
+  ]);
+  assert.deepEqual(plan.indexes, [
+    { name: 'member_areas_active_name', table: 'memberAreas' },
+    { name: 'member_areas_owner', table: 'memberAreas' },
+  ]);
+  assert.deepEqual(plan.constraints, [
+    { table: 'members', name: 'members_user_tier' },
+    { table: 'members', name: 'members_job_title_length' },
+    { table: 'members', name: 'members_area_owner' },
+  ]);
+  assert.equal(plan.catalog, MEMBER_ATTRIBUTES_CATALOG);
+  assert.equal(plan.replacesPushEndpoint || plan.replacesAttachmentKind || plan.replacesAuditAction, false);
+  // The reviewed catalog: three NOT VALID constraints on members; memberAreas fully pinned, every constraint validated.
+  assert.deepEqual(
+    MEMBER_ATTRIBUTES_CATALOG.constraints.map(item => [item.table, item.name, item.type, item.validated]),
+    [
+      ['memberAreas', 'memberAreas_pkey', 'p', true],
+      ['memberAreas', 'memberAreas_ownerId_fkey', 'f', true],
+      ['memberAreas', 'member_areas_id_owner', 'u', true],
+      ['memberAreas', 'member_areas_name_length', 'c', true],
+      ['memberAreas', 'member_areas_version', 'c', true],
+      ['members', 'members_user_tier', 'c', false],
+      ['members', 'members_job_title_length', 'c', false],
+      ['members', 'members_area_owner', 'f', false],
+    ],
+  );
+  assert.ok(
+    MEMBER_ATTRIBUTES_CATALOG.constraints
+      .filter(item => !item.validated)
+      .every(item => item.definition.endsWith(' NOT VALID')),
+  );
+  assert.ok(Object.isFrozen(MEMBER_ATTRIBUTES_CATALOG.constraints[7]));
+});
+
+test('0023 grammar refuses any other constraint, index, table, VALIDATE or destructive DDL', () => {
+  const fk =
+      'ALTER TABLE members ADD CONSTRAINT members_area_owner FOREIGN KEY ("areaId", "ownerId") REFERENCES "memberAreas" (id, "ownerId") NOT VALID;',
+    tier = `ALTER TABLE members ADD CONSTRAINT members_user_tier CHECK ("userTier" IN ('low','normal','high')) NOT VALID;`,
+    title =
+      'ALTER TABLE members ADD CONSTRAINT members_job_title_length CHECK (char_length("jobTitle") <= 160) NOT VALID;';
+  assert.ok(sql0023.includes(fk) && sql0023.includes(tier) && sql0023.includes(title));
+  const cases = [
+    // A foreign key that points to another table, to other columns, without NOT VALID or with another action.
+    [
+      sql0023.replace(fk, fk.replace('REFERENCES "memberAreas" (id', 'REFERENCES organizations (id')),
+      'unexpected_member_constraint',
+    ],
+    [
+      sql0023.replace(fk, fk.replace('REFERENCES "memberAreas"', 'REFERENCES "controlCampaigns"')),
+      'unexpected_member_constraint',
+    ],
+    [
+      sql0023.replace(
+        fk,
+        fk.replace('"memberAreas" (id, "ownerId")', '"memberAreas" (id)').replace(', "ownerId")', ')'),
+      ),
+      'unexpected_member_constraint',
+    ],
+    [sql0023.replace(fk, fk.replace(' NOT VALID;', ';')), 'unexpected_member_constraint'],
+    [sql0023.replace(fk, fk.replace(' NOT VALID;', ' ON DELETE CASCADE NOT VALID;')), 'unexpected_member_constraint'],
+    [sql0023.replace(fk, fk.replace(' NOT VALID;', ' MATCH FULL NOT VALID;')), 'unexpected_member_constraint'],
+    [sql0023.replace(fk, fk.replace(' NOT VALID;', ' DEFERRABLE NOT VALID;')), 'unexpected_member_constraint'],
+    // A CHECK with another list of values, another limit, another name or without NOT VALID.
+    [sql0023.replace(tier, tier.replace("'high')", "'high','vip')")), 'unexpected_member_constraint'],
+    [
+      sql0023.replace(tier, tier.replace("('low','normal','high')", "('low','normal')")),
+      'unexpected_member_constraint',
+    ],
+    [sql0023.replace(tier, tier.replace(' NOT VALID;', ';')), 'unexpected_member_constraint'],
+    [sql0023.replace(title, title.replace('<= 160', '<= 1600')), 'unexpected_member_constraint'],
+    [
+      sql0023.replace(title, title.replace('members_job_title_length', 'members_job_title')),
+      'unexpected_member_constraint',
+    ],
+    // The same reviewed constraint twice.
+    [`${sql0023}\n${tier}`, 'unexpected_member_constraint'],
+    // A constraint on another table.
+    [`${sql0023}\n${tier.replace('ALTER TABLE members', 'ALTER TABLE "securityAudit"')}`, 'unsupported_evolution_ddl'],
+    // An unexpected VALIDATE, now or of an existing constraint.
+    [`${sql0023}\nALTER TABLE members VALIDATE CONSTRAINT members_user_tier;`, 'unsupported_evolution_ddl'],
+    [`${sql0023}\nALTER TABLE members VALIDATE CONSTRAINT members_area_owner;`, 'unsupported_evolution_ddl'],
+    // Another index, an index on members or an index with another definition.
+    [`${sql0023}\nCREATE INDEX members_area ON members ("areaId", "ownerId");`, 'unexpected_evolution_index'],
+    [sql0023.replace('lower(name)) WHERE NOT archived', 'name) WHERE NOT archived'), 'unexpected_evolution_index'],
+    [
+      sql0023.replace('CREATE UNIQUE INDEX member_areas_active_name', 'CREATE INDEX member_areas_active_name'),
+      'unexpected_evolution_index',
+    ],
+    [sql0023.replace('("ownerId", archived, name, id)', '("ownerId", name)'), 'unexpected_evolution_index'],
+    // Another table, a changed default for existing people, destructive DDL or data.
+    [`${sql0023}\nCREATE TABLE "memberTiers" (id text PRIMARY KEY);`, 'unsupported_evolution_ddl'],
+    [sql0023.replace("DEFAULT 'normal'", "DEFAULT 'high'"), 'unsafe_evolution_activation_default'],
+    [`${sql0023}\nALTER TABLE members DROP CONSTRAINT members_user_tier;`, 'destructive_evolution_ddl'],
+    [`${sql0023}\nUPDATE members SET "userTier" = 'high';`, 'unsupported_evolution_ddl'],
+    [`${sql0023}\nDELETE FROM "securityAudit";`, 'unsupported_evolution_ddl'],
+  ];
+  for (const [statement, code] of cases)
+    assert.throws(
+      () => analyzeEvolutionSql(23, statement),
+      error => error.operatorCode === code,
+      `${code}: ${statement.slice(-160)}`,
+    );
+  // Only 0023 may add these constraints; 0023 is not valid under another index.
+  for (const index of [9, 18, 19, 22, 24])
+    assert.throws(() => analyzeEvolutionSql(index, sql0023), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(22, tier), MigrationOperatorError);
+});
+
+test('0023 from 0022: audit shows it pending, dry-run leaves nothing, apply creates exactly the reviewed catalog', async () => {
+  const client = new FixtureClient({ applied: 23 });
+  const audit = await runEvolutionMigrationOperator(client, { through: '0023' });
+  assert.deepEqual([audit.migration, audit.pendingMigrations], ['pending', ['0023_member_attributes']]);
+  const dry = await runEvolutionMigrationOperator(client, { mode: 'dry-run', through: '0023' });
+  assert.equal(dry.migration, 'would_apply');
+  assert.deepEqual(client.state, client.initial);
+  const report = await runEvolutionMigrationOperator(client, { mode: 'apply', through: '0023' });
+  assert.deepEqual(
+    [report.migration, report.committed, report.appliedMigrations],
+    ['applied', true, ['0023_member_attributes']],
+  );
+  assert.deepEqual(report.newState, [
+    { subject: 'memberAreas', invalid: '0' },
+    { subject: 'members.areaId', invalid: '0' },
+    { subject: 'members.jobTitle', invalid: '0' },
+    { subject: 'members.userTier', invalid: '0' },
+    { subject: 'securityAudit.detailJson', invalid: '0' },
+  ]);
+  assert.equal(client.state.journal.length, 24);
+  assert.equal(client.state.tables.members.rows[0].userTier, 'normal');
+  for (const name of ['members_user_tier', 'members_job_title_length', 'members_area_owner'])
+    assert.equal(memberConstraint(client.state, name).validated, false);
+  // The post-apply audit verifies the reviewed catalog again, without DDL or commit.
+  client.queries = [];
+  const after = await runEvolutionMigrationOperator(client, { through: '0023' });
+  assert.equal(after.migration, 'already_applied_no_changes');
+  assert.equal(
+    client.queries.some(({ sql }) => /^\s*(CREATE|ALTER|INSERT|UPDATE|DELETE|SAVEPOINT|COMMIT|LOCK)\b/i.test(sql)),
+    false,
+  );
+  // PostgreSQL 18 lists NOT NULL as constraints (contype n): they are columns, already checked as such.
+  client.state.constraints.push({
+    ...constraintRow(MEMBER_ATTRIBUTES_CATALOG.constraints[0]),
+    constraint_name: 'memberAreas_id_not_null',
+    type: 'n',
+    definition: 'NOT NULL id',
+  });
+  assert.equal(
+    (await runEvolutionMigrationOperator(client, { through: '0023' })).migration,
+    'already_applied_no_changes',
+  );
+  // 0022 as the target refuses a database that already has 0023.
+  await assert.rejects(
+    runEvolutionMigrationOperator(client, { through: '0022' }),
+    error => error.operatorCode === 'unexpected_database_journal_length',
+  );
+});
+
+test('0022 and 0023 together from 0021 (--through=0023): one transaction, and a failure in 0023 also reverts 0022', async () => {
+  const client = new FixtureClient({ applied: 22 });
+  const audit = await runEvolutionMigrationOperator(client, { through: '0023' });
+  assert.deepEqual(audit.pendingMigrations, ['0022_control_campaigns', '0023_member_attributes']);
+  const report = await runEvolutionMigrationOperator(client, { mode: 'apply', through: '0023' });
+  assert.deepEqual(report.appliedMigrations, ['0022_control_campaigns', '0023_member_attributes']);
+  assert.equal(client.commits, 1);
+  assert.ok(client.state.tables.controlCampaigns && client.state.tables.memberAreas);
+  for (const fail of [
+    sql => /ADD CONSTRAINT members_area_owner/.test(sql),
+    sql => /ALTER TABLE members ADD COLUMN "userTier"/.test(sql),
+  ]) {
+    // The lock timeout (55P03) is the realistic failure: members is in use by a long transaction.
+    const failing = new FixtureClient({ applied: 22, fail });
+    await assert.rejects(
+      runEvolutionMigrationOperator(failing, { mode: 'apply', through: '0023' }),
+      error => evolutionFailureReport(error).code === '55P03',
+    );
+    assert.equal(failing.commits, 0);
+    assert.deepEqual(failing.state, failing.initial);
+    assert.equal(failing.state.journal.length, 22);
+    assert.equal(failing.state.tables.controlCampaigns, undefined);
+  }
+});
+
+test('post-apply audit detects a missing, changed, validated or extra 0023 constraint, index or column', async () => {
+  const cases = [
+    [
+      state => state.constraints.splice(state.constraints.indexOf(memberConstraint(state, 'members_area_owner')), 1),
+      'evolution_constraint_missing',
+    ],
+    [
+      state => state.constraints.splice(state.constraints.indexOf(memberConstraint(state, 'members_user_tier')), 1),
+      'evolution_constraint_missing',
+    ],
+    [
+      state =>
+        state.constraints.splice(
+          state.constraints.findIndex(row => row.constraint_name === 'member_areas_id_owner'),
+          1,
+        ),
+      'evolution_constraint_missing',
+    ],
+    // VALIDATE CONSTRAINT run by hand: PostgreSQL drops « NOT VALID» from the definition and sets convalidated.
+    [
+      state => {
+        const row = memberConstraint(state, 'members_user_tier');
+        row.validated = true;
+        row.definition = row.definition.replace(' NOT VALID', '');
+      },
+      'unexpected_evolution_constraint_validation',
+    ],
+    [
+      state => {
+        const row = memberConstraint(state, 'members_area_owner');
+        row.validated = true;
+        row.definition = row.definition.replace(' NOT VALID', '');
+      },
+      'unexpected_evolution_constraint_validation',
+    ],
+    [
+      state => {
+        memberConstraint(state, 'members_area_owner').definition =
+          'FOREIGN KEY ("areaId", "ownerId") REFERENCES organizations(id, "ownerId") NOT VALID';
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    [
+      state => {
+        memberConstraint(state, 'members_area_owner').definition =
+          'FOREIGN KEY ("areaId", "ownerId") REFERENCES "memberAreas"(id, "ownerId") ON DELETE CASCADE NOT VALID';
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    [
+      state => {
+        memberConstraint(state, 'members_area_owner').deferrable = true;
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    [
+      state => {
+        memberConstraint(state, 'members_user_tier').definition =
+          "CHECK (\"userTier\" = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text, 'vip'::text])) NOT VALID";
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    [
+      state => {
+        memberConstraint(state, 'members_job_title_length').type = 'f';
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    [
+      state => {
+        state.constraints.find(row => row.constraint_name === 'member_areas_name_length').definition =
+          'CHECK (char_length(name) >= 0 AND char_length(name) <= 80)';
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    [
+      state => {
+        state.constraints.push({
+          ...memberConstraint(state, 'members_user_tier'),
+          table_name: 'memberAreas',
+          constraint_name: 'member_areas_extra',
+          validated: true,
+          definition: 'CHECK (true)',
+        });
+      },
+      'unexpected_evolution_constraint',
+    ],
+    [
+      state =>
+        state.indexes.splice(
+          state.indexes.findIndex(row => row.indexname === 'member_areas_owner'),
+          1,
+        ),
+      'evolution_index_missing',
+    ],
+    [
+      state =>
+        state.indexes.splice(
+          state.indexes.findIndex(row => row.indexname === 'memberAreas_pkey'),
+          1,
+        ),
+      'evolution_index_missing',
+    ],
+    [
+      state => {
+        state.indexes.find(row => row.indexname === 'member_areas_active_name').indexdef =
+          'CREATE UNIQUE INDEX member_areas_active_name ON public."memberAreas" USING btree ("ownerId", lower(name))';
+      },
+      'evolution_index_definition_mismatch',
+    ],
+    [
+      state => {
+        state.indexes.push({
+          indexname: 'member_areas_extra',
+          tablename: 'memberAreas',
+          indexdef: 'CREATE INDEX member_areas_extra ON public."memberAreas" USING btree (name)',
+        });
+      },
+      'unexpected_evolution_index',
+    ],
+    [
+      state => {
+        state.tables.members.columns.find(row => row.column_name === 'userTier').column_default = "'high'::text";
+      },
+      'evolution_added_column_schema_mismatch',
+    ],
+    [
+      state => {
+        state.tables.securityAudit.columns.find(row => row.column_name === 'detailJson').data_type = 'jsonb';
+      },
+      // securityAudit was created by 0012: its full column list, additions included, is checked as one table.
+      'evolution_table_schema_mismatch',
+    ],
+    [
+      state => {
+        state.tables.memberAreas.columns.find(row => row.column_name === 'archived').column_default = 'true';
+      },
+      'evolution_table_schema_mismatch',
+    ],
+  ];
+  for (const [change, code] of cases) {
+    const client = await applied0023();
+    change(client.state);
+    await rejects0023(client, {}, code);
+    // The write modes run the same checks before doing anything.
+    client.queries = [];
+    await rejects0023(client, { mode: 'dry-run' }, code);
+    assert.equal(client.commits, 1);
+  }
+});
+
+test('0023 apply: an extra, missing, validated or changed object, or a backfill, aborts before commit', async () => {
+  const cases = [
+    [
+      state => state.constraints.splice(state.constraints.indexOf(memberConstraint(state, 'members_area_owner')), 1),
+      'evolution_constraint_missing',
+    ],
+    [
+      state => {
+        memberConstraint(state, 'members_job_title_length').validated = true;
+      },
+      'unexpected_evolution_constraint_validation',
+    ],
+    [
+      state => {
+        memberConstraint(state, 'members_area_owner').definition =
+          'FOREIGN KEY ("areaId", "ownerId") REFERENCES "controlCampaigns"(id, "ownerId") NOT VALID';
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    [
+      state => {
+        state.constraints.push({
+          ...memberConstraint(state, 'members_user_tier'),
+          constraint_name: 'members_extra',
+          definition: 'CHECK (true) NOT VALID',
+        });
+      },
+      'unexpected_evolution_constraint',
+    ],
+    [
+      state => {
+        state.constraints.push({
+          ...memberConstraint(state, 'members_user_tier'),
+          table_name: 'securityAudit',
+          constraint_name: 'security_audit_detail',
+          definition: 'CHECK (true) NOT VALID',
+        });
+      },
+      'unexpected_evolution_constraint',
+    ],
+    [
+      state => {
+        state.indexes.push({
+          indexname: 'members_area',
+          tablename: 'members',
+          indexdef: 'CREATE INDEX members_area ON public.members USING btree ("areaId")',
+        });
+      },
+      'unexpected_evolution_index',
+    ],
+    [
+      state => {
+        state.indexes.find(row => row.indexname === 'member_areas_owner').indexdef =
+          'CREATE INDEX member_areas_owner ON public."memberAreas" USING btree ("ownerId")';
+      },
+      'evolution_index_definition_mismatch',
+    ],
+    [
+      state => {
+        state.tables.members.columns.find(row => row.column_name === 'jobTitle').not_null = true;
+      },
+      'evolution_added_column_schema_mismatch',
+    ],
+    [
+      state => {
+        state.tables.members.rows[0].userTier = 'high';
+      },
+      'unexpected_evolution_backfill',
+    ],
+    [
+      state => {
+        state.tables.memberAreas.rows.push({ id: 'area', ownerId: 'fictional-owner', name: 'Área ficticia' });
+      },
+      'unexpected_evolution_backfill',
+    ],
+  ];
+  for (const [afterMigration, code] of cases) {
+    const client = new FixtureClient({ applied: 23, afterMigration });
+    await rejects0023(client, { mode: 'apply' }, code);
+    assert.equal(client.commits, 0);
+    assert.deepEqual(client.state, client.initial);
+  }
+});
+
+test('0023 partial schema: a reviewed constraint or index name that already exists stops before migrating', async () => {
+  for (const change of [
+    state => {
+      state.constraints.push(constraintRow(MEMBER_ATTRIBUTES_CATALOG.constraints.at(-1)));
+    },
+    state => {
+      state.constraints.push({ ...constraintRow(MEMBER_ATTRIBUTES_CATALOG.constraints[5]), validated: true });
+    },
+    state => {
+      state.indexes.push({
+        indexname: 'member_areas_owner',
+        tablename: 'members',
+        indexdef: 'CREATE INDEX member_areas_owner ON public.members USING btree (id)',
+      });
+    },
+    state => {
+      state.tables.members.columns.push(column('members', 'userTier', state.tables.members.columns.length + 1));
+    },
+    state => {
+      state.tables.memberAreas = { rows: [], columns: [column('memberAreas', 'id', 1)] };
+    },
+  ]) {
+    for (const mode of ['audit', 'dry-run', 'apply']) {
+      const client = new FixtureClient({ applied: 23 });
+      change(client.state);
+      const before = clone(client.state);
+      await rejects0023(client, { mode }, 'partial_evolution_schema_without_journal');
+      assert.equal(
+        client.queries.some(({ sql }) => /^\s*(CREATE|ALTER|INSERT|SAVEPOINT)\b/i.test(sql)),
+        false,
+      );
+      assert.deepEqual(client.state, before);
+    }
+  }
 });

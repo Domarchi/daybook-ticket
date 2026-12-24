@@ -97,6 +97,11 @@ export const REVIEWED_EVOLUTION_MIGRATIONS = Object.freeze([
     when: 1793912015000,
     hash: '461bfa89413485f41bd5c7ab7812982433c994007b815b76bf33b88e7a41f4eb',
   }),
+  Object.freeze({
+    tag: '0023_member_attributes',
+    when: 1793912016000,
+    hash: 'c632734d597b2c4535e0c787453aa0f16185b11d62231c5154fcbfcb15ef189c',
+  }),
 ]);
 export const EVOLUTION_PINNED_MIGRATIONS = Object.freeze([
   ...RELIABILITY_PINNED_MIGRATIONS,
@@ -114,7 +119,7 @@ export function evolutionConfirmTarget(through) {
 }
 function targetIndex(through) {
   guard(
-    typeof through === 'string' && /^(000[7-9]|001[0-9]|002[0-2])$/.test(through),
+    typeof through === 'string' && /^(000[7-9]|001[0-9]|002[0-3])$/.test(through),
     'explicit_evolution_prefix_required',
   );
   return Number(through);
@@ -283,6 +288,106 @@ const OLD_PUSH = canonical(
 const NEW_PUSH = canonical(
   'CREATE UNIQUE INDEX push_subscription_endpoint ON public."pushSubscriptions" USING btree ("ownerId","memberId",endpoint)',
 );
+/**
+ * 0023 (F1, member attributes): the exact catalog it adds, as PostgreSQL reports it (pg_get_constraintdef(oid,true) and
+ * pg_indexes.indexdef, compared token by token). `statement` is the reviewed SQL the grammar admits; rows without it are
+ * created implicitly by CREATE TABLE "memberAreas". The three constraints on members stay NOT VALID: existing rows
+ * satisfy them by construction and validating would scan members under lock. Validating them later needs its own
+ * reviewed migration and a change here (convalidated becomes true).
+ */
+export const MEMBER_ATTRIBUTES_CATALOG = Object.freeze({
+  /** Created by 0023: its whole set of constraints and indexes is pinned, at apply time and in every later audit. */
+  createdTables: Object.freeze(['memberAreas']),
+  /** While 0023 applies, no constraint or index outside this catalog may appear on these tables. */
+  guardedTables: Object.freeze(['members', 'memberAreas', 'securityAudit']),
+  constraints: Object.freeze(
+    [
+      { table: 'memberAreas', name: 'memberAreas_pkey', type: 'p', validated: true, definition: 'PRIMARY KEY (id)' },
+      {
+        table: 'memberAreas',
+        name: 'memberAreas_ownerId_fkey',
+        type: 'f',
+        validated: true,
+        definition: 'FOREIGN KEY ("ownerId") REFERENCES organizations("ownerId")',
+      },
+      {
+        table: 'memberAreas',
+        name: 'member_areas_id_owner',
+        type: 'u',
+        validated: true,
+        definition: 'UNIQUE (id, "ownerId")',
+      },
+      {
+        table: 'memberAreas',
+        name: 'member_areas_name_length',
+        type: 'c',
+        validated: true,
+        definition: 'CHECK (char_length(name) >= 1 AND char_length(name) <= 80)',
+      },
+      {
+        table: 'memberAreas',
+        name: 'member_areas_version',
+        type: 'c',
+        validated: true,
+        definition: 'CHECK (version >= 0)',
+      },
+      {
+        table: 'members',
+        name: 'members_user_tier',
+        type: 'c',
+        validated: false,
+        statement: `ADD CONSTRAINT members_user_tier CHECK ("userTier" IN ('low','normal','high')) NOT VALID`,
+        definition: `CHECK ("userTier" = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text])) NOT VALID`,
+      },
+      {
+        table: 'members',
+        name: 'members_job_title_length',
+        type: 'c',
+        validated: false,
+        statement: 'ADD CONSTRAINT members_job_title_length CHECK (char_length("jobTitle") <= 160) NOT VALID',
+        definition: 'CHECK (char_length("jobTitle") <= 160) NOT VALID',
+      },
+      {
+        table: 'members',
+        name: 'members_area_owner',
+        type: 'f',
+        validated: false,
+        statement:
+          'ADD CONSTRAINT members_area_owner FOREIGN KEY ("areaId", "ownerId") REFERENCES "memberAreas" (id, "ownerId") NOT VALID',
+        definition: 'FOREIGN KEY ("areaId", "ownerId") REFERENCES "memberAreas"(id, "ownerId") NOT VALID',
+      },
+    ].map(item => Object.freeze(item)),
+  ),
+  indexes: Object.freeze(
+    [
+      {
+        table: 'memberAreas',
+        name: 'memberAreas_pkey',
+        definition: 'CREATE UNIQUE INDEX "memberAreas_pkey" ON public."memberAreas" USING btree (id)',
+      },
+      {
+        table: 'memberAreas',
+        name: 'member_areas_id_owner',
+        definition: 'CREATE UNIQUE INDEX member_areas_id_owner ON public."memberAreas" USING btree (id, "ownerId")',
+      },
+      {
+        table: 'memberAreas',
+        name: 'member_areas_active_name',
+        statement:
+          'CREATE UNIQUE INDEX member_areas_active_name ON "memberAreas" ("ownerId", lower(name)) WHERE NOT archived',
+        definition:
+          'CREATE UNIQUE INDEX member_areas_active_name ON public."memberAreas" USING btree ("ownerId", lower(name)) WHERE (NOT archived)',
+      },
+      {
+        table: 'memberAreas',
+        name: 'member_areas_owner',
+        statement: 'CREATE INDEX member_areas_owner ON "memberAreas" ("ownerId", archived, name, id)',
+        definition:
+          'CREATE INDEX member_areas_owner ON public."memberAreas" USING btree ("ownerId", archived, name, id)',
+      },
+    ].map(item => Object.freeze(item)),
+  ),
+});
 function columnDefinition(input) {
   const name = identifier(input[0]),
     kind = input[1]?.value;
@@ -337,6 +442,8 @@ const SAFE_DEFAULTS = {
   securityPolicies: { requireStaffMfa: false },
   authUser: { twoFactorEnabled: false },
   workspaceProfiles: { state: 'draft', mailEnabled: false, inboundEnabled: false },
+  /** 0023: every existing person keeps the normal category. */
+  members: { userTier: 'normal' },
 };
 function safeDefaults(table, columns) {
   for (const [name, value] of Object.entries(SAFE_DEFAULTS[table] || {})) {
@@ -349,13 +456,18 @@ function safeDefaults(table, columns) {
 /** Reviewed hash validation is also mandatory. This additional grammar rejects data writes and destructive DDL. */
 export function analyzeEvolutionSql(index, sql) {
   guard(
-    Number.isInteger(index) && index >= 7 && index <= 22 && typeof sql === 'string' && !sql.includes('\0'),
+    Number.isInteger(index) && index >= 7 && index <= 23 && typeof sql === 'string' && !sql.includes('\0'),
     'invalid_evolution_sql',
   );
+  const catalog = index === 23 ? MEMBER_ATTRIBUTES_CATALOG : null;
   const plan = {
     tables: [],
     additions: [],
     indexes: [],
+    /** Constraints added with ALTER TABLE … ADD CONSTRAINT outside the reviewed replacements (only 0023). */
+    constraints: [],
+    /** The exact catalog the migration must leave (only 0023). */
+    catalog,
     replacesPushEndpoint: false,
     replacesAttachmentKind: false,
     replacesAuditAction: false,
@@ -370,6 +482,7 @@ export function analyzeEvolutionSql(index, sql) {
     if (word(statement[0], 'create') && word(statement[1], 'table')) {
       const name = identifier(statement[2]);
       guard(name && statement[3]?.value === '(' && statement.at(-1)?.value === ')', 'unsupported_evolution_ddl');
+      guard(!catalog || catalog.createdTables.includes(name), 'unsupported_evolution_ddl');
       const definitions = groups(statement.slice(4, -1)),
         columns = definitions
           .filter(row => !['constraint', 'primary', 'foreign', 'unique', 'check'].some(value => word(row[0], value)))
@@ -413,6 +526,16 @@ export function analyzeEvolutionSql(index, sql) {
         } else if (index === 18 && table === 'securityAudit') {
           guard(canonical(part) === AUDIT_ADD, 'unexpected_audit_constraint_replacement');
           createdAudit++;
+        } else if (catalog && table === 'members' && word(part[0], 'add') && word(part[1], 'constraint')) {
+          // 0023: exactly one of the three reviewed NOT VALID constraints, once each. Nothing else on members.
+          const reviewed = catalog.constraints.find(
+            item => item.table === table && item.statement && canonical(item.statement) === canonical(part),
+          );
+          guard(
+            reviewed && !plan.constraints.some(item => item.name === reviewed.name),
+            'unexpected_member_constraint',
+          );
+          plan.constraints.push({ table, name: reviewed.name });
         } else {
           guard(
             index === 9 &&
@@ -457,6 +580,15 @@ export function analyzeEvolutionSql(index, sql) {
         guard(index === 13 && canonical(statement) === NEW_PUSH, 'unexpected_push_index_replacement');
         createdPush++;
       }
+      if (catalog) {
+        const reviewed = catalog.indexes.find(item => item.name === name && item.statement);
+        guard(
+          reviewed &&
+            canonical(statement) === canonical(reviewed.statement) &&
+            !plan.indexes.some(item => item.name === name),
+          'unexpected_evolution_index',
+        );
+      }
       plan.indexes.push({ name, table: identifier(statement[position + 2]) });
       continue;
     }
@@ -495,6 +627,25 @@ export function analyzeEvolutionSql(index, sql) {
   plan.replacesAuditAction = droppedAudit === 1;
   plan.replacesPushEndpoint = droppedPush === 1;
   return plan;
+}
+/** The whole reviewed file creates every reviewed table, index and constraint of its catalog (and nothing else). */
+function completeReviewedCatalog(plan) {
+  const same = (a, b) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  guard(
+    same(
+      plan.tables.map(table => table.name),
+      plan.catalog.createdTables,
+    ) &&
+      same(
+        plan.indexes.map(index => index.name),
+        plan.catalog.indexes.filter(item => item.statement).map(item => item.name),
+      ) &&
+      same(
+        plan.constraints.map(item => item.name),
+        plan.catalog.constraints.filter(item => item.statement).map(item => item.name),
+      ),
+    'reviewed_catalog_mismatch',
+  );
 }
 function checkedArtifacts(source, through) {
   const index = targetIndex(through);
@@ -545,7 +696,9 @@ function checkedArtifacts(source, through) {
     );
     const content = Buffer.from(file.content);
     guard(sha256(content) === pinned.hash, 'migration_source_hash_mismatch');
-    return { ...pinned, content, ...(i < 7 ? {} : { plan: analyzeEvolutionSql(i, content.toString('utf8')) }) };
+    const plan = i < 7 ? undefined : analyzeEvolutionSql(i, content.toString('utf8'));
+    if (plan?.catalog) completeReviewedCatalog(plan);
+    return { ...pinned, content, ...(plan ? { plan } : {}) };
   });
   return {
     files,
@@ -687,6 +840,91 @@ function verifyConstraints(before, after, pending) {
       before.some(row => row.table_name === 'attachments' && row.constraint_name === 'attachments_kind'),
       'missing_original_attachment_constraint',
     );
+}
+const constraintKey = row => `${row.table_name}:${row.constraint_name}`;
+const reviewedCatalogs = files => files.map(file => file.plan.catalog).filter(Boolean);
+/**
+ * 0023 applied (right after migrating, and in every later audit or write mode): each reviewed constraint and index
+ * exists with its exact definition, NOT VALID ones are still not validated, and a table the migration created has
+ * exactly its reviewed constraints and indexes. PostgreSQL 18 also lists NOT NULL as constraints (contype n): those are
+ * columns, already checked as such.
+ */
+function verifyReviewedCatalog(constraintRows, indexRows, files) {
+  for (const catalog of reviewedCatalogs(files)) {
+    const constraints = new Map(constraintRows.map(row => [constraintKey(row), row])),
+      indexes = new Map(indexRows.map(row => [row.indexname, row]));
+    for (const expected of catalog.constraints) {
+      const row = constraints.get(`${expected.table}:${expected.name}`);
+      guard(row, 'evolution_constraint_missing');
+      guard(row.validated === expected.validated, 'unexpected_evolution_constraint_validation');
+      guard(
+        row.type === expected.type &&
+          row.deferrable === false &&
+          row.deferred === false &&
+          typeof row.definition === 'string' &&
+          canonical(row.definition) === canonical(expected.definition),
+        'evolution_constraint_definition_mismatch',
+      );
+    }
+    for (const expected of catalog.indexes) {
+      const row = indexes.get(expected.name);
+      guard(row?.tablename === expected.table, 'evolution_index_missing');
+      guard(
+        typeof row.indexdef === 'string' && canonical(row.indexdef) === canonical(expected.definition),
+        'evolution_index_definition_mismatch',
+      );
+    }
+    for (const table of catalog.createdTables) {
+      guard(
+        constraintRows.filter(row => row.table_name === table && row.type !== 'n').length ===
+          catalog.constraints.filter(item => item.table === table).length,
+        'unexpected_evolution_constraint',
+      );
+      guard(
+        indexRows.filter(row => row.tablename === table).length ===
+          catalog.indexes.filter(item => item.table === table).length,
+        'unexpected_evolution_index',
+      );
+    }
+  }
+}
+/** 0023 pending: none of its reviewed names exists yet (a hand-made object would make the journal lie). */
+function verifyPendingCatalog(constraintRows, indexRows, pending) {
+  for (const catalog of reviewedCatalogs(pending))
+    guard(
+      !catalog.constraints.some(item =>
+        constraintRows.some(row => row.table_name === item.table && row.constraint_name === item.name),
+      ) && !catalog.indexes.some(item => indexRows.some(row => row.indexname === item.name)),
+      'partial_evolution_schema_without_journal',
+    );
+}
+/** 0023 just applied: on its guarded tables, every new constraint or index is one of the reviewed catalog. */
+function verifyOnlyReviewedObjects(before, after, beforeIndexes, afterIndexes, pending) {
+  for (const catalog of reviewedCatalogs(pending)) {
+    const existing = new Set(before.map(constraintKey)),
+      reviewed = new Set(catalog.constraints.map(item => `${item.table}:${item.name}`)),
+      existingIndexes = new Set(beforeIndexes.map(row => row.indexname)),
+      reviewedIndexes = new Set(catalog.indexes.map(item => item.name));
+    guard(
+      after.every(
+        row =>
+          !catalog.guardedTables.includes(row.table_name) ||
+          row.type === 'n' ||
+          existing.has(constraintKey(row)) ||
+          reviewed.has(constraintKey(row)),
+      ),
+      'unexpected_evolution_constraint',
+    );
+    guard(
+      afterIndexes.every(
+        row =>
+          !catalog.guardedTables.includes(row.tablename) ||
+          existingIndexes.has(row.indexname) ||
+          reviewedIndexes.has(row.indexname),
+      ),
+      'unexpected_evolution_index',
+    );
+  }
 }
 async function fingerprints(client, tables) {
   const labels = [...tables.keys()],
@@ -901,6 +1139,8 @@ export async function runEvolutionMigrationOperator(client, { mode = 'audit', th
         'unexpected_audit_constraint_replacement',
       );
     verifyAppliedIndexes(beforeIndexes, source, count);
+    verifyReviewedCatalog(beforeConstraints, beforeIndexes, source.files.slice(7, count));
+    verifyPendingCatalog(beforeConstraints, beforeIndexes, source.files.slice(Math.max(7, count)));
     const before = await fingerprints(client, beforeColumns),
       pending = source.files.slice(Math.max(7, count));
     if (mode === 'audit' || !pending.length) {
@@ -947,8 +1187,12 @@ export async function runEvolutionMigrationOperator(client, { mode = 'audit', th
     const afterColumns = await columns(client);
     verifyOriginals(beforeColumns, afterColumns, pending);
     verifySchema(afterColumns, source, source.files.length);
-    verifyIndexes(beforeIndexes, await indexes(client), pending);
-    verifyConstraints(beforeConstraints, await constraints(client), pending);
+    const afterIndexes = await indexes(client),
+      afterConstraints = await constraints(client);
+    verifyIndexes(beforeIndexes, afterIndexes, pending);
+    verifyConstraints(beforeConstraints, afterConstraints, pending);
+    verifyReviewedCatalog(afterConstraints, afterIndexes, pending);
+    verifyOnlyReviewedObjects(beforeConstraints, afterConstraints, beforeIndexes, afterIndexes, pending);
     guard(
       JSON.stringify(await fingerprints(client, beforeColumns)) === JSON.stringify(before),
       'original_data_preservation_failed',
