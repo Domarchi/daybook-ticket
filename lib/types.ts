@@ -31,7 +31,7 @@ export interface Member {
 }
 /**
  * The administration's view of a person (lib/access.ts `staffMember`): adds the category, which no agent nor client receives
- * (`publicMember` leaves it out, and the key-walk test in scripts/member-confidentiality.test.ts checks it).
+ * (`publicMember` leaves it out, and the key-walk test in scripts/mobile-member-confidentiality.test.ts checks it).
  */
 export interface StaffMember extends Member {
   userTier: UserTier;
