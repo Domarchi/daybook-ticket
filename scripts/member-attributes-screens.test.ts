@@ -85,11 +85,63 @@ test('the invite draft keeps the three new fields across an identity check', () 
   });
 });
 
+// I-3 (revisión F1 r1): at a 1280 px desk the panel is about 983 px; a table of min-width 1040 px hid «Editar» and cut
+// the edit panel. Six columns in a fixed layout, widths in percent, fit any width; a floor width (and the scroll)
+// only below 1100 px; cards on a phone.
+test('the directory fits a 1280 px desk: six columns in a fixed layout, «Editar» and the edit panel inside the panel', () => {
+  const panel = readFileSync('app/access-panel.tsx', 'utf8'),
+    css = readFileSync('app/member-attributes.css', 'utf8');
+  const head = panel.slice(panel.indexOf('<table className="access-table">'), panel.indexOf('</thead>'));
+  const columns = [...head.matchAll(/<th className="(access-col-[a-z-]+)"/g)].map(match => match[1]);
+  assert.deepEqual(columns, [
+    'access-col-person',
+    'access-col-role',
+    'access-col-company',
+    'access-col-job',
+    'access-col-status',
+    'access-col-actions',
+  ]);
+  assert.match(head, /\{canSetTier \? 'Rol y categoría' : 'Rol'\}/);
+  assert.match(head, />Cargo y área</);
+  // The edit panel spans exactly the columns there are.
+  assert.match(panel, new RegExp(`colSpan=\\{${columns.length}\\}`));
+  assert.doesNotMatch(panel, /colSpan=\{8\}/);
+  // The widths add up to the whole table; nothing forces it wider on a desk.
+  const widths = columns.map(name => {
+    const found = css.match(new RegExp(`\\.access-table \\.${name} \\{ width: (\\d+)%; \\}`));
+    assert.ok(found, name);
+    return Number(found[1]);
+  });
+  assert.equal(
+    widths.reduce((sum, width) => sum + width, 0),
+    100,
+  );
+  assert.match(css, /^\.access-table \{ table-layout: fixed; min-width: 0; \}$/m);
+  assert.doesNotMatch(css, /min-width: 1040px/);
+  // The only floor width is below 1100 px, where the focusable region (57a7087) scrolls.
+  const floors = [...css.matchAll(/\.access-table \{[^}]*min-width: (\d+)px/g)];
+  assert.equal(floors.length, 1);
+  const tablet = css.slice(css.indexOf('@media (max-width: 1100px)'));
+  assert.ok(css.includes('@media (max-width: 1100px)') && /\.access-table \{ min-width: \d+px; \}/.test(tablet));
+  assert.match(panel, /className="access-table-scroll" tabIndex=\{0\} role="region"/);
+  // Nothing of the edit panel is cut: its fields wrap within the cell.
+  assert.match(css, /\.access-edit-fields > \* \{ min-width: 0; max-width: 100%; \}/);
+  // On a phone the cards stay (admin-lists.css) and the detail row keeps its phone padding.
+  assert.match(readFileSync('app/admin-lists.css', 'utf8'), /@media \(max-width: 750px\)/);
+  assert.match(
+    css,
+    /@media \(max-width: 750px\) \{[^@]*\.access-table \.admin-detail-row > td \{ padding: 4px 16px 16px; \}/,
+  );
+});
+
 test('the access panel shows Cargo, Área and Categoría, filters by them, and only an administrator edits the category', () => {
   const panel = readFileSync('app/access-panel.tsx', 'utf8');
-  for (const header of ['<th>Cargo</th>', '<th>Área</th>', '<th>Categoría</th>'])
-    assert.ok(panel.includes(header), header);
-  assert.match(panel, /colSpan=\{8\}/);
+  const editor0 = readFileSync('app/member-attributes-editor.tsx', 'utf8');
+  // «Cargo y área» in two lines; the category under the role, for the administration only.
+  assert.match(editor0, /<td data-label="Cargo y área">/);
+  assert.match(editor0, /className="access-job"/);
+  assert.match(editor0, /className="access-area"/);
+  assert.match(editor0, /if \(!canSetTier \|\| member\.role !== 'client'\) return null;/);
   // The category: shown and set only when the viewer administers the workspace.
   assert.match(panel, /const canSetTier = canSetUserTier\(data\.viewer\?\.role\);/);
   assert.deepEqual(['owner', 'admin', 'agent', 'client', undefined].map(canSetUserTier), [
@@ -100,18 +152,14 @@ test('the access panel shows Cargo, Área and Categoría, filters by them, and o
     false,
   ]);
   // The cells, the filters and the invite fields live in app/member-attributes-editor.tsx, all given canSetTier.
-  for (const part of [
-    'MemberAttributeCells',
-    'MemberAttributeFilters',
-    'InviteAttributeFields',
-    'MemberAttributesEditor',
-  ])
+  assert.match(panel, /<MemberJobAreaCell member=\{member\} areaNames=\{areaNames\} \/>/);
+  for (const part of ['MemberTierBadge', 'MemberAttributeFilters', 'InviteAttributeFields', 'MemberAttributesEditor'])
     assert.match(panel, new RegExp(`<${part}[^>]*canSetTier=\\{canSetTier\\}`), part);
   const editor = readFileSync('app/member-attributes-editor.tsx', 'utf8');
   assert.match(editor, /aria-label="Filtrar personas por área"/);
   assert.match(editor, /aria-label="Filtrar personas por categoría"/);
   assert.match(editor, /\{canSetTier && \(/);
-  assert.match(editor, /\{canSetTier && <th|\{canSetTier && \(\s*<td data-label="Categoría">/);
+  assert.doesNotMatch(editor, /<td data-label="Categoría">/);
   assert.match(editor, /clientRequest\(`\/api\/members\/\$\{member\.id\}`, 'PATCH', changes\)/);
   // An archived area stays visible for the person already in it, and cannot be chosen for anybody new.
   assert.match(editor, /area\.archived && area\.id !== member\.areaId/);

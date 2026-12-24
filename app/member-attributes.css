@@ -1,5 +1,30 @@
 /* F1: job title, area and category of a user account (Directorio de accesos, invite form, Ajustes › General). */
-.access-table { min-width: 1040px; }
+/* F1 r2 (I-3): at a 1280 px desk the panel is about 983 px. Six columns («Rol y categoría» and «Cargo y área» hold two
+   values each, one per line) in a fixed layout with widths in percent fit any width, «Editar» and the edit panel
+   included, with no horizontal scroll. Only below 1100 px the table keeps a floor width and the focusable region
+   scrolls (57a7087); on a phone (≤ 750 px) every row is a card (admin-lists.css). */
+.access-table { table-layout: fixed; min-width: 0; }
+.access-table .access-col-person { width: 24%; }
+.access-table .access-col-role { width: 15%; }
+.access-table .access-col-company { width: 16%; }
+.access-table .access-col-job { width: 18%; }
+.access-table .access-col-status { width: 15%; }
+.access-table .access-col-actions { width: 12%; }
+.access-table th,
+.access-table td { padding-left: 14px; padding-right: 14px; overflow-wrap: anywhere; }
+.access-table th:first-child,
+.access-table td:first-child { padding-left: 23px; }
+.access-table th:last-child,
+.access-table td:last-child { padding-left: 8px; padding-right: 23px; white-space: normal; }
+.access-table .access-status { white-space: normal; }
+.access-table .access-job { display: block; color: var(--ink, #11120f); }
+.access-table td .access-tier { display: flex; width: fit-content; margin-top: 6px; }
+.access-table .admin-detail-row > td { padding: 4px 23px 20px; text-align: left; }
+.access-edit-fields > * { min-width: 0; max-width: 100%; }
+.access-edit-fields > .access-edit-company:has(.member-attributes-editor) { flex: 1 1 100%; }
+@media (max-width: 1100px) {
+  .access-table { min-width: 880px; }
+}
 .access-tier { display: inline-flex; font-size: var(--db-text-caption); line-height: 1.5; border-radius: var(--db-radius-control); padding: 5px 9px; white-space: nowrap; color: #56616d; background: #f0f2f5; }
 .access-tier.high { color: #7a4b00; background: #fff1d6; }
 .access-tier.low { color: #3e5a74; background: #e8f0f8; }
@@ -34,6 +59,10 @@
 .member-areas-rename { display: flex; align-items: center; gap: 8px; flex: 1; flex-wrap: wrap; }
 .member-areas-rename label { flex: 1 1 220px; min-width: 0; }
 @media (max-width: 750px) {
+  .access-table .admin-detail-row > td { padding: 4px 16px 16px; }
+  .access-table td .access-tier { display: inline-flex; margin: 0 0 0 6px; vertical-align: middle; }
+  .access-table .access-job { display: inline; }
+  .access-table td[data-label] > .access-area::before { content: '· '; }
   .member-attributes-editor { grid-template-columns: 1fr; }
   .member-areas-panel { padding: 18px 16px; }
   .member-areas-create .primary { width: 100%; justify-content: center; }

@@ -34,9 +34,10 @@ import { workspaceStorageKey } from '../lib/workspace-client';
 import { filterDirectory } from '../lib/access-directory';
 import {
   InviteAttributeFields,
-  MemberAttributeCells,
   MemberAttributeFilters,
   MemberAttributesEditor,
+  MemberJobAreaCell,
+  MemberTierBadge,
 } from './member-attributes-editor';
 import { canSetUserTier, inviteAttributeBody } from '../lib/member-attributes-model';
 import {
@@ -579,15 +580,14 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
         <div className="access-table-scroll" tabIndex={0} role="region" aria-label="Personas del espacio">
           <table className="access-table">
             <thead>
+              {/* F1 r2 (I-3): six columns with fixed widths (member-attributes.css), so «Editar» fits at 1280 px. */}
               <tr>
-                <th>Persona</th>
-                <th>Rol</th>
-                <th>Empresa</th>
-                <th>Cargo</th>
-                <th>Área</th>
-                {canSetTier && <th>Categoría</th>}
-                <th>Estado</th>
-                <th>
+                <th className="access-col-person">Persona</th>
+                <th className="access-col-role">{canSetTier ? 'Rol y categoría' : 'Rol'}</th>
+                <th className="access-col-company">Empresa</th>
+                <th className="access-col-job">Cargo y área</th>
+                <th className="access-col-status">Estado</th>
+                <th className="access-col-actions">
                   <span className="sr-only">Acciones</span>
                 </th>
               </tr>
@@ -618,11 +618,12 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                       )}
                       {member.isTest && <span className="status pending">Cuenta de prueba</span>}
                     </td>
-                    <td data-label="Rol">
+                    <td data-label={canSetTier ? 'Rol y categoría' : 'Rol'}>
                       <span className="access-role">
                         <ShieldCheck size={14} aria-hidden="true" />
                         {memberRoleLabel(member)}
                       </span>
+                      <MemberTierBadge member={member} canSetTier={canSetTier} />
                     </td>
                     <td data-label="Empresa">
                       {member.role === 'client' ? (
@@ -636,7 +637,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                         <span className="access-protected">Equipo interno</span>
                       )}
                     </td>
-                    <MemberAttributeCells member={member} areaNames={areaNames} canSetTier={canSetTier} />
+                    <MemberJobAreaCell member={member} areaNames={areaNames} />
                     <td data-label="Estado">
                       <span className={`access-status ${member.status}`}>{MEMBER_STATUS[member.status]}</span>
                       {state && (
@@ -666,7 +667,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                   </tr>
                   {open && (
                     <tr className="admin-detail-row">
-                      <td colSpan={8}>
+                      <td colSpan={6}>
                         <div
                           id={`access-edit-${member.id}`}
                           className="access-edit-panel"

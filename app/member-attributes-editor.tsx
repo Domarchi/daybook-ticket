@@ -6,34 +6,32 @@ import type { MemberArea, StaffMember, UserTier } from '@/lib/types';
 import type { RunAction } from './team-tools';
 import './member-attributes.css';
 
-/** F1 — the «Cargo», «Área» and «Categoría» cells of one row of «Directorio de accesos». */
-export function MemberAttributeCells({
-  member,
-  areaNames,
-  canSetTier,
-}: {
-  member: StaffMember;
-  areaNames: Map<string, string>;
-  canSetTier: boolean;
-}) {
-  const client = member.role === 'client';
-  const empty = (text: string) => <span className="admin-muted">{client ? text : '—'}</span>;
-  const tier = member.userTier ?? 'normal';
-  return (
-    <>
-      <td data-label="Cargo">{client && member.jobTitle ? member.jobTitle : empty('Sin cargo')}</td>
-      <td data-label="Área">
-        {client && member.areaId
-          ? (areaNames.get(member.areaId) ?? <span className="admin-muted">Área no disponible</span>)
-          : empty('Sin área')}
+/**
+ * F1 — the «Cargo y área» cell of one row of «Directorio de accesos»: the job title on top and the area below, so the
+ * directory fits a 1280 px desk (I-3). The team has neither: a single dash.
+ */
+export function MemberJobAreaCell({ member, areaNames }: { member: StaffMember; areaNames: Map<string, string> }) {
+  if (member.role !== 'client')
+    return (
+      <td data-label="Cargo y área">
+        <span className="admin-muted">—</span>
       </td>
-      {canSetTier && (
-        <td data-label="Categoría">
-          {client ? <span className={`access-tier ${tier}`}>{USER_TIER_LABELS[tier]}</span> : empty('')}
-        </td>
-      )}
-    </>
+    );
+  return (
+    <td data-label="Cargo y área">
+      <span className="access-job">{member.jobTitle || <span className="admin-muted">Sin cargo</span>}</span>
+      <small className="access-area">
+        {member.areaId ? (areaNames.get(member.areaId) ?? 'Área no disponible') : 'Sin área'}
+      </small>
+    </td>
   );
+}
+
+/** F1 — the category of a user account, under the role in «Rol y categoría»; for the administration only. */
+export function MemberTierBadge({ member, canSetTier }: { member: StaffMember; canSetTier: boolean }) {
+  if (!canSetTier || member.role !== 'client') return null;
+  const tier = member.userTier ?? 'normal';
+  return <span className={`access-tier ${tier}`}>{USER_TIER_LABELS[tier]}</span>;
 }
 
 /** F1 — the directory filters by area and, for the administration, by category. */

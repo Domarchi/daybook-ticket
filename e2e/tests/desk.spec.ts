@@ -2974,9 +2974,23 @@ test.describe('the support desk', () => {
 
     // The directory shows the three values, and the area filter leaves only her.
     const fernanda = page.locator('tbody.access-member').filter({ hasText: EMAIL });
-    await expect(fernanda.locator('td[data-label="Cargo"]')).toHaveText(JOB);
-    await expect(fernanda.locator('td[data-label="Área"]')).toHaveText(AREA);
-    await expect(fernanda.locator('td[data-label="Categoría"]')).toHaveText('Alta');
+    const jobArea = fernanda.locator('td[data-label="Cargo y área"]');
+    await expect(jobArea.locator('.access-job')).toHaveText(JOB);
+    await expect(jobArea.locator('.access-area')).toHaveText(AREA);
+    await expect(fernanda.locator('td[data-label="Rol y categoría"] .access-tier')).toHaveText('Alta');
+    // I-3: at 1280 px every column fits the panel, «Editar» included, with no horizontal scroll.
+    const people = page.getByRole('region', { name: 'Personas del espacio' });
+    const fitsWithoutScroll = async () => {
+      expect(await people.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+    };
+    const insidePeople = async (target: Locator) => {
+      const [outer, inner] = [await people.boundingBox(), await target.boundingBox()];
+      expect(outer && inner).toBeTruthy();
+      expect(inner!.x).toBeGreaterThanOrEqual(outer!.x);
+      expect(inner!.x + inner!.width).toBeLessThanOrEqual(outer!.x + outer!.width + 0.5);
+    };
+    await fitsWithoutScroll();
+    await insidePeople(fernanda.getByRole('button', { name: 'Editar a Fernanda Área' }));
     const byArea = page.getByRole('combobox', { name: 'Filtrar personas por área' });
     await byArea.selectOption({ label: AREA });
     await expect(page.locator('tbody.access-member')).toHaveCount(1);
@@ -2998,6 +3012,14 @@ test.describe('the support desk', () => {
     await fernanda.getByRole('button', { name: 'Editar a Fernanda Área' }).click();
     await expect(fernanda.getByRole('combobox', { name: 'Categoría de Fernanda Área' })).toHaveValue('high');
     await expect(fernanda.getByRole('textbox', { name: 'Cargo de Fernanda Área' })).toHaveValue(JOB);
+    // I-3: the edit panel is whole inside the panel, its labels uncut, and the row still needs no scroll.
+    await fitsWithoutScroll();
+    const editPanel = fernanda.getByRole('group', { name: 'Editar a Fernanda Área', exact: true });
+    await insidePeople(editPanel);
+    await insidePeople(fernanda.getByRole('button', { name: 'Cerrar la edición de Fernanda Área' }));
+    for (const field of ['Rol de Fernanda Área', 'Categoría de Fernanda Área'])
+      await insidePeople(editPanel.getByRole('combobox', { name: field }));
+    await insidePeople(editPanel.getByRole('textbox', { name: 'Cargo de Fernanda Área' }));
     await capture(page, 'editar-atributos-claro.png');
     await fernanda.getByRole('button', { name: 'Cerrar la edición de Fernanda Área' }).click();
     await byArea.selectOption({ label: 'Todas las áreas' });
