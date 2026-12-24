@@ -41,6 +41,8 @@ export const DATABASE_CHECKS = [
   'check-control-campaigns-database.mjs',
   'check-control-invite-database.mjs',
   'check-tenant-isolation-database.mjs',
+  // Creates and drops its own database daybook_ticket on the same disposable server: the release operator for 0023.
+  'check-evolution-0023-database.mjs',
 ];
 
 /** True when the script runs against the disposable CI database (and that database is verified). */
