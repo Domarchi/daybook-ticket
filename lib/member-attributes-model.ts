@@ -119,11 +119,47 @@ export type AttributeChange = {
   before: string | null;
   after: string | null;
 };
-/** The audit detail: each field that changed, with its old and its new value. */
+/** Each field that changed, with its old and its new value: what an UPDATE writes. Never the audit detail as is. */
 export function attributeChanges(before: MemberAttributes, after: MemberAttributes): AttributeChange[] {
   return (['userTier', 'jobTitle', 'areaId'] as const)
     .filter(field => before[field] !== after[field])
     .map(field => ({ field, before: before[field], after: after[field] }));
+}
+
+export type AttributeAuditDetail = {
+  attributes: {
+    userTier?: { before: string | null; after: string | null };
+    jobTitle?: { changed: true };
+    areaId?: { before: string | null; after: string | null };
+  };
+};
+/**
+ * The audit detail (securityAudit."detailJson") of a change of attributes. securityAudit cannot be updated or deleted
+ * (trigger security_audit_immutable) and erasing a person clears their job title, which is their own free text: the
+ * audit keeps only that it changed, never the text nor a hash (a short text is easy to guess from a hash). The category
+ * and the area id identify nobody and stay with their old and new value. Nothing changed: no detail.
+ */
+export function attributeAuditDetail(changes: AttributeChange[]): AttributeAuditDetail | undefined {
+  if (!changes.length) return undefined;
+  const attributes: AttributeAuditDetail['attributes'] = {};
+  for (const change of changes)
+    if (change.field === 'jobTitle') attributes.jobTitle = { changed: true };
+    else attributes[change.field] = { before: change.before, after: change.after };
+  return { attributes };
+}
+
+/**
+ * True when a detail carries a job title other than «it changed», under any key or shape (the old list of changes
+ * included). The audit writer refuses it, so no new caller can store the text in the immutable table.
+ */
+export function auditDetailHasJobTitle(detail: unknown): boolean {
+  if (Array.isArray(detail)) return detail.some(auditDetailHasJobTitle);
+  if (!detail || typeof detail !== 'object') return false;
+  const record = detail as Record<string, unknown>;
+  if (record.field === 'jobTitle' && ('before' in record || 'after' in record)) return true;
+  return Object.entries(record).some(([key, value]) =>
+    key === 'jobTitle' ? JSON.stringify(value) !== '{"changed":true}' : auditDetailHasJobTitle(value),
+  );
 }
 
 /** A stored row (or one written before 0023, without the columns) as attributes. */

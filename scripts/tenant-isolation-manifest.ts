@@ -429,8 +429,8 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   // — Empresas cliente y miembros —
   companies: workspace(['customer-companies-and-members', 'client-manager-scope']),
   'companies/[id]': workspace(['customer-companies-and-members']),
-  members: workspace(['customer-companies-and-members', 'member-areas']),
-  'members/[id]': workspace(['customer-companies-and-members', 'member-areas']),
+  members: workspace(['customer-companies-and-members', 'member-areas', 'member-attributes-audit']),
+  'members/[id]': workspace(['customer-companies-and-members', 'member-areas', 'member-attributes-audit']),
   // F1: área, cargo y categoría de los usuarios.
   areas: workspace(['member-areas']),
   'areas/[id]': workspace(['member-areas']),

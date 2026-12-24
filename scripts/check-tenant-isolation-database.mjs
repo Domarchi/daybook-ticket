@@ -27,7 +27,7 @@ import {
 import { getSettings, getTicket } from '../lib/server.ts';
 import { listWorkspaceMembers, updateMember } from '../lib/members.ts';
 import { createMemberArea, listMemberAreas, updateMemberArea } from '../lib/member-areas.ts';
-import { previewMemberImport } from '../lib/member-import.ts';
+import { applyMemberImport, previewMemberImport } from '../lib/member-import.ts';
 import {
   getElevatedTickets,
   getTicketCounts,
@@ -283,6 +283,14 @@ const passed = [];
 async function isolationCase(name, work) {
   await work();
   passed.push(name);
+}
+/** F1: the people a CSV import or an approved access request created in A, with their invitations and equipment. */
+async function removeImportedMembers(ids) {
+  if (!ids.length) return;
+  await pool.query('UPDATE "accessRequests" SET "memberId"=NULL WHERE "memberId"=ANY($1::text[])', [ids]);
+  await pool.query('DELETE FROM invitations WHERE "memberId"=ANY($1::text[])', [ids]);
+  await pool.query('DELETE FROM "customerAssets" WHERE "assignedContactMemberId"=ANY($1::text[])', [ids]);
+  await pool.query('DELETE FROM members WHERE id=ANY($1::text[])', [ids]);
 }
 
 /** F6: a message (reply or note) and a status change, the two kinds of activity «días con actividad» counts. */
@@ -1083,7 +1091,7 @@ try {
       userTier: 'low',
     });
     assert.deepEqual([member.areaId, member.jobTitle, member.userTier], [A.area, `${A.marker} cargo 2`, 'low']);
-    // The audit keeps the old and the new value of each attribute.
+    // The audit keeps the old and the new category and area; of the job title, only that it changed (I-1).
     const audit = (
       await pool.query(
         `SELECT "detailJson" FROM "securityAudit" WHERE "ownerId"=$1 AND "targetId"=$2 AND action='member_permissions_changed' AND "detailJson" IS NOT NULL ORDER BY "createdAt" DESC LIMIT 1`,
@@ -1091,11 +1099,11 @@ try {
       )
     ).rows[0];
     assert.deepEqual(JSON.parse(audit.detailJson), {
-      attributes: [
-        { field: 'userTier', before: 'normal', after: 'low' },
-        { field: 'jobTitle', before: null, after: `${A.marker} cargo 2` },
-        { field: 'areaId', before: null, after: A.area },
-      ],
+      attributes: {
+        userTier: { before: 'normal', after: 'low' },
+        jobTitle: { changed: true },
+        areaId: { before: null, after: A.area },
+      },
     });
     // The team's list carries the category of A's people; a client receives no people at all.
     const team = await listWorkspaceMembers(A.actors.agent);
@@ -1129,6 +1137,88 @@ try {
       [A.area, 'high', 'Analista'],
     );
     assert.deepEqual(await fingerprint(B), untouchedB, 'member-areas no cambia nada de B.');
+  });
+
+  await isolationCase('member-attributes-audit', async () => {
+    // I-1 (revisión F1 r1): securityAudit is immutable (security_audit_immutable) and erasing a person clears their job
+    // title, so no audit row may carry the text of a job title, only that it changed. A change of the title through
+    // the API and a CSV import with titles; then every column of every audit row of A is searched for the texts.
+    const tag = `AUD${run.slice(0, 8).toUpperCase()}`;
+    const titles = [`${tag} jefa de bodega`, `${tag} gerenta`, `${tag} importada 1`, `${tag} importada 2`];
+    const emails = [1, 2].map(n => `auditada-${n}-${run}@example.test`);
+    const target = A.actors.own2.member.id;
+    try {
+      await updateMember(A.actors.admin, target, { jobTitle: titles[0], userTier: 'high' });
+      await updateMember(A.actors.admin, target, { jobTitle: titles[1] });
+      await updateMember(A.actors.admin, target, { jobTitle: null, userTier: 'normal' });
+      const csv = [
+        'Nombre;Correo;Empresa;Celular;ID del equipo;Tipo de equipo;N° de serie;Cargo;Área;Categoría',
+        ...[1, 2].map(
+          n =>
+            `Auditada ${tag} ${n};${emails[n - 1]};${A.marker} empresa 1;9 1234 5678;QA-AUD-${tag}-${n};Mouse;S-AUD-${tag}-${n};${titles[n + 1]};${A.marker} área;Alta`,
+        ),
+      ].join('\n');
+      const result = await applyMemberImport(A.actors.admin, { csv, createMissingCompanies: false });
+      assert.ok(!('blocked' in result), JSON.stringify(result));
+      // Positive control: the people do keep their titles (members is where erasure clears them).
+      const imported = (
+        await pool.query(
+          'SELECT id,"jobTitle","areaId","userTier" FROM members WHERE "ownerId"=$1 AND email=ANY($2::text[]) ORDER BY email',
+          [A.ownerId, emails],
+        )
+      ).rows;
+      assert.deepEqual(
+        imported.map(row => [row.jobTitle, row.areaId, row.userTier]),
+        [
+          [titles[2], A.area, 'high'],
+          [titles[3], A.area, 'high'],
+        ],
+      );
+      // Every audit row of A, every column as text: none carries any title, this case's or member-areas' one.
+      const rows = (
+        await pool.query('SELECT row_to_json(a)::text AS text FROM "securityAudit" a WHERE a."ownerId"=$1', [A.ownerId])
+      ).rows;
+      assert.ok(rows.length > 0);
+      for (const title of [...titles, `${A.marker} cargo 2`])
+        assert.ok(!rows.some(row => row.text.includes(title)), `La auditoría guarda el cargo «${title}».`);
+      // What it does keep: the change of the title as «changed», the category and the area with both values.
+      const details = async memberId =>
+        (
+          await pool.query(
+            `SELECT "detailJson" FROM "securityAudit" WHERE "ownerId"=$1 AND "targetId"=$2 AND action='member_permissions_changed' AND "detailJson" IS NOT NULL`,
+            [A.ownerId, memberId],
+          )
+        ).rows.map(row => JSON.parse(row.detailJson));
+      const changedTitle = { attributes: { jobTitle: { changed: true } } };
+      const ownDetails = await details(target);
+      assert.ok(
+        ownDetails.some(
+          detail =>
+            JSON.stringify(detail) ===
+            JSON.stringify({
+              attributes: { userTier: { before: 'normal', after: 'high' }, jobTitle: { changed: true } },
+            }),
+        ),
+      );
+      assert.ok(ownDetails.some(detail => JSON.stringify(detail) === JSON.stringify(changedTitle)));
+      for (const person of imported)
+        assert.deepEqual(await details(person.id), [
+          {
+            attributes: {
+              userTier: { before: 'normal', after: 'high' },
+              jobTitle: { changed: true },
+              areaId: { before: null, after: A.area },
+            },
+          },
+        ]);
+    } finally {
+      const created = (
+        await pool.query('SELECT id FROM members WHERE "ownerId"=$1 AND email=ANY($2::text[])', [A.ownerId, emails])
+      ).rows.map(row => row.id);
+      await removeImportedMembers(created);
+      await pool.query('UPDATE members SET "jobTitle"=NULL,"userTier"=\'normal\',"areaId"=NULL WHERE id=$1', [target]);
+    }
+    assert.deepEqual(await fingerprint(B), untouchedB, 'member-attributes-audit no cambia nada de B.');
   });
 
   await isolationCase('articles', async () => {

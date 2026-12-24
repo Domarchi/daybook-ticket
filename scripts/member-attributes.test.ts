@@ -5,7 +5,7 @@
  * scripts/check-tenant-isolation-database.mjs (caso member-areas) y en el canario.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { PoolClient } from 'pg';
 import type { AccessContext } from '../lib/access';
@@ -16,6 +16,7 @@ import {
   MAX_AREAS,
   USER_TIER_LABELS,
   areaIdSchema,
+  attributeAuditDetail,
   attributeChanges,
   createAreaSchema,
   jobTitleSchema,
@@ -24,7 +25,8 @@ import {
   tierFromText,
   userTierSchema,
 } from '../lib/member-attributes-model';
-import { resolveMemberAttributes } from '../lib/members';
+import { recordMemberAttributeChanges, resolveMemberAttributes } from '../lib/members';
+import { recordSecurityEvent } from '../lib/security';
 import { inviteMemberSchema, patchMemberSchema } from '../lib/server';
 import { WORKSPACE_ROUTE_REGISTRY } from '../lib/workspace-route-registry';
 import { TENANT_ISOLATION_MANIFEST } from './tenant-isolation-manifest';
@@ -148,7 +150,7 @@ test('only user accounts carry the attributes: a non-default value for the team 
   });
 });
 
-test('the audit detail lists only what changed, with the old and the new value', () => {
+test('the changes list only what changed, with the old and the new value (what the UPDATE writes)', () => {
   assert.deepEqual(attributeChanges(DEFAULT_MEMBER_ATTRIBUTES, DEFAULT_MEMBER_ATTRIBUTES), []);
   assert.deepEqual(
     attributeChanges(DEFAULT_MEMBER_ATTRIBUTES, { userTier: 'high', jobTitle: 'Gerenta', areaId: null }),
@@ -157,6 +159,105 @@ test('the audit detail lists only what changed, with the old and the new value',
       { field: 'jobTitle', before: null, after: 'Gerenta' },
     ],
   );
+});
+
+// I-1 (revisión r1): securityAudit es inmutable (security_audit_immutable) y el borrado de una persona tiene que poder
+// eliminar su cargo. El cargo es texto libre de la persona, así que la auditoría guarda solo que cambió.
+test('the audit detail never carries the job title: only that it changed, without the text or a hash', () => {
+  const before = { userTier: 'normal', jobTitle: 'Jefa de bodega norte', areaId: null } as const;
+  const after = { userTier: 'high', jobTitle: 'Gerenta de finanzas', areaId: AREA_A } as const;
+  const detail = attributeAuditDetail(attributeChanges(before, after));
+  assert.deepEqual(detail, {
+    attributes: {
+      userTier: { before: 'normal', after: 'high' },
+      jobTitle: { changed: true },
+      areaId: { before: null, after: AREA_A },
+    },
+  });
+  // Only the title changed (also when it is cleared): only that it changed. Nothing changed: no detail.
+  assert.deepEqual(attributeAuditDetail(attributeChanges(before, { ...before, jobTitle: null })), {
+    attributes: { jobTitle: { changed: true } },
+  });
+  assert.equal(attributeAuditDetail([]), undefined);
+  const text = JSON.stringify(detail);
+  for (const title of [before.jobTitle, after.jobTitle]) assert.ok(!text.includes(title), title);
+  assert.doesNotMatch(text, /[0-9a-f]{32,}/, 'no hash of the title');
+});
+
+test('every path that audits attributes writes no job title to securityAudit.detailJson', async () => {
+  const title = 'Supervisora de turno noche';
+  const writes: unknown[][] = [];
+  const tx = {
+    query: async (sql: string, values: unknown[] = []) => {
+      if (/INSERT INTO "securityAudit"/.test(sql)) writes.push(values);
+      return { rows: [], rowCount: 0 };
+    },
+  } as unknown as PoolClient;
+  // Invitation, CSV import and access request (pre-filled title): from the defaults to a title.
+  await recordMemberAttributeChanges(tx, access('admin'), 'member-1', DEFAULT_MEMBER_ATTRIBUTES, {
+    ...DEFAULT_MEMBER_ATTRIBUTES,
+    jobTitle: title,
+    userTier: 'low',
+  });
+  // A change: from a title to another one.
+  await recordMemberAttributeChanges(
+    tx,
+    access('admin'),
+    'member-1',
+    { ...DEFAULT_MEMBER_ATTRIBUTES, jobTitle: title },
+    { ...DEFAULT_MEMBER_ATTRIBUTES, jobTitle: `${title} 2` },
+  );
+  assert.equal(writes.length, 2);
+  for (const values of writes) {
+    assert.ok(!JSON.stringify(values).includes(title), JSON.stringify(values));
+    assert.match(String(values.at(-1)), /"jobTitle":\{"changed":true\}/);
+  }
+  // The audit writer itself refuses a detail with the text of a job title, whoever builds it.
+  await assert.rejects(
+    recordSecurityEvent(tx, access('admin'), 'member_permissions_changed', 'member-1', {
+      attributes: [{ field: 'jobTitle', before: null, after: title }],
+    }),
+    /cargo/,
+  );
+  await assert.rejects(
+    recordSecurityEvent(tx, access('admin'), 'member_permissions_changed', 'member-1', { jobTitle: title }),
+    /cargo/,
+  );
+  assert.equal(writes.length, 2, 'nothing written for a refused detail');
+});
+
+test('the only writers of an audit detail are the attribute builder and the area catalog', () => {
+  // A fifth argument to recordSecurityEvent is a detailJson: any new writer has to be reviewed for personal data.
+  /** The number of top-level arguments of each call `recordSecurityEvent(…)` (the declaration excluded). */
+  const argumentCounts = (source: string) =>
+    [...source.matchAll(/(?<!function )recordSecurityEvent\(/g)].map(match => {
+      let depth = 1,
+        count = 1,
+        index = match.index + match[0].length,
+        empty = true;
+      for (; depth > 0 && index < source.length; index++) {
+        const char = source[index];
+        if ('([{'.includes(char)) depth++;
+        else if (')]}'.includes(char)) depth--;
+        else if (char === ',' && depth === 1) count++;
+        if (depth > 0 && !/\s/.test(char)) empty = false;
+      }
+      // A trailing comma (prettier) does not add an argument.
+      const inner = source.slice(match.index + match[0].length, index - 1).trim();
+      return empty ? 0 : inner.endsWith(',') ? count - 1 : count;
+    });
+  const writers = ['lib', 'app'].flatMap(dir =>
+    readdirSync(new URL(`../${dir}`, import.meta.url), { recursive: true, encoding: 'utf8' })
+      .filter(file => /\.tsx?$/.test(file))
+      .map(file => `${dir}/${file}`)
+      .filter(file => argumentCounts(read(file)).some(count => count >= 5)),
+  );
+  assert.deepEqual(writers.sort(), ['lib/member-areas.ts', 'lib/members.ts']);
+  assert.deepEqual(argumentCounts("recordSecurityEvent(tx, a, 'x', `t:${id}`, {\n  area: { a: 1, b: 2 },\n});"), [5]);
+  assert.deepEqual(argumentCounts("x(() => recordSecurityEvent(tx, a, 'x'));"), [3]);
+  const members = read('lib/members.ts');
+  assert.doesNotMatch(members, /\{ attributes: change/);
+  assert.equal(members.match(/attributeAuditDetail\(/g)?.length, 2);
 });
 
 test('the CSV category accepts Baja/Normal/Alta in any case or accent, and the internal names', () => {

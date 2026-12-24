@@ -1,7 +1,8 @@
 /**
  * F1 — changes to a person and the team's list of people, with the category (userTier), job title and area of a user
- * account. Only an administrator (owner or admin) sets them and only on role 'client'; every change is audited with the
- * old and the new value (securityAudit.detailJson). The category never reaches a client: the team's answers use
+ * account. Only an administrator (owner or admin) sets them and only on role 'client'; every change is audited in
+ * securityAudit.detailJson (category and area with the old and the new value, the job title only as «changed», since the
+ * table is immutable and the title is personal data that erasure must remove). The category never reaches a client: the team's answers use
  * staffMember, a client's answers use publicMember (lib/access.ts).
  */
 import type { PoolClient } from 'pg';
@@ -16,6 +17,7 @@ import {
 } from './access';
 import { lockMemberArea } from './member-areas';
 import {
+  attributeAuditDetail,
   attributeChanges,
   memberAttributesOf,
   nextMemberAttributes,
@@ -50,7 +52,10 @@ export async function resolveMemberAttributes(
   return attributes;
 }
 
-/** One audit row with each attribute that changed (old and new value); nothing when nothing changed. */
+/**
+ * One audit row with each attribute that changed (attributeAuditDetail: the job title only as «changed», never its
+ * text); nothing when nothing changed. Invitation, CSV import and approved access request.
+ */
 export async function recordMemberAttributeChanges(
   tx: Pick<PoolClient, 'query'>,
   access: AccessContext,
@@ -58,9 +63,8 @@ export async function recordMemberAttributeChanges(
   before: MemberAttributes,
   after: MemberAttributes,
 ): Promise<void> {
-  const changes = attributeChanges(before, after);
-  if (changes.length)
-    await recordSecurityEvent(tx, access, 'member_permissions_changed', memberId, { attributes: changes });
+  const detail = attributeAuditDetail(attributeChanges(before, after));
+  if (detail) await recordSecurityEvent(tx, access, 'member_permissions_changed', memberId, detail);
 }
 
 type MemberPatch = z.output<typeof patchMemberSchema>;
@@ -126,7 +130,7 @@ export async function updateMember(
         [changes.updatedAt, fresh.ownerId, id],
       );
     }
-    const detail = changed.length ? { attributes: changed } : undefined;
+    const detail = attributeAuditDetail(changed);
     await recordSecurityEvent(tx, fresh, 'member_permissions_changed', id, detail);
     return { member: staffMember(updated.rows[0]) };
   });

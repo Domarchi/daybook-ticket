@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { getDatabase } from '../db';
 import type { Database } from '../db/database';
 import type { AccessContext } from './access';
+import { auditDetailHasJobTitle } from './member-attributes-model';
 import { ApiError } from './server';
 import {
   hasFreshProof,
@@ -116,9 +117,14 @@ export async function recordSecurityEvent(
   access: Pick<AccessContext, 'ownerId' | 'userId' | 'member'>,
   action: SecurityAction,
   targetId: string | null = null,
-  /** F1 (migration 0023): the old and the new value of the change, kept as JSON in "detailJson". */
+  /**
+   * F1 (migration 0023): what changed, kept as JSON in "detailJson". The table is immutable: never personal data of
+   * the affected person (a job title is refused here; attributeAuditDetail keeps only that it changed).
+   */
   detail?: Record<string, unknown>,
 ) {
+  if (detail !== undefined && auditDetailHasJobTitle(detail))
+    throw new Error('La auditoría no guarda el texto del cargo: usa attributeAuditDetail.');
   if (!access.ownerId) return;
   const values = [
     randomUUID(),
