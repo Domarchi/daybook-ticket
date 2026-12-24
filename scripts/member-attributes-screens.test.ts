@@ -10,6 +10,32 @@ import { filterDirectory } from '../lib/access-directory';
 import { INVITE_DRAFT_FIELDS, decodeInviteDraft, encodeInviteDraft } from '../lib/verification-resume';
 import type { StaffMember } from '../lib/types';
 import { canSetUserTier, inviteAttributeBody } from '../lib/member-attributes-model';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { OwnProfileAttributes } from '../app/own-profile-attributes';
+
+// m-6 (revisión F1 r1; SPEC L128 «Usuario: ve su cargo/área»): the portal shows the person their own job title and
+// area, discreetly, under the heading of their account; never the category.
+test('the portal shows the person their own job title and area under the heading of their account, never the category', () => {
+  const html = (jobTitle: string | null, areaName: string | null) =>
+    renderToStaticMarkup(createElement(OwnProfileAttributes, { jobTitle, areaName }));
+  const both = html('Jefa de finanzas', 'Finanzas F1');
+  assert.match(both, /^<section class="client-own-profile" aria-label="Mis datos"><dl>/);
+  assert.match(both, /<div><dt>Cargo<\/dt><dd>Jefa de finanzas<\/dd><\/div>/);
+  assert.match(both, /<div><dt>Área<\/dt><dd>Finanzas F1<\/dd><\/div>/);
+  assert.doesNotMatch(both, /Categor|Baja|Normal|Alta|tier/i);
+  assert.doesNotMatch(html('Jefa de finanzas', null), /Área/);
+  assert.doesNotMatch(html(null, 'Finanzas F1'), /Cargo/);
+  assert.equal(html(null, null), '');
+  const component = readFileSync('app/own-profile-attributes.tsx', 'utf8'),
+    portal = readFileSync('app/client-portal.tsx', 'utf8');
+  for (const source of [component, portal]) assert.doesNotMatch(source, /userTier|USER_TIER/);
+  // In «Seguridad de mi cuenta» (the account the header's name opens), from the viewer and the areas it receives.
+  const security = portal.slice(portal.indexOf('Seguridad de mi cuenta'), portal.indexOf('<SecurityCenter'));
+  assert.match(security, /<OwnProfileAttributes\s+jobTitle=\{data\.viewer\?\.jobTitle \?\? null\}/);
+  assert.match(security, /areaName=\{ownAreaName\}/);
+  assert.match(portal, /data\.areas\?\.find\(area => area\.id === data\.viewer\?\.areaId\)\?\.name \?\? null/);
+});
 
 const FINANZAS = '11111111-1111-4111-8111-111111111111',
   BODEGA = '22222222-2222-4222-8222-222222222222';

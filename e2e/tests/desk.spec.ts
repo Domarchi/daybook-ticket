@@ -3048,6 +3048,23 @@ test.describe('the support desk', () => {
       expect(workspace.viewer.jobTitle).toBe(JOB);
       expect(workspace.areas).toEqual([{ id: workspace.viewer.areaId, name: AREA }]);
       expect(workspace.members).toEqual([]);
+      // m-6: her account shows her own job title and area, discreetly, under its heading; never the category.
+      await user
+        .getByRole('navigation', { name: 'Portal de clientes' })
+        .getByRole('button', { name: 'Seguridad', exact: true })
+        .click();
+      await expect(user.getByRole('heading', { name: 'Seguridad de mi cuenta', level: 1 })).toBeVisible();
+      const ownData = user.getByRole('region', { name: 'Mis datos', exact: true });
+      await expect(ownData.getByRole('definition')).toHaveText([JOB, AREA]);
+      await expect(ownData.getByRole('term')).toHaveText(['Cargo', 'Área']);
+      await expect(user.locator('main')).not.toContainText('Categoría');
+      await expectNoSeriousViolations(user, 'Mis datos en el portal');
+      await capture(user, 'portal-mis-datos-claro.png');
+      await user
+        .getByRole('navigation', { name: 'Portal de clientes' })
+        .getByRole('button', { name: /^(Mis tickets|Tickets de mi empresa)$/ })
+        .click();
+      await expect(user.getByRole('region', { name: 'Mis equipos' })).toContainText('NB-F1-01');
       await capture(user, 'portal-sin-categoria-claro.png', true);
       await user.emulateMedia({ colorScheme: 'dark' });
       await capture(user, 'portal-sin-categoria-oscuro.png', true);

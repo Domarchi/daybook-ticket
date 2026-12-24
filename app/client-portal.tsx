@@ -32,6 +32,7 @@ import { PublicTicketProgress } from './public-ticket-progress';
 import { leaveTicket, navigateDesk, parseTicketId } from '@/lib/desk-url';
 import { portalSummary } from '@/lib/portal-summary';
 import { ConfirmEquipmentCard, OwnEquipmentStrip, useOwnEquipmentState } from './own-equipment';
+import { OwnProfileAttributes } from './own-profile-attributes';
 import { ConfirmContactPhoneCard } from './own-contact-phone';
 import { contactPhoneNeedsConfirmation } from '@/lib/contact-phone';
 import {
@@ -207,6 +208,8 @@ export default function ClientPortal({
     // From the address, the same on the server and in the browser, so hydration matches.
     workspaceId = workspaceIdFromPath(usePathname() ?? '/');
   const companyName = data.companies?.find(company => company.id === data.viewer?.customerCompanyId)?.name;
+  // F1: a client receives only their own area ({ id, name }, lib/member-areas.ts).
+  const ownAreaName = data.areas?.find(area => area.id === data.viewer?.areaId)?.name ?? null;
   const headingRef = useRef<HTMLHeadingElement>(null);
   const feedKey = data.alertsPage?.snapshotAt;
   const accessKey = `${data.viewer?.id}:${data.viewer?.role}:${data.viewer?.customerCompanyId}:${data.viewer?.companyAccess}`;
@@ -478,9 +481,13 @@ export default function ClientPortal({
         {shown === 'security' ? (
           <>
             <div className="client-heading">
-              <h1 ref={headingRef} tabIndex={-1}>
-                Seguridad de mi cuenta
-              </h1>
+              <div>
+                <h1 ref={headingRef} tabIndex={-1}>
+                  Seguridad de mi cuenta
+                </h1>
+                {/* F1 (m-6): her own job title and area, never the category. */}
+                <OwnProfileAttributes jobTitle={data.viewer?.jobTitle ?? null} areaName={ownAreaName} />
+              </div>
             </div>
             {/* The theme is a preference of the account: it lives here, not above every page. */}
             <div className="client-theme-setting">
