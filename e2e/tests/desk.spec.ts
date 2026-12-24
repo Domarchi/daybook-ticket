@@ -2926,6 +2926,14 @@ test.describe('the support desk', () => {
       JOB = 'Jefa de finanzas';
     const capture = (target: Page, name: string, fullPage = false) =>
       target.screenshot({ path: testInfo.outputPath(name), fullPage });
+    // m-8: the success and error notices of the desk, gone (a success leaves on its own; an error would fail here).
+    const noNotices = () => expect(page.locator('.toast-region .toast')).toHaveCount(0, { timeout: 15_000 });
+    // m-8: the portal at rest before a capture: no action in flight (its header buttons are disabled while busy) and
+    // no spinner left in the page.
+    const portalAtRest = async (target: Page) => {
+      await expect(target.locator('.client-header button:disabled')).toHaveCount(0, { timeout: 15_000 });
+      await expect(target.locator('main .spin')).toHaveCount(0, { timeout: 15_000 });
+    };
     // Inviting people is a sensitive action: the owner confirms the password first (it lasts five minutes).
     await page.goto('/security');
     await page.getByLabel('Contraseña actual').fill(readRunState().password);
@@ -2966,7 +2974,11 @@ test.describe('the support desk', () => {
     await attributes.getByRole('combobox', { name: /^Área/ }).selectOption({ label: AREA });
     await attributes.getByRole('combobox', { name: /^Categoría/ }).selectOption({ label: 'Alta' });
     await expectNoSeriousViolations(page, 'Invitar con cargo, área y categoría');
+    // m-8: the capture shows the «Categoría» field: the group is scrolled into view and captured on its own too.
+    await attributes.scrollIntoViewIfNeeded();
+    await expect(attributes.getByRole('combobox', { name: /^Categoría/ })).toBeInViewport();
     await capture(page, 'invitar-atributos-claro.png');
+    await attributes.screenshot({ path: testInfo.outputPath('invitar-atributos-grupo-claro.png') });
     await form.getByRole('button', { name: 'Crear invitación' }).click();
     await expect(page.getByRole('heading', { name: `Invitación para ${EMAIL}` })).toBeVisible();
     const link = await page.getByRole('textbox', { name: 'Enlace de invitación' }).inputValue();
@@ -3014,6 +3026,7 @@ test.describe('the support desk', () => {
     await page.getByRole('combobox', { name: 'Filtrar personas por categoría' }).selectOption({ label: 'Alta' });
     await expect(page.locator('tbody.access-member')).toHaveCount(1);
     await expectNoSeriousViolations(page, 'Directorio filtrado por área');
+    await noNotices();
     await capture(page, 'directorio-area-claro.png', true);
     await page.emulateMedia({ colorScheme: 'dark' });
     await capture(page, 'directorio-area-oscuro.png', true);
@@ -3034,7 +3047,11 @@ test.describe('the support desk', () => {
     for (const field of ['Rol de Fernanda Área', 'Categoría de Fernanda Área'])
       await insidePeople(editPanel.getByRole('combobox', { name: field }));
     await insidePeople(editPanel.getByRole('textbox', { name: 'Cargo de Fernanda Área' }));
+    // m-8: no notice covers the edit panel in its capture (a success leaves on its own in about four seconds).
+    await noNotices();
+    await editPanel.scrollIntoViewIfNeeded();
     await capture(page, 'editar-atributos-claro.png');
+    await editPanel.screenshot({ path: testInfo.outputPath('editar-atributos-panel-claro.png') });
     await fernanda.getByRole('button', { name: 'Cerrar la edición de Fernanda Área' }).click();
     await byArea.selectOption({ label: 'Todas las áreas' });
     await page
@@ -3073,18 +3090,24 @@ test.describe('the support desk', () => {
       await expect(ownData.getByRole('term')).toHaveText(['Cargo', 'Área']);
       await expect(user.locator('main')).not.toContainText('Categoría');
       await expectNoSeriousViolations(user, 'Mis datos en el portal');
+      await portalAtRest(user);
       await capture(user, 'portal-mis-datos-claro.png');
       await user
         .getByRole('navigation', { name: 'Portal de clientes' })
         .getByRole('button', { name: /^(Mis tickets|Tickets de mi empresa)$/ })
         .click();
       await expect(user.getByRole('region', { name: 'Mis equipos' })).toContainText('NB-F1-01');
+      await expect(user.locator('main').getByRole('button', { name: 'Nuevo ticket', exact: true })).toBeEnabled();
+      await portalAtRest(user);
       await capture(user, 'portal-sin-categoria-claro.png', true);
       await user.emulateMedia({ colorScheme: 'dark' });
+      await portalAtRest(user);
       await capture(user, 'portal-sin-categoria-oscuro.png', true);
       await user.emulateMedia({ colorScheme: 'light' });
       await user.setViewportSize({ width: 390, height: 844 });
       await expect(user.locator('main')).not.toContainText('Categoría');
+      await expect(user.locator('main').getByRole('button', { name: 'Nuevo ticket', exact: true })).toBeEnabled();
+      await portalAtRest(user);
       await capture(user, 'portal-sin-categoria-telefono.png', true);
     } finally {
       await userContext.close();
