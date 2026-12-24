@@ -170,12 +170,25 @@ async function cloneEmpty(destination) {
       await tx.query(`CREATE TABLE "${destination}"."${table}" (LIKE public."${table}" INCLUDING ALL)`);
     // Retrieve fully qualified FK definitions, then remap every reference to the isolated clone.
     await tx.query('SET LOCAL search_path=pg_catalog');
-    const constraints = (
-      await tx.query(
-        `SELECT r.relname AS table_name,c.conname,pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c JOIN pg_class r ON r.oid=c.conrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='public' AND r.relname=ANY($1::text[]) AND c.contype='f'`,
-        [BACKUP_TABLES],
-      )
-    ).rows;
+    const foreignKeys = async tables =>
+      (
+        await tx.query(
+          `SELECT r.relname AS table_name,c.conname,f.relname AS referenced,pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c JOIN pg_class r ON r.oid=c.conrelid JOIN pg_namespace n ON n.oid=r.relnamespace JOIN pg_class f ON f.oid=c.confrelid WHERE n.nspname='public' AND r.relname=ANY($1::text[]) AND c.contype='f'`,
+          [tables],
+        )
+      ).rows;
+    // Migration 0023 (members_area_owner → memberAreas) is applied before the F1 code adds memberAreas to the backup
+    // format. Until then the clone carries that table empty, so it keeps every foreign key of the real schema.
+    const referenced = [
+      ...new Set((await foreignKeys(BACKUP_TABLES)).map(row => row.referenced).filter(t => !BACKUP_TABLES.includes(t))),
+    ];
+    assert.ok(
+      referenced.every(table => table === 'memberAreas'),
+      `Backup tables reference tables outside the backup format: ${referenced.join(', ')}`,
+    );
+    for (const table of referenced)
+      await tx.query(`CREATE TABLE "${destination}"."${table}" (LIKE public."${table}" INCLUDING ALL)`);
+    const constraints = await foreignKeys([...BACKUP_TABLES, ...referenced]);
     for (const constraint of constraints)
       await tx.query(
         `ALTER TABLE "${destination}"."${constraint.table_name}" ADD CONSTRAINT "${constraint.conname}" ${constraint.definition.replaceAll('REFERENCES public.', `REFERENCES "${destination}".`)}`,
