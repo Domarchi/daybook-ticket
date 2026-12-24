@@ -2940,7 +2940,7 @@ test.describe('the support desk', () => {
     await areas.getByRole('button', { name: 'Agregar área' }).click();
     await expect(page.getByText('Área creada')).toBeVisible();
     const catalog = areas.getByRole('list', { name: 'Áreas del espacio' });
-    await expect(catalog.getByText(AREA, { exact: true })).toBeVisible();
+    await expect(catalog.locator('strong', { hasText: AREA })).toBeVisible();
     await expectNoSeriousViolations(page, 'Áreas de los usuarios');
     await areas.scrollIntoViewIfNeeded();
     await areas.screenshot({ path: testInfo.outputPath('areas-claro.png') });
