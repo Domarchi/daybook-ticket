@@ -36,7 +36,7 @@ export async function GET(request: Request) {
       client
         ? null
         : database.prepare('SELECT "ownerId" FROM "demoImports" WHERE "ownerId" = $1').bind(access.ownerId).first(),
-      // F1: the team receives the category through staffMember; a client receives no people at all.
+      // F1: the team's list of people (lib/members.ts); a client receives no people at all.
       listWorkspaceMembers(access, database),
       getCustomerCompanies(access),
       getSavedReplies(access),
@@ -61,10 +61,10 @@ export async function GET(request: Request) {
       workspaceName: organization?.name || settings.brandName,
       platformBackupAllowed:
         access.organizationId === 'daybook' && access.role === 'owner' && operatorGranted({ userId: access.userId }),
+      // F1: the viewer is publicMember (lib/access.ts): their job title and area, never the category.
       viewer: access.member,
       evolution,
       preferences,
-      // The viewer is publicMember (lib/access.ts): job title and area, never the category.
       members,
       areas,
       companies,
