@@ -26,7 +26,7 @@ export interface AccessContext {
 /** What anybody may see of a person, the person included. Never the category ("userTier"): see staffMemberColumns. */
 export const memberColumns =
   '"isTest", id, name, email, role, status, ("userId" IS NOT NULL) AS "hasAccount", "customerCompanyId", "companyAccess", "createdAt", "updatedAt", phone, "phoneConfirmedAt", "jobTitle", "areaId"';
-/** F1: only in reads whose answer goes to the team (owner, admin, agent). */
+/** F1: only in reads whose answer goes to the administration (owner, admin); an agent's never (m-5). */
 export const staffMemberColumns = `${memberColumns}, "userTier"`;
 const memberRecordColumns = `${memberColumns}, "organizationId", "ownerId", "userId"`;
 /**
@@ -57,8 +57,8 @@ export function publicMember(row: MemberRecord | Member): Member {
   };
 }
 /**
- * F1: the team's projection of a person: publicMember plus the category. Only for answers that require the team
- * (requireStaff or requireAdmin before the read); a client's answer never goes through it.
+ * F1: the administration's projection of a person: publicMember plus the category. Only for answers to an owner or
+ * an admin (requireAdmin, or canSetUserTier in listWorkspaceMembers); an agent's or a client's never goes through it.
  */
 export function staffMember(row: (MemberRecord | Member) & { userTier?: string | null }): StaffMember {
   return { ...publicMember(row), userTier: memberAttributesOf(row).userTier };

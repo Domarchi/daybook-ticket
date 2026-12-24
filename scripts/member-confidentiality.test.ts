@@ -119,6 +119,35 @@ test('a client asking /api/workspace receives no people and only their own area,
   assert.equal(hasKeyDeep(answer, 'userTier'), false);
 });
 
+// m-5 (revisión F1 r1): the category is the administration's. An agent receives the people of /api/workspace without
+// it (the SQL does not even read it); an owner or an admin receives it.
+test('/api/workspace gives the category to the owner and the admin only, never to an agent', async () => {
+  const people = (sql: string[]) =>
+    ({
+      prepare(text: string) {
+        sql.push(text);
+        return { bind: () => ({ all: async () => ({ results: [{ ...row, invitationExpiresAt: null }] }) }) };
+      },
+    }) as unknown as Database;
+  const as = (role: 'owner' | 'admin' | 'agent'): AccessContext => ({
+    ...client(),
+    role,
+    member: { ...client().member, role },
+  });
+  for (const role of ['owner', 'admin'] as const) {
+    const sql: string[] = [];
+    const list = await listWorkspaceMembers(as(role), people(sql));
+    assert.equal((list[0] as { userTier?: string }).userTier, 'high', role);
+    assert.match(sql[0], /"userTier"/, role);
+  }
+  const sql: string[] = [];
+  const list = await listWorkspaceMembers(as('agent'), people(sql));
+  assert.equal(list.length, 1);
+  assert.equal(list[0].jobTitle, 'Jefa de finanzas', 'the agent still sees the job title and the area');
+  assert.equal(hasKeyDeep(list, 'userTier'), false, 'an agent receives no category');
+  assert.doesNotMatch(sql[0], /userTier/, 'an agent does not even read the category');
+});
+
 test('only routes that require the team answer with staffMember', () => {
   const files: string[] = [];
   const walk = (dir: string) => {

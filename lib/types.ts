@@ -30,7 +30,7 @@ export interface Member {
   areaId?: string | null;
 }
 /**
- * The team's view of a person (lib/access.ts `staffMember`): adds the category, which no client ever receives
+ * The administration's view of a person (lib/access.ts `staffMember`): adds the category, which no agent nor client receives
  * (`publicMember` leaves it out, and the key-walk test in scripts/member-confidentiality.test.ts checks it).
  */
 export interface StaffMember extends Member {

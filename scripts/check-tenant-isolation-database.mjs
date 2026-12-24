@@ -1105,11 +1105,19 @@ try {
         areaId: { before: null, after: A.area },
       },
     });
-    // The team's list carries the category of A's people; a client receives no people at all.
-    const team = await listWorkspaceMembers(A.actors.agent);
+    // The administration's list carries the category of A's people (m-5: an agent's carries the people, the job title
+    // and the area, never the category); a client receives no people at all.
+    const team = await listWorkspaceMembers(A.actors.admin);
     assert.equal(team.find(row => row.id === target)?.userTier, 'low');
     assert.equal(team.find(row => row.id === A.actors.own1.member.id)?.userTier, 'high');
     assert.ok(!JSON.stringify(team).includes(B.marker));
+    const agentTeam = await listWorkspaceMembers(A.actors.agent);
+    assert.deepEqual(
+      agentTeam.map(row => row.id),
+      team.map(row => row.id),
+    );
+    assert.equal(agentTeam.find(row => row.id === target)?.jobTitle, `${A.marker} cargo 2`);
+    assert.ok(!hasKeyDeep(agentTeam, 'userTier'), 'Un agente recibe la categoría (userTier).');
     assert.deepEqual(await listWorkspaceMembers(A.actors.own1), []);
     // Restore own2 to the defaults the later cases expect.
     await updateMember(A.actors.admin, target, { areaId: null, jobTitle: null, userTier: 'normal' });
@@ -2180,8 +2188,9 @@ try {
           const result = await read(A.actors[key]);
           const text = JSON.stringify(result ?? null);
           for (const value of forbidden) assert.ok(!text.includes(value), `${name} como A.${key} devuelve ${value}`);
-          // F1: the category of a user never reaches a client, at any depth of any answer.
-          if (clients.includes(key))
+          // F1: the category of a user never reaches a client, at any depth of any answer; nor an agent (m-5): it is
+          // the administration's.
+          if (clients.includes(key) || key === 'agent')
             assert.ok(!hasKeyDeep(result, 'userTier'), `${name} como A.${key} devuelve la categoría (userTier)`);
           if (sees.includes(key)) assert.ok(text.includes(A.marker), `${name} como A.${key} no devuelve lo de A`);
           if (exact)
@@ -2550,7 +2559,7 @@ try {
         sees: everyone,
       });
       await canary('getMember', everyone, actor => getMember(actor, A.actors.own1.member.id), { sees: everyone });
-      // F1: the people of /api/workspace (with the category, for the team only) and the area catalog.
+      // F1: the people of /api/workspace (with the category for the owner and the admin only, m-5) and the areas.
       await canary('listWorkspaceMembers', everyone, actor => listWorkspaceMembers(actor), {
         sees: staff,
         exact: {
@@ -2563,7 +2572,7 @@ try {
                      ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'agent' THEN 2 ELSE 3 END, name`,
                     [A.ownerId],
                   )
-                ).rows,
+                ).rows.map(row => (actor.role === 'agent' ? { ...row, userTier: undefined } : row)),
           actual: result =>
             result.map(row => ({ id: row.id, userTier: row.userTier, jobTitle: row.jobTitle, areaId: row.areaId })),
         },

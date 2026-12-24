@@ -2,12 +2,14 @@
  * F1 — changes to a person and the team's list of people, with the category (userTier), job title and area of a user
  * account. Only an administrator (owner or admin) sets them and only on role 'client'; every change is audited in
  * securityAudit.detailJson (category and area with the old and the new value, the job title only as «changed», since the
- * table is immutable and the title is personal data that erasure must remove). The category never reaches a client: the team's answers use
- * staffMember, a client's answers use publicMember (lib/access.ts).
+ * table is immutable and the title is personal data that erasure must remove). The category reaches only the administration: an owner's or
+ * an admin's answers use staffMember, an agent's and a client's use publicMember (lib/access.ts).
  */
 import type { PoolClient } from 'pg';
 import {
   checkMemberChange,
+  memberColumns,
+  publicMember,
   requireAdmin,
   staffMember,
   staffMemberColumns,
@@ -19,6 +21,7 @@ import { lockMemberArea } from './member-areas';
 import {
   attributeAuditDetail,
   attributeChanges,
+  canSetUserTier,
   memberAttributesOf,
   nextMemberAttributes,
   type MemberAttributes,
@@ -27,7 +30,7 @@ import {
 import { recordSecurityEvent } from './security';
 import { ApiError, db, type patchMemberSchema } from './server';
 import { lockAccess } from './ticket-mutations';
-import type { StaffMember } from './types';
+import type { Member, StaffMember } from './types';
 import { acquireTicketWorkLock } from './work-lock';
 import type { Database } from '../db/database';
 import type { z } from 'zod';
@@ -137,16 +140,21 @@ export async function updateMember(
 }
 
 /**
- * The people of /api/workspace. A client receives none (as before F1); the team receives every person of this
- * workspace with the category, through staffMember.
+ * The people of /api/workspace. A client receives none (as before F1). The team receives every person of this
+ * workspace; the category only the administration (owner or admin, through staffMember): an agent's rows are
+ * publicMember and its SQL does not read "userTier" (m-5, until an agent screen needs it).
  */
-export async function listWorkspaceMembers(access: AccessContext, database: Database = db()): Promise<StaffMember[]> {
+export async function listWorkspaceMembers(
+  access: AccessContext,
+  database: Database = db(),
+): Promise<StaffMember[] | Member[]> {
   if (!['owner', 'admin', 'agent'].includes(access.role)) return [];
+  const administration = canSetUserTier(access.role);
   const rows = (
     await database
       .prepare(
         // The pending invitation's expiry tells the admin which links still work (Fase 7).
-        `SELECT ${staffMemberColumns},
+        `SELECT ${administration ? staffMemberColumns : memberColumns},
                 (SELECT i."expiresAt" FROM invitations i
                   WHERE i."memberId" = members.id AND i."ownerId" = members."ownerId" AND i."acceptedAt" IS NULL)
                   AS "invitationExpiresAt"
@@ -155,5 +163,6 @@ export async function listWorkspaceMembers(access: AccessContext, database: Data
       .bind(access.ownerId)
       .all<StaffRecord>()
   ).results;
-  return rows.map(staffMember);
+  // publicMember is an allowlist: even a row that carried the category would not hand it to an agent.
+  return administration ? rows.map(staffMember) : rows.map(row => publicMember(row));
 }
