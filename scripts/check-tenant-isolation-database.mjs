@@ -3370,6 +3370,8 @@ try {
     'assignmentRules',
     'attachments',
     'messages',
+    // F1: the CSV import with equipment records who assigned it (actorMemberId → members).
+    'serviceContextEvents',
     'customerAssets',
     'articles',
     'tickets',
