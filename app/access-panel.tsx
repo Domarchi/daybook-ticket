@@ -576,7 +576,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
             />
           </div>
         </div>
-        <div className="access-table-scroll">
+        <div className="access-table-scroll" tabIndex={0} role="region" aria-label="Personas del espacio">
           <table className="access-table">
             <thead>
               <tr>
