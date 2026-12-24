@@ -17,6 +17,8 @@ import {
 } from './access-request-model';
 import { normalizeContactPhone } from './contact-phone';
 import { prepareInvitation } from './invitations';
+import { DEFAULT_MEMBER_ATTRIBUTES, prefilledJobTitle } from './member-attributes-model';
+import { recordMemberAttributeChanges } from './members';
 import { recordSecurityEvent } from './security';
 import { ApiError, db } from './server';
 import { lockAccess } from './ticket-mutations';
@@ -105,14 +107,23 @@ async function connectorAccess(tx: PoolClient, intake: FormIntake): Promise<Acce
 export async function createClientInvitation(
   tx: PoolClient,
   access: AccessContext,
-  input: { name: string; email: string; phone: string | null; companyId: string; invitedBy: string; now: string },
+  input: {
+    name: string;
+    email: string;
+    phone: string | null;
+    companyId: string;
+    invitedBy: string;
+    now: string;
+    /** F1: the job title the person wrote in the form (prefilledJobTitle); the administrator can change it later. */
+    jobTitle: string | null;
+  },
 ) {
   const memberId = randomUUID(),
     database = db(),
     invitation = await prepareInvitation(database, access.ownerId, memberId);
   await tx.query(
-    `INSERT INTO members (id,"organizationId","ownerId","userId",email,name,role,status,"invitedBy","createdAt","updatedAt","customerCompanyId","companyAccess","isTest",phone)
-     VALUES ($1,$2,$3,NULL,$4,$5,'client','invited',$6,$7,$7,$8,'own',false,$9)`,
+    `INSERT INTO members (id,"organizationId","ownerId","userId",email,name,role,status,"invitedBy","createdAt","updatedAt","customerCompanyId","companyAccess","isTest",phone,"jobTitle")
+     VALUES ($1,$2,$3,NULL,$4,$5,'client','invited',$6,$7,$7,$8,'own',false,$9,$10)`,
     [
       memberId,
       access.organizationId,
@@ -124,8 +135,15 @@ export async function createClientInvitation(
       input.companyId,
       // The form's mobile, when it is a valid Chilean one; the person still confirms it once at sign-in.
       normalizeContactPhone(input.phone),
+      input.jobTitle,
     ],
   );
+  // F1: the pre-filled job title is a change of a user attribute, audited like any other.
+  if (input.jobTitle)
+    await recordMemberAttributeChanges(tx, access, memberId, DEFAULT_MEMBER_ATTRIBUTES, {
+      ...DEFAULT_MEMBER_ATTRIBUTES,
+      jobTitle: input.jobTitle,
+    });
   await database.execute(invitation.statement, tx);
   return { memberId, url: invitation.url, expiresAt: invitation.expiresAt };
 }
@@ -230,8 +248,9 @@ export async function pullApprovedInvitations(
         phone: string | null;
         companyId: string;
         decidedBy: string;
+        jobTitle: string | null;
       }>(
-        `SELECT id, "externalId", name, email, phone, "companyId", "decidedBy" FROM "accessRequests"
+        `SELECT id, "externalId", name, email, phone, "companyId", "decidedBy", "jobTitle" FROM "accessRequests"
          WHERE "ownerId"=$1 AND "organizationId"=$2 AND status='approved' ORDER BY "decidedAt", id LIMIT $3 FOR UPDATE`,
         [access.ownerId, access.organizationId, Math.min(Math.max(1, max), PULL_MAX)],
       )
@@ -260,6 +279,7 @@ export async function pullApprovedInvitations(
         companyId: row.companyId,
         invitedBy: row.decidedBy || access.member.id,
         now: stamp,
+        jobTitle: prefilledJobTitle(row.jobTitle),
       });
       await tx.query(
         `UPDATE "accessRequests" SET status='invited', "memberId"=$2, version=version+1, "updatedAt"=$3 WHERE id=$1 AND "ownerId"=$4`,
@@ -406,8 +426,9 @@ export async function decideAccessRequests(
           email: string | null;
           phone: string | null;
           companyId: string | null;
+          jobTitle: string | null;
         }>(
-          `SELECT id, status, name, email, phone, "companyId" FROM "accessRequests" WHERE id=$1 AND "ownerId"=$2 AND "organizationId"=$3 FOR UPDATE`,
+          `SELECT id, status, name, email, phone, "companyId", "jobTitle" FROM "accessRequests" WHERE id=$1 AND "ownerId"=$2 AND "organizationId"=$3 FOR UPDATE`,
           [item.id, fresh.ownerId, fresh.organizationId],
         )
       ).rows[0];
@@ -446,6 +467,7 @@ export async function decideAccessRequests(
           companyId: companyId!,
           invitedBy: fresh.member.id,
           now,
+          jobTitle: prefilledJobTitle(row.jobTitle),
         });
         await tx.query(
           `UPDATE "accessRequests" SET status='invited', email=$2, "companyId"=$3, "memberId"=$4, "decidedBy"=$5, "decidedAt"=$6,

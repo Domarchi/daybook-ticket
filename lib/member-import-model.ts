@@ -17,6 +17,7 @@ import {
   type EquipmentKind,
 } from './client-equipment-model';
 import { contactPhoneProblem, normalizeContactPhone } from './contact-phone';
+import { DEFAULT_USER_TIER, JOB_TITLE_MAX, attributeKey, tierFromText, type UserTier } from './member-attributes-model';
 import { z } from 'zod';
 
 /** The same rules as the invite form (`shortText` and `emailAddress` in lib/server.ts, which this pure module cannot import). */
@@ -32,7 +33,8 @@ export const IMPORT_MAX_ROWS = 500;
 /** About 500 rows of generous length. The request body is limited to this plus the JSON envelope. */
 export const IMPORT_MAX_CHARS = 400_000;
 
-export type ImportColumn = 'name' | 'email' | 'company' | 'phone' | 'assetTag' | 'kind' | 'serial' | 'model';
+export type ImportColumn =
+  'name' | 'email' | 'company' | 'phone' | 'assetTag' | 'kind' | 'serial' | 'model' | 'jobTitle' | 'area' | 'userTier';
 export const IMPORT_COLUMNS: { key: ImportColumn; label: string; required: boolean; aliases: string[] }[] = [
   { key: 'name', label: 'Nombre', required: true, aliases: ['nombre', 'nombre completo', 'nombre y apellido'] },
   {
@@ -70,6 +72,10 @@ export const IMPORT_COLUMNS: { key: ImportColumn; label: string; required: boole
     aliases: ['n de serie', 'numero de serie', 'serie', 'serial', 'n serie', 'nro de serie', 'no de serie'],
   },
   { key: 'model', label: 'Marca y modelo', required: false, aliases: ['marca y modelo', 'modelo', 'marca'] },
+  // F1: optional; only the administrator sees the category, and an area must already exist in the workspace.
+  { key: 'jobTitle', label: 'Cargo', required: false, aliases: ['cargo', 'puesto', 'jobtitle', 'job title'] },
+  { key: 'area', label: 'Área', required: false, aliases: ['area'] },
+  { key: 'userTier', label: 'Categoría', required: false, aliases: ['categoria', 'usertier', 'user tier'] },
 ];
 
 /** Lower case, no accents, no «°/º», single spaces: how headers, company names and kinds are compared. */
@@ -199,6 +205,8 @@ export type ImportContext = {
   >;
   equipmentBySerial: ReadonlyMap<string, { id: string; assetTag: string | null; archived: boolean }>;
   createMissingCompanies: boolean;
+  /** F1: the workspace's ACTIVE areas only (an archived one or another workspace's is simply not there). */
+  areas?: { id: string; name: string }[];
 };
 
 export type ImportRowResult = {
@@ -214,6 +222,11 @@ export type ImportRowResult = {
   kind: EquipmentKind | null;
   serial: string;
   model: string;
+  /** F1: the job title (null when empty), the area as named in the catalog ('' when none) and its id, the category. */
+  jobTitle: string | null;
+  area: string;
+  areaId: string | null;
+  userTier: UserTier;
   problems: string[];
   /** What will happen that the admin may not expect: an existing equipment is assigned, a company is created. */
   notes: string[];
@@ -239,6 +252,12 @@ export function checkImportRows(file: ImportFile, context: ImportContext): Impor
     seenTags = new Map<string, number>(),
     seenSerials = new Map<string, number>(),
     newCompanies = new Map<string, string>();
+  // F1: active areas by their loose name; two that only differ in accents or case make that name ambiguous.
+  const areas = new Map<string, { id: string; name: string }[]>();
+  for (const area of context.areas ?? []) {
+    const key = attributeKey(area.name);
+    areas.set(key, [...(areas.get(key) ?? []), area]);
+  }
   let newEquipment = 0,
     existingEquipment = 0;
   const rows = file.rows.map((row): ImportRowResult => {
@@ -292,6 +311,26 @@ export function checkImportRows(file: ImportFile, context: ImportContext): Impor
     if (row.model.trim().length > MODEL_MAX_LENGTH)
       problems.push(`«Marca y modelo» admite hasta ${MODEL_MAX_LENGTH} caracteres.`);
 
+    // F1: job title, area and category, all optional. An area is never created by an import. Checked before the
+    // equipment counts below, which only count rows without problems.
+    const jobTitle = row.jobTitle.trim() || null;
+    if (jobTitle && jobTitle.length > JOB_TITLE_MAX)
+      problems.push(`El cargo admite hasta ${JOB_TITLE_MAX} caracteres.`);
+    const areaName = row.area.replace(/\s+/g, ' ').trim();
+    const matches = areaName ? (areas.get(attributeKey(areaName)) ?? []) : [];
+    if (areaName && !matches.length)
+      problems.push(
+        `El área «${areaName}» no existe en este espacio. Créala en Configuración › General o deja la celda vacía.`,
+      );
+    else if (matches.length > 1)
+      problems.push(
+        `El área «${areaName}» coincide con más de un área. Cambia el nombre de una en Configuración › General.`,
+      );
+    const area = matches.length === 1 ? matches[0] : null;
+    const tierText = row.userTier.trim();
+    const userTier = tierText ? tierFromText(tierText) : DEFAULT_USER_TIER;
+    if (!userTier) problems.push(`Categoría «${tierText}» desconocida. Usa: Baja, Normal o Alta.`);
+
     if (!tagProblem) {
       const existing = context.equipmentByTag.get(tag);
       if (existing) {
@@ -321,6 +360,10 @@ export function checkImportRows(file: ImportFile, context: ImportContext): Impor
       kind,
       serial,
       model,
+      jobTitle,
+      area: area?.name ?? areaName,
+      areaId: area?.id ?? null,
+      userTier: userTier ?? DEFAULT_USER_TIER,
       problems,
       notes,
     };
@@ -368,6 +411,10 @@ export function importTemplateCsv(): string {
       'Computador',
       '5CG1234XYZ',
       'HP 440 G9',
+      // F1: optional. The area is left empty: it must already exist in the workspace (Configuración › General).
+      'Jefa de finanzas',
+      '',
+      'Normal',
     ],
   ]);
 }

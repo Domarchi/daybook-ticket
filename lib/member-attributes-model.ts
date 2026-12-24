@@ -129,6 +129,14 @@ export function attributeKey(value: string): string {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * The job title an access request carried (accessRequests."jobTitle", written by the form), as the job title of the
+ * invited user: trimmed, empty is none, and never over the members limit (old rows have no CHECK of their own).
+ */
+export function prefilledJobTitle(value: string | null | undefined): string | null {
+  return value?.trim().slice(0, JOB_TITLE_MAX).trim() || null;
+}
+
 /** A CSV category: Baja/Normal/Alta (any case or accent) or the internal low/normal/high. */
 export function tierFromText(value: string): UserTier | null {
   const key = attributeKey(value);

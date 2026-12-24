@@ -16,6 +16,8 @@ import {
   type ImportedInvitation,
   type ImportPreview,
 } from './member-import-model';
+import { DEFAULT_MEMBER_ATTRIBUTES } from './member-attributes-model';
+import { recordMemberAttributeChanges } from './members';
 import { db } from './server';
 import { lockAccess } from './ticket-mutations';
 import { acquireTicketWorkLock } from './work-lock';
@@ -28,7 +30,17 @@ export async function loadImportContext(
   access: Pick<AccessContext, 'ownerId' | 'organizationId'>,
   preview: { emails: string[]; tags: string[]; serials: string[] },
   createMissingCompanies: boolean,
+  /** F1: when writing, the active areas are share-locked until the import commits (none can be archived meanwhile). */
+  lockAreas = false,
 ): Promise<ImportContext> {
+  const lock = lockAreas ? ' FOR SHARE' : '';
+  // F1: this workspace's active areas only; an archived one or another workspace's is an unknown area for the file.
+  const areas = (
+    await reader.query<{ id: string; name: string }>(
+      `SELECT id, name FROM "memberAreas" WHERE "ownerId"=$1 AND NOT archived ORDER BY lower(name), id${lock}`,
+      [access.ownerId],
+    )
+  ).rows;
   const companies = (
     await reader.query<{ id: string; name: string }>(
       'SELECT id, name FROM "customerCompanies" WHERE "ownerId"=$1 AND "organizationId"=$2 ORDER BY "createdAt", id',
@@ -74,10 +86,17 @@ export async function loadImportContext(
     equipmentByTag: new Map(byTag.map(row => [row.assetTag, row])),
     equipmentBySerial,
     createMissingCompanies,
+    areas,
   };
 }
 
-async function check(reader: Reader, access: AccessContext, csv: string, createMissingCompanies: boolean) {
+async function check(
+  reader: Reader,
+  access: AccessContext,
+  csv: string,
+  createMissingCompanies: boolean,
+  lockAreas = false,
+) {
   const file = readImportFile(csv);
   // A first pass without context only collects the keys to look up; the real check runs with what exists.
   const keys = checkImportRows(file, {
@@ -96,6 +115,7 @@ async function check(reader: Reader, access: AccessContext, csv: string, createM
       serials: keys.map(row => row.serial).filter(Boolean),
     },
     createMissingCompanies,
+    lockAreas,
   );
   return checkImportRows(file, context);
 }
@@ -128,7 +148,7 @@ export async function applyMemberImport(
   return database.transaction(async tx => {
     await acquireTicketWorkLock(tx, access.ownerId);
     const fresh = requireAdmin(await lockAccess(tx, access));
-    const preview = await check(tx, fresh, input.csv, input.createMissingCompanies);
+    const preview = await check(tx, fresh, input.csv, input.createMissingCompanies, true);
     if (!importReady(preview)) return { blocked: preview };
     const now = new Date().toISOString(),
       companyIds = new Map<string, string>();
@@ -148,12 +168,28 @@ export async function applyMemberImport(
       if (!companyId || !row.kind) throw new Error('A checked import row lost its company or kind.');
       const id = randomUUID(),
         invitation = await prepareInvitation(database, fresh.ownerId, id);
+      const attributes = { userTier: row.userTier, jobTitle: row.jobTitle, areaId: row.areaId };
       await tx.query(
-        `INSERT INTO members (id,"organizationId","ownerId","userId",email,name,role,status,"invitedBy","createdAt","updatedAt","customerCompanyId","companyAccess","isTest",phone)
-         VALUES ($1,$2,$3,NULL,$4,$5,'client','invited',$6,$7,$7,$8,'own',false,$9)`,
+        `INSERT INTO members (id,"organizationId","ownerId","userId",email,name,role,status,"invitedBy","createdAt","updatedAt","customerCompanyId","companyAccess","isTest",phone,"userTier","jobTitle","areaId")
+         VALUES ($1,$2,$3,NULL,$4,$5,'client','invited',$6,$7,$7,$8,'own',false,$9,$10,$11,$12)`,
         // The checked row holds the normalized mobile (+56 9 XXXX XXXX); the person confirms it at sign-in.
-        [id, fresh.organizationId, fresh.ownerId, row.email, row.name, fresh.member.id, now, companyId, row.phone],
+        [
+          id,
+          fresh.organizationId,
+          fresh.ownerId,
+          row.email,
+          row.name,
+          fresh.member.id,
+          now,
+          companyId,
+          row.phone,
+          attributes.userTier,
+          attributes.jobTitle,
+          attributes.areaId,
+        ],
       );
+      // F1: as a single invitation, the category, job title and area set by the import are audited.
+      await recordMemberAttributeChanges(tx, fresh, id, DEFAULT_MEMBER_ATTRIBUTES, attributes);
       await assignInviteEquipment(tx, {
         ownerId: fresh.ownerId,
         companyId,

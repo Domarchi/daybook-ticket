@@ -425,6 +425,11 @@ test('F1 member-areas: the area catalog and the user attributes are refused acro
     'updateMember(A.actors.admin, A.actors.agent.member.id',
     // Positive control: A's area for A's person works and the audit keeps the old and the new value.
     '"detailJson"',
+    // The CSV import: B's area (and an archived one of A) is an unknown area, a row problem; A's own area passes.
+    'importCsv(`${B.marker} área`)',
+    'importCsv(`${A.marker} área archivada`)',
+    'importCsv(`${A.marker} área`)',
+    'previewMemberImport(A.actors.admin',
     'fingerprint(B)',
   ])
     assert.ok(body.includes(needle), `member-areas sin la comprobación: ${needle}`);

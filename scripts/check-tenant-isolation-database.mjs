@@ -27,6 +27,7 @@ import {
 import { getSettings, getTicket } from '../lib/server.ts';
 import { listWorkspaceMembers, updateMember } from '../lib/members.ts';
 import { createMemberArea, listMemberAreas, updateMemberArea } from '../lib/member-areas.ts';
+import { previewMemberImport } from '../lib/member-import.ts';
 import {
   getElevatedTickets,
   getTicketCounts,
@@ -1104,6 +1105,29 @@ try {
     assert.deepEqual(await listWorkspaceMembers(A.actors.own1), []);
     // Restore own2 to the defaults the later cases expect.
     await updateMember(A.actors.admin, target, { areaId: null, jobTitle: null, userTier: 'normal' });
+    // The CSV import (preview, nothing written): an area is matched against A's ACTIVE areas only, so B's area and an
+    // archived area of A are unknown areas, a problem of the row; A's own active area passes (positive control).
+    const tag = run.slice(0, 8).toUpperCase();
+    const importCsv = area =>
+      [
+        'Nombre;Correo;Empresa;Celular;ID del equipo;Tipo de equipo;N° de serie;Cargo;Área;Categoría',
+        `Importada ${tag};importada-${run}@example.test;${A.marker} empresa 1;9 1234 5678;QA-IMP-${tag};Mouse;S-IMP-${tag};Analista;${area};Alta`,
+      ].join('\n');
+    for (const csv of [importCsv(`${B.marker} área`), importCsv(`${A.marker} área archivada`)]) {
+      const preview = await previewMemberImport(A.actors.admin, { csv, createMissingCompanies: false });
+      assert.equal(preview.summary.withProblems, 1);
+      assert.match(preview.rows[0].problems.join(' '), /no existe en este espacio/);
+      assert.equal(preview.rows[0].areaId, null);
+    }
+    const ownImport = await previewMemberImport(A.actors.admin, {
+      csv: importCsv(`${A.marker} área`),
+      createMissingCompanies: false,
+    });
+    assert.deepEqual(ownImport.rows[0].problems, []);
+    assert.deepEqual(
+      [ownImport.rows[0].areaId, ownImport.rows[0].userTier, ownImport.rows[0].jobTitle],
+      [A.area, 'high', 'Analista'],
+    );
     assert.deepEqual(await fingerprint(B), untouchedB, 'member-areas no cambia nada de B.');
   });
 
