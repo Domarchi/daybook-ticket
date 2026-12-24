@@ -52,7 +52,7 @@ migra a 0021 y carga 5.000 personas ficticias en dos espacios. Al terminar, borr
 
 ```sh
 docker run --rm -d --name daybook-ensayo-0023 -e POSTGRES_PASSWORD=ensayo -p 127.0.0.1:55432:5432 postgres:17
-# Esperar a que acepte conexiones (pg_isready) y luego:
+until docker exec daybook-ensayo-0023 pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
 DAYBOOK_LOCAL_REHEARSAL=0023 DAYBOOK_REHEARSAL_PEOPLE=5000 \
 DATABASE_URL='postgresql://postgres:ensayo@127.0.0.1:55432/postgres?sslmode=disable' \
 node --import tsx scripts/check-evolution-0023-database.mjs
@@ -187,12 +187,17 @@ Con el despliegue de F1 ya en producción:
   navegador, en Herramientas de desarrollo › Red, o con la sesión de la cuenta de cliente de prueba:
 
   ```sh
-  curl -s -H "Cookie: $COOKIE_CLIENTE" https://daybook-ticket.vercel.app/api/workspace | grep -c '"userTier"'
-  # Debe imprimir 0.
+  # La cookie va en un archivo con permisos 600 (no en -H, que la deja visible en ps).
+  install -m 600 /dev/null ~/.cookie-cliente-0023   # pegar dentro la cookie de la cuenta de prueba
+  code=$(curl -s -o ~/ws-0023.json -w '%{http_code}' -b ~/.cookie-cliente-0023 https://daybook-ticket.vercel.app/api/workspace)
+  test "$code" = 200 && grep -q '"viewer"' ~/ws-0023.json && echo "respuesta válida"
+  grep -c '"userTier"' ~/ws-0023.json   # Debe imprimir 0; solo vale si antes imprimió «respuesta válida».
+  rm -f ~/.cookie-cliente-0023 ~/ws-0023.json
   ```
 
   `COOKIE_CLIENTE` vive solo en la terminal del responsable; no se guarda ni se comparte.
-- [ ] **Crear un área:** como administración, en el directorio, crear «Área de prueba 0023» y comprobar que aparece.
+- [ ] **Crear un área:** como administración, en el espacio de Servicios Daybook (del dueño, nunca en el de un
+  cliente), crear «Área de prueba 0023» y comprobar que aparece.
   Después, archivarla. No hay borrado de áreas, así que queda archivada.
 - [ ] **Salud y registros** de Vercel sin errores nuevos durante la primera hora.
 

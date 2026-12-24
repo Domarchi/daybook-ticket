@@ -181,18 +181,17 @@ async function cloneEmpty(destination) {
           [tables],
         )
       ).rows;
-    // Migration 0023 (members_area_owner → memberAreas) is applied before the F1 code adds memberAreas to the backup
-    // format. Until then the clone carries that table empty, so it keeps every foreign key of the real schema.
+    // F1 put memberAreas in the backup format (m-6, Strange operador 0023): no backup table may reference a table
+    // outside it any more.
     const referenced = [
       ...new Set((await foreignKeys(BACKUP_TABLES)).map(row => row.referenced).filter(t => !BACKUP_TABLES.includes(t))),
     ];
-    assert.ok(
-      referenced.every(table => table === 'memberAreas'),
+    assert.deepEqual(
+      referenced,
+      [],
       `Backup tables reference tables outside the backup format: ${referenced.join(', ')}`,
     );
-    for (const table of referenced)
-      await tx.query(`CREATE TABLE "${destination}"."${table}" (LIKE public."${table}" INCLUDING ALL)`);
-    const constraints = await foreignKeys([...BACKUP_TABLES, ...referenced]);
+    const constraints = await foreignKeys(BACKUP_TABLES);
     for (const constraint of constraints)
       await tx.query(
         `ALTER TABLE "${destination}"."${constraint.table_name}" ADD CONSTRAINT "${constraint.conname}" ${constraint.definition.replaceAll('REFERENCES public.', `REFERENCES "${destination}".`)}`,
