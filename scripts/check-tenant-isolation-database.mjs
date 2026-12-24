@@ -120,7 +120,8 @@ import {
 import { getServicePolicy, listServicePolicies } from '../lib/service-policies.ts';
 import { getEscalationPolicy } from '../lib/escalations.ts';
 import { getSecurityHealth, listSecurityAudit } from '../lib/security.ts';
-import { readAccessRequests } from '../lib/access-requests.ts';
+import { decideAccessRequests, pullApprovedInvitations, readAccessRequests } from '../lib/access-requests.ts';
+import { filterDirectory } from '../lib/access-directory.ts';
 import { previewUnclassified } from '../lib/ticket-backfill.ts';
 import { getMailStatus, listNotifications } from '../lib/mail.ts';
 import { getNotificationConfig } from '../lib/notification-config.ts';
@@ -1227,6 +1228,214 @@ try {
       await pool.query('UPDATE members SET "jobTitle"=NULL,"userTier"=\'normal\',"areaId"=NULL WHERE id=$1', [target]);
     }
     assert.deepEqual(await fingerprint(B), untouchedB, 'member-attributes-audit no cambia nada de B.');
+  });
+
+  await isolationCase('member-attributes-import-and-requests', async () => {
+    // m-9 (revisión F1 r1): the SPEC acceptance «importar 20 usuarios y verlos filtrados», through the real import and
+    // the real list of /api/workspace, filtered as «Directorio de accesos» does (filterDirectory) and by SQL; then the
+    // job title an access request carried, pre-filled on approval, by both paths (typed email and form pickup).
+    const tag = `IMP${run.slice(0, 8).toUpperCase()}`;
+    const header = 'Nombre;Correo;Empresa;Celular;ID del equipo;Tipo de equipo;N° de serie;Cargo;Área;Categoría';
+    const emails = Array.from({ length: 20 }, (_, index) => `importada-${index + 1}-${run}@example.test`);
+    const requestEmails = [1, 2, 3].map(n => `solicitud-${n}-${run}@example.test`);
+    const requestIds = [];
+    let second = null;
+    try {
+      second = await createMemberArea(A.actors.admin, { name: `${A.marker} área dos` });
+      // 8 people in A's area, 7 in the second one, 5 without; categories Alta, baja, NORMAL and empty (Normal).
+      const plan = emails.map((email, index) => ({
+        email,
+        line: [
+          `Importada ${tag} ${index + 1}`,
+          email,
+          `${A.marker} empresa ${1 + (index % 2)}`,
+          '9 1234 5678',
+          `QA-IMP-${tag}-${index + 1}`,
+          'Mouse',
+          `S-IMP-${tag}-${index + 1}`,
+          `${tag} cargo ${index + 1}`,
+          index < 8 ? `${A.marker} área` : index < 15 ? `${A.marker} área dos` : '',
+          ['Alta', 'baja', 'NORMAL', ''][index % 4],
+        ].join(';'),
+        areaId: index < 8 ? A.area : index < 15 ? second.id : null,
+        userTier: ['high', 'low', 'normal', 'normal'][index % 4],
+        jobTitle: `${tag} cargo ${index + 1}`,
+      }));
+      const csv = [header, ...plan.map(row => row.line)].join('\n');
+      const preview = await previewMemberImport(A.actors.admin, { csv, createMissingCompanies: false });
+      assert.equal(preview.summary.withProblems, 0, JSON.stringify(preview.rows.map(row => row.problems)));
+      const result = await applyMemberImport(A.actors.admin, { csv, createMissingCompanies: false });
+      assert.ok(!('blocked' in result), JSON.stringify(result));
+      assert.equal(result.invitations.length, 20);
+
+      // The list of /api/workspace as A's administrator, filtered as the directory does.
+      const team = await listWorkspaceMembers(A.actors.admin);
+      assert.equal(team.filter(member => emails.includes(member.email)).length, 20);
+      const areaNames = new Map((await listMemberAreas(A.actors.admin)).map(area => [area.id, area.name]));
+      const shown = (list, options) =>
+        filterDirectory(list, { filter: 'client', search: tag, companyNames: new Map(), areaNames, ...options })
+          .map(member => member.email)
+          .sort();
+      const planned = keep =>
+        plan
+          .filter(keep)
+          .map(row => row.email)
+          .sort();
+      const byArea = [
+        [A.area, 8],
+        [second.id, 7],
+        ['none', 5],
+      ];
+      for (const [area, size] of byArea) {
+        const expected = planned(row => (area === 'none' ? !row.areaId : row.areaId === area));
+        assert.equal(expected.length, size);
+        assert.deepEqual(shown(team, { area }), expected, `área ${area}`);
+      }
+      for (const [tier, size] of [
+        ['high', 5],
+        ['low', 5],
+        ['normal', 10],
+      ]) {
+        const expected = planned(row => row.userTier === tier);
+        assert.equal(expected.length, size);
+        assert.deepEqual(shown(team, { tier }), expected, `categoría ${tier}`);
+      }
+      assert.deepEqual(
+        shown(team, { area: A.area, tier: 'high' }),
+        planned(row => row.areaId === A.area && row.userTier === 'high'),
+      );
+      // The search finds a job title and an area by name.
+      assert.deepEqual(
+        filterDirectory(team, { filter: 'all', search: `${tag} cargo 20`, companyNames: new Map(), areaNames }).map(
+          member => member.email,
+        ),
+        [emails[19]],
+      );
+      assert.deepEqual(
+        filterDirectory(team, { filter: 'all', search: `${A.marker} área dos`, companyNames: new Map(), areaNames })
+          .map(member => member.email)
+          .sort(),
+        planned(row => row.areaId === second.id),
+      );
+      // The same by query, straight from members by A's ownerId.
+      const grouped = (
+        await pool.query(
+          `SELECT coalesce("areaId",'none') AS area,"userTier",count(*)::int AS n FROM members
+            WHERE "ownerId"=$1 AND email=ANY($2::text[]) GROUP BY 1,2`,
+          [A.ownerId, emails],
+        )
+      ).rows;
+      const plannedGroups = new Map();
+      for (const row of plan) {
+        const key = `${row.areaId ?? 'none'}:${row.userTier}`;
+        plannedGroups.set(key, (plannedGroups.get(key) ?? 0) + 1);
+      }
+      assert.deepEqual(new Map(grouped.map(row => [`${row.area}:${row.userTier}`, row.n])), plannedGroups);
+      // An agent filters by area, never by category (m-5): the same people of the area, no category anywhere.
+      const agentTeam = await listWorkspaceMembers(A.actors.agent);
+      assert.deepEqual(
+        shown(agentTeam, { area: A.area }),
+        planned(row => row.areaId === A.area),
+      );
+      assert.ok(!hasKeyDeep(agentTeam, 'userTier'));
+      // Nothing of it in B.
+      assert.ok(!(await listWorkspaceMembers(B.actors.admin)).some(member => emails.includes(member.email)));
+
+      // Access requests: R1 without an email (the administrator types one, the invitation is created at once), R2
+      // and R3 with the form's email (approved, then picked up by the form script). R1 and R2 carry a job title with
+      // spaces around it; R3 none.
+      const request = async (name, email, jobTitle) => {
+        const id = randomUUID();
+        await pool.query(
+          `INSERT INTO "accessRequests"(id,"ownerId","organizationId",source,"externalId",name,email,"jobTitle","companyId",status,"createdAt","updatedAt")
+           VALUES($1,$2,$3,'form',$4,$5,$6,$7,$8,'pending',$9,$9)`,
+          [id, A.ownerId, A.organizationId, `qa-f1-${id}`, name, email, jobTitle, A.companies[0], now],
+        );
+        requestIds.push(id);
+        return id;
+      };
+      const requestTitles = [`${tag} jefa de compras`, `${tag} analista de terreno`];
+      const r1 = await request(`Solicitud ${tag} 1`, null, `  ${requestTitles[0]}  `);
+      const r2 = await request(`Solicitud ${tag} 2`, requestEmails[1], ` ${requestTitles[1]}`);
+      const r3 = await request(`Solicitud ${tag} 3`, requestEmails[2], null);
+      const typed = await decideAccessRequests(A.actors.admin, {
+        decision: 'ticket',
+        items: [{ id: r1, companyId: null, email: requestEmails[0] }],
+      });
+      assert.equal(typed.invitation?.email, requestEmails[0]);
+      const approved = await decideAccessRequests(A.actors.admin, {
+        decision: 'ticket',
+        items: [
+          { id: r2, companyId: null, email: null },
+          { id: r3, companyId: null, email: null },
+        ],
+      });
+      assert.equal(approved.approved, 2);
+      const pulled = await pullApprovedInvitations(
+        { ownerId: A.ownerId, organizationId: A.organizationId, mode: 'on', connectedBy: A.actors.admin.member.id },
+        10,
+      );
+      assert.deepEqual(
+        pulled.invitations
+          .map(item => item.email)
+          .filter(email => requestEmails.includes(email))
+          .sort(),
+        [requestEmails[1], requestEmails[2]].sort(),
+      );
+      const invited = (
+        await pool.query(
+          'SELECT id,email,"jobTitle","userTier","areaId" FROM members WHERE "ownerId"=$1 AND email=ANY($2::text[]) ORDER BY email',
+          [A.ownerId, requestEmails],
+        )
+      ).rows;
+      // The job title, trimmed; the category and the area stay the defaults.
+      assert.deepEqual(
+        invited.map(row => [row.email, row.jobTitle, row.userTier, row.areaId]),
+        [
+          [requestEmails[0], requestTitles[0], 'normal', null],
+          [requestEmails[1], requestTitles[1], 'normal', null],
+          [requestEmails[2], null, 'normal', null],
+        ],
+      );
+      const requests = (
+        await pool.query(
+          'SELECT id,status,"memberId" FROM "accessRequests" WHERE id=ANY($1::text[]) AND "ownerId"=$2',
+          [requestIds, A.ownerId],
+        )
+      ).rows;
+      assert.ok(requests.every(row => row.status === 'invited' && invited.some(member => member.id === row.memberId)));
+      // The pre-filled title is audited as «changed» only (I-1); without a title, no detail at all.
+      const detailOf = async memberId =>
+        (
+          await pool.query(
+            `SELECT "detailJson" FROM "securityAudit" WHERE "ownerId"=$1 AND "targetId"=$2 AND "detailJson" IS NOT NULL`,
+            [A.ownerId, memberId],
+          )
+        ).rows.map(row => JSON.parse(row.detailJson));
+      for (const member of invited.slice(0, 2))
+        assert.deepEqual(await detailOf(member.id), [{ attributes: { jobTitle: { changed: true } } }]);
+      assert.deepEqual(await detailOf(invited[2].id), []);
+      const auditText = (
+        await pool.query('SELECT row_to_json(a)::text AS text FROM "securityAudit" a WHERE a."ownerId"=$1', [A.ownerId])
+      ).rows.map(row => row.text);
+      for (const title of [...requestTitles, `${tag} cargo`])
+        assert.ok(!auditText.some(text => text.includes(title)), `La auditoría guarda el cargo «${title}».`);
+    } finally {
+      if (requestIds.length)
+        await pool.query('DELETE FROM "accessRequests" WHERE id=ANY($1::text[]) AND "ownerId"=$2', [
+          requestIds,
+          A.ownerId,
+        ]);
+      const created = (
+        await pool.query('SELECT id FROM members WHERE "ownerId"=$1 AND email=ANY($2::text[])', [
+          A.ownerId,
+          [...emails, ...requestEmails],
+        ])
+      ).rows.map(row => row.id);
+      await removeImportedMembers(created);
+      if (second) await pool.query('DELETE FROM "memberAreas" WHERE id=$1 AND "ownerId"=$2', [second.id, A.ownerId]);
+    }
+    assert.deepEqual(await fingerprint(B), untouchedB, 'member-attributes-import-and-requests no cambia nada de B.');
   });
 
   await isolationCase('articles', async () => {
