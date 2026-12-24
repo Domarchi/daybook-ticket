@@ -30,7 +30,7 @@ Daybook Ticket atiende a muchas empresas en una sola base de datos. Este documen
 
 Heurística, no un parser SQL (`scripts/tenant-sql-scan.ts`):
 
-- **Tablas con inquilino:** las de `db/schema.ts` y `db/auth-schema.ts` que declaran `ownerId` (hoy 76, con `invitations` del esquema de auth; quedan fuera `inboundMailJobFiles`, `userPreferences` y las de identidad global: `authUser`, `authSession`, `twoFactor`…).
+- **Tablas con inquilino:** las de `db/schema.ts` y `db/auth-schema.ts` que declaran `ownerId` (hoy 77, con `memberAreas` de F1 y `invitations` del esquema de auth; quedan fuera `inboundMailJobFiles`, `userPreferences` y las de identidad global: `authUser`, `authSession`, `twoFactor`…).
 - **Archivos:** `lib/**/*.{ts,tsx}` y `app/**/*.{ts,tsx}`, sin `*.test.ts(x)` ni `*.d.ts`. Desde la ronda 2 (I-4) entran las páginas y los componentes de servidor de `app/`, no solo `app/api/**/route.ts`: un panel nuevo que consulte la base desde un `.tsx` se revisa igual. Hoy el único SQL fuera de `lib/` y de las rutas es el de la portada `app/page.tsx` (membresías activas por `userId`, identidad global), que figura como excepción.
 - **Sentencias:** literales de texto (`'…'`, `"…"`, `` `…` ``, sin comentarios) que empiezan por `SELECT`, `WITH`, `UPDATE`, `DELETE` o `INSERT`. Cada `${…}` es opaco.
 - **Filtro reconocido:** `"ownerId"` (o `"organizationId"`, que es 1:1 con `ownerId` por `organizations_owner`) comparado con `$n`, `ANY($n)`, `IN ($n…)` o un valor interpolado; o un `${x.sql}` cuyo `x` sale de `ticketAccessSql`, `ticketReadScope` o `alertScope`; o un `${where}` definido en el mismo archivo con uno de esos filtros. `a."ownerId"=b."ownerId"` solo une tablas y **no** cuenta; `"ownerId"<>$1` tampoco.
@@ -87,6 +87,17 @@ Una lectura nueva que pueda alcanzar un cliente no debe copiar estas sentencias.
 **Interfaz y cambio de cuenta.** «Mensual» y «Mi desempeño» piden por una sola cola (`lib/request-lane.ts`, `scripts/request-lane.test.ts`). Una respuesta solo llega a la vista que la pidió. Al cambiar de cuenta, la vista se vuelve a montar y lo que estaba en curso se descarta: nunca se entrega a la vista de la otra cuenta.
 
 **E2E** (`e2e/tests/desk.spec.ts`, «an agent sees «Mi desempeño» with only their own row»). Un agente con cuenta propia y actividad sembrada (una respuesta y una resolución) ve solo su fila. Al pedir por la API la fila del owner recibe la suya, con exactamente lo sembrado, y `metrics/agents` le responde 403. Al terminar se borra la actividad sembrada. El agente queda revocado, no borrado: la activación crea una identidad global (`authUser`) y otras filas que apuntan al miembro sin borrado en cascada.
+
+## Áreas, cargo y categoría de los usuarios (F1)
+
+La migración 0023 agrega a `members` la categoría (`userTier`: low, normal o high; Normal por defecto), el cargo (`jobTitle`, texto libre de hasta 160) y el área (`areaId`), y la tabla `memberAreas` (catálogo por espacio, con `ownerId`). Solo un admin u owner los fija, y solo en cuentas `client`.
+
+- **Base.** La FK compuesta `members_area_owner` (`members(areaId, ownerId)` → `memberAreas(id, ownerId)`) rechaza en la propia base un área de otro espacio. Es `NOT VALID`, pero se aplica a toda escritura nueva.
+- **API.** `areas` y `areas/[id]` son `workspace(['member-areas'])`; `members` y `members/[id]` suman ese caso. El área se lee por `ownerId` con FOR SHARE antes de escribir (`lockMemberArea`, en `lib/member-areas.ts`): asignar un área de B o una desconocida es 400, y cambiar un área de B (PATCH de `areas/[id]`) es 404. La importación CSV busca solo entre las áreas activas del espacio y, al aplicar, las bloquea con FOR SHARE.
+- **Caso `member-areas`.** El admin de A ve solo sus áreas; un cliente, solo la suya. El área de B da 404 al cambiarla y la FK la rechaza (23503). Un PATCH de B sobre una persona de A es 404, y un área de B o una archivada es 400. El personal con cargo es 400. Importar con un área de B o una archivada da una fila inválida. Como control positivo, el área de A se guarda y la auditoría registra el valor anterior y el nuevo. B queda intacto.
+- **Canario.** `listWorkspaceMembers` y `listMemberAreas` se comparan por valor exacto. Para cada cliente, ninguna de las lecturas del canario contiene la clave `userTier` en ningún nivel (`hasKeyDeep`).
+- **Confidencialidad de la categoría.** `publicMember` (el viewer, el contexto de acceso y toda respuesta que pueda llegar a un cliente) nunca la lleva; `staffMember` la agrega solo en respuestas al personal (`listWorkspaceMembers`, la invitación y el PATCH de members). El alta de ticket responde con `ticketResponse`, una lista permitida de `ticketColumns`. `scripts/member-confidentiality.test.ts` recorre las claves de esas respuestas.
+- **Hueco conocido.** El PATCH de tickets (`lib/ticket-mutations.ts`, `RETURNING *`) responde solo al personal y hoy no lleva nada de `members`; si F2 agrega una columna derivada de la categoría a `tickets`, esa respuesta debe pasar por `ticketResponse`.
 
 ## Cómo agregar un caso al manifiesto
 

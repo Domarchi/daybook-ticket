@@ -943,6 +943,30 @@ test('F6: the metrics cases and their exception to the ticket scope are written 
     );
 });
 
+test('F1: the areas, the user attributes and the confidentiality of the category are written down', () => {
+  const doc = readFileSync(join(root, 'docs', 'AISLAMIENTO.md'), 'utf8');
+  assert.match(doc, /declaran `ownerId` \(hoy 77,/);
+  const section = doc.split(/^## Áreas, cargo y categoría de los usuarios \(F1\)$/m)[1]?.split(/^## /m)[0] ?? '';
+  assert.ok(section, 'Falta la sección «## Áreas, cargo y categoría de los usuarios (F1)» en docs/AISLAMIENTO.md');
+  for (const item of [
+    '`memberAreas`',
+    '`members_area_owner`',
+    '`member-areas`',
+    '`listMemberAreas`',
+    '`listWorkspaceMembers`',
+    '`userTier`',
+    '`publicMember`',
+    '`staffMember`',
+    '`hasKeyDeep`',
+    '`ticketResponse`',
+    'FOR SHARE',
+  ])
+    assert.ok(section.includes(item), `La sección F1 no registra: ${item}`);
+  const manifest = readFileSync(join(root, 'scripts', 'tenant-isolation-manifest.ts'), 'utf8');
+  for (const entry of ["areas: workspace(['member-areas'])", "'areas/[id]': workspace(['member-areas'])"])
+    assert.ok(manifest.includes(entry), `el manifiesto ya no dice ${entry}; corrige docs/AISLAMIENTO.md`);
+});
+
 test('F0c: what F0b leaves pending is written down, with an owner (I-6, revisión F0b r1)', () => {
   const doc = readFileSync(join(root, 'docs', 'AISLAMIENTO.md'), 'utf8');
   const section = doc.split(/^## F0c \(pendiente\)$/m)[1]?.split(/^## /m)[0] ?? '';

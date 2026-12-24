@@ -4,6 +4,7 @@ import { availableSettingsSections, resolveSettingsSection, SETTINGS_SECTION_LAB
 import { currentWorkspaceId } from '@/lib/workspace-client';
 import { type Workspace } from '../../lib/types';
 import { MailPanel } from '../access-panel';
+import { MemberAreasPanel } from '../member-areas-panel';
 import { AutomaticBackupPanel } from '../automatic-backup-panel';
 import { BackupPanel } from '../backup-panel';
 import { EmailInboundPanel } from '../email-inbound';
@@ -66,12 +67,16 @@ export function SettingsView({
       )}
       <div className="settings-section-body" key={section}>
         {section === 'general' && (
-          <SettingsForm
-            settings={data.settings}
-            members={data.members}
-            busy={busy}
-            onSave={s => run(() => request('/api/settings', 'PATCH', s), 'Configuración guardada')}
-          />
+          <>
+            <SettingsForm
+              settings={data.settings}
+              members={data.members}
+              busy={busy}
+              onSave={s => run(() => request('/api/settings', 'PATCH', s), 'Configuración guardada')}
+            />
+            {/* F1: the area catalog of the user accounts, a block of its own. */}
+            <MemberAreasPanel areas={data.areas ?? []} busy={busy} run={run} />
+          </>
         )}
         {section === 'brand' && (
           <BrandPanel

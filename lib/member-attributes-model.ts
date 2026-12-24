@@ -65,6 +65,23 @@ export const patchAreaSchema = z
   .strict()
   .refine(value => value.name !== undefined || value.archived !== undefined, 'No hay cambios para guardar.');
 
+/** The category is the administration's: only an owner or an admin sees it, filters by it and sets it (screens). */
+export function canSetUserTier(role: string | undefined): boolean {
+  return role === 'owner' || role === 'admin';
+}
+
+/**
+ * What «Crear invitación» sends of a user account: the job title and the area (empty is none; the server stores
+ * null) and, for the administration only, the category.
+ */
+export function inviteAttributeBody(form: Pick<FormData, 'get'>, canSetTier: boolean) {
+  return {
+    jobTitle: String(form.get('jobTitle') ?? ''),
+    areaId: String(form.get('areaId') ?? ''),
+    ...(canSetTier ? { userTier: form.get('userTier') || 'normal' } : {}),
+  };
+}
+
 export const STAFF_ATTRIBUTES_PROBLEM =
   'La categoría, el cargo y el área corresponden solo a cuentas de usuario (cliente). Quítalos o cambia el rol.';
 

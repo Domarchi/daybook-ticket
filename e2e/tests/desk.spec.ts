@@ -2916,6 +2916,128 @@ test.describe('the support desk', () => {
     }
   });
 
+  test('F1: the admin creates an area, invites a user with job title, area and category Alta, finds her by area, and she never sees the category', async ({
+    page,
+    browser,
+  }, testInfo) => {
+    test.slow();
+    const AREA = 'Finanzas F1',
+      EMAIL = 'fernanda.area@example.test',
+      JOB = 'Jefa de finanzas';
+    const capture = (target: Page, name: string, fullPage = false) =>
+      target.screenshot({ path: testInfo.outputPath(name), fullPage });
+    // Inviting people is a sensitive action: the owner confirms the password first (it lasts five minutes).
+    await page.goto('/security');
+    await page.getByLabel('Contraseña actual').fill(readRunState().password);
+    await page.getByRole('button', { name: 'Verificar contraseña' }).click();
+    await expect(page.getByText('Contraseña verificada para esta sesión.')).toBeVisible();
+
+    // Ajustes del espacio › General: the areas have a block of their own.
+    await page.goto('/?view=settings');
+    const areas = page.getByRole('region', { name: 'Áreas de los usuarios' });
+    await expect(areas).toBeVisible();
+    await areas.getByLabel('Nombre del área').fill(AREA);
+    await areas.getByRole('button', { name: 'Agregar área' }).click();
+    await expect(page.getByText('Área creada')).toBeVisible();
+    const catalog = areas.getByRole('list', { name: 'Áreas del espacio' });
+    await expect(catalog.getByText(AREA, { exact: true })).toBeVisible();
+    await expectNoSeriousViolations(page, 'Áreas de los usuarios');
+    await areas.scrollIntoViewIfNeeded();
+    await areas.screenshot({ path: testInfo.outputPath('areas-claro.png') });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(areas.getByLabel('Nombre del área')).toHaveCSS('background-color', 'rgb(16, 16, 16)');
+    await areas.screenshot({ path: testInfo.outputPath('areas-oscuro.png') });
+    await page.emulateMedia({ colorScheme: 'light' });
+
+    // The invitation: job title, area and category, in their own group of a user account.
+    await page.goto('/?view=team');
+    await expect(page.getByRole('heading', { name: 'Equipo y clientes', level: 1 })).toBeVisible();
+    await page.getByRole('button', { name: 'Invitar persona' }).click();
+    const form = page.locator('.access-invite form');
+    await form.getByLabel('Nombre', { exact: true }).fill('Fernanda Área');
+    await form.getByLabel('Correo de acceso').fill(EMAIL);
+    await form.getByRole('combobox', { name: /^Empresa/ }).selectOption({ label: 'Constructora Andes' });
+    await form.getByLabel('Celular de contacto').fill('9 8765 4321');
+    await form.getByLabel('ID del equipo').fill('NB-F1-01');
+    await form.getByLabel('Tipo de equipo').selectOption({ label: 'Computador' });
+    await form.getByLabel('N° de serie').fill('F1-SERIE-01');
+    const attributes = form.getByRole('group', { name: 'Cargo, área y categoría' });
+    await attributes.getByLabel('Cargo (opcional)').fill(JOB);
+    await attributes.getByRole('combobox', { name: /^Área/ }).selectOption({ label: AREA });
+    await attributes.getByRole('combobox', { name: /^Categoría/ }).selectOption({ label: 'Alta' });
+    await expectNoSeriousViolations(page, 'Invitar con cargo, área y categoría');
+    await capture(page, 'invitar-atributos-claro.png');
+    await form.getByRole('button', { name: 'Crear invitación' }).click();
+    await expect(page.getByRole('heading', { name: `Invitación para ${EMAIL}` })).toBeVisible();
+    const link = await page.getByRole('textbox', { name: 'Enlace de invitación' }).inputValue();
+    expect(link).toMatch(/^http/);
+
+    // The directory shows the three values, and the area filter leaves only her.
+    const fernanda = page.locator('tbody.access-member').filter({ hasText: EMAIL });
+    await expect(fernanda.locator('td[data-label="Cargo"]')).toHaveText(JOB);
+    await expect(fernanda.locator('td[data-label="Área"]')).toHaveText(AREA);
+    await expect(fernanda.locator('td[data-label="Categoría"]')).toHaveText('Alta');
+    const byArea = page.getByRole('combobox', { name: 'Filtrar personas por área' });
+    await byArea.selectOption({ label: AREA });
+    await expect(page.locator('tbody.access-member')).toHaveCount(1);
+    await expect(fernanda).toBeVisible();
+    await page.getByRole('combobox', { name: 'Filtrar personas por categoría' }).selectOption({ label: 'Baja' });
+    await expect(page.locator('tbody.access-member')).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Filtrar personas por categoría' }).selectOption({ label: 'Alta' });
+    await expect(page.locator('tbody.access-member')).toHaveCount(1);
+    await expectNoSeriousViolations(page, 'Directorio filtrado por área');
+    await capture(page, 'directorio-area-claro.png', true);
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await capture(page, 'directorio-area-oscuro.png', true);
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(fernanda).toBeVisible();
+    await capture(page, 'directorio-area-telefono.png', true);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    // Her edit panel: the category can be changed by the administration only (this is the owner).
+    await fernanda.getByRole('button', { name: 'Editar a Fernanda Área' }).click();
+    await expect(fernanda.getByRole('combobox', { name: 'Categoría de Fernanda Área' })).toHaveValue('high');
+    await expect(fernanda.getByRole('textbox', { name: 'Cargo de Fernanda Área' })).toHaveValue(JOB);
+    await capture(page, 'editar-atributos-claro.png');
+    await fernanda.getByRole('button', { name: 'Cerrar la edición de Fernanda Área' }).click();
+    await byArea.selectOption({ label: 'Todas las áreas' });
+    await page
+      .getByRole('combobox', { name: 'Filtrar personas por categoría' })
+      .selectOption({ label: 'Todas las categorías' });
+
+    // Fernanda, in her own browser: her portal never shows the category, and no answer to her carries it.
+    const userContext = await browser.newContext();
+    const user = await userContext.newPage();
+    try {
+      await user.goto(link);
+      const password = `Fernanda-e2e-${randomUUID()}`;
+      await user.getByLabel('Contraseña', { exact: true }).fill(password);
+      await user.getByLabel('Repite tu contraseña').fill(password);
+      await user.getByRole('button', { name: 'Activar mi cuenta' }).click();
+      await user.waitForURL(url => url.pathname === '/', { timeout: 30_000 });
+      await expect(user.getByRole('region', { name: 'Mis equipos' })).toContainText('NB-F1-01');
+      await expect(user.locator('main')).not.toContainText('Categoría');
+      const answer = await user.request.get('/api/workspace');
+      expect(answer.ok()).toBe(true);
+      const text = await answer.text();
+      expect(text).not.toContain('userTier');
+      const workspace = JSON.parse(text);
+      // Her own job title and area may reach her; the list of people does not.
+      expect(workspace.viewer.jobTitle).toBe(JOB);
+      expect(workspace.areas).toEqual([{ id: workspace.viewer.areaId, name: AREA }]);
+      expect(workspace.members).toEqual([]);
+      await capture(user, 'portal-sin-categoria-claro.png', true);
+      await user.emulateMedia({ colorScheme: 'dark' });
+      await capture(user, 'portal-sin-categoria-oscuro.png', true);
+      await user.emulateMedia({ colorScheme: 'light' });
+      await user.setViewportSize({ width: 390, height: 844 });
+      await expect(user.locator('main')).not.toContainText('Categoría');
+      await capture(user, 'portal-sin-categoria-telefono.png', true);
+    } finally {
+      await userContext.close();
+    }
+  });
+
   test.describe('dark mode', () => {
     test.use({ colorScheme: 'dark' });
     test('the inbox and an open ticket pass the accessibility gate in dark mode', async ({ page }) => {
