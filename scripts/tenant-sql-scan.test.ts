@@ -264,7 +264,16 @@ test('every SQL statement on a table with ownerId filters by it, or is a frozen 
 });
 
 test('the scan is not empty: it sees the schema tables and hundreds of real statements', () => {
-  for (const table of ['tickets', 'messages', 'attachments', 'members', 'customerCompanies', 'controlCampaigns'])
+  // memberAreas (F1, migration 0023) is a tenant table: every read and write of it must filter by "ownerId".
+  for (const table of [
+    'tickets',
+    'messages',
+    'attachments',
+    'members',
+    'customerCompanies',
+    'controlCampaigns',
+    'memberAreas',
+  ])
     assert.ok(tables.has(table), table);
   // db/auth-schema.ts is read too: `invitations` carries ownerId (I-1 de la revisión F0b r1).
   assert.ok(tables.has('invitations'), 'invitations');

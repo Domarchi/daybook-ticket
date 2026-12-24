@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BACKUP_TABLES, BACKUP_TABLE_PROFILES, compatibleBackupColumns } from '../lib/backup-format';
+import {
+  BACKUP_TABLES,
+  BACKUP_TABLE_PROFILES,
+  PRE_AREAS_BACKUP_TABLES,
+  compatibleBackupColumns,
+} from '../lib/backup-format';
 import { BUSINESS_EXPORT_TABLES } from '../lib/business-export';
 
 const before0016 = ['id', 'ownerId', 'companyId', 'name', 'category', 'vendor', 'model', 'serial', 'siteId'];
@@ -21,10 +26,11 @@ test('ticketFulfillment is backed up and restored after tickets, members and equ
   assert.equal(tables.at(-1), 'workspaceProfiles', 'quota limits are restored after every existing row');
   for (const before of ['tickets', 'members', 'customerAssets'])
     assert.ok(tables.indexOf(before) < tables.indexOf('ticketFulfillment'), `${before} is restored first`);
-  // Backups taken before this change have one table less and must still be accepted.
+  // Backups taken before this change have one table less and must still be accepted. (Since 0023 the current profile
+  // also has memberAreas, so the pre-F6-B2 profile is two tables shorter than the current one.)
   assert.ok(
     BACKUP_TABLE_PROFILES.some(
-      profile => profile.length === BACKUP_TABLES.length - 1 && !profile.includes('ticketFulfillment'),
+      profile => profile.length === PRE_AREAS_BACKUP_TABLES.length - 1 && !profile.includes('ticketFulfillment'),
     ),
   );
   assert.ok((BUSINESS_EXPORT_TABLES as readonly string[]).includes('ticketFulfillment'));

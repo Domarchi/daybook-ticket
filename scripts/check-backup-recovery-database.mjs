@@ -8,6 +8,7 @@ import { symmetricEncrypt } from 'better-auth/crypto';
 import { Database } from '../db/database.ts';
 import {
   BACKUP_TABLES,
+  PRE_AREAS_BACKUP_TABLES,
   RELIABILITY_BACKUP_TABLES,
   ADDED_BACKUP_COLUMNS,
   canonicalBackupRows,
@@ -55,6 +56,7 @@ const ownerId = `qa-backup-${randomUUID()}`,
 const owner = randomUUID(),
   client = randomUUID(),
   company = randomUUID(),
+  area = randomUUID(),
   authIds = [randomUUID(), randomUUID()];
 const invited = randomUUID(),
   invitationToken = randomBytes(32).toString('hex');
@@ -73,7 +75,9 @@ const bearerCredentials = {
   refreshTokenExpiresAt: '2099-01-01 00:00:00+00',
 };
 const schema = `daybook_restore_qa_${randomBytes(8).toString('hex')}`,
-  failedSchema = `daybook_restore_qa_${randomBytes(8).toString('hex')}`;
+  failedSchema = `daybook_restore_qa_${randomBytes(8).toString('hex')}`,
+  // F1: a copy taken before migration 0023 (no memberAreas, no category, job title or area) restores here.
+  preAreasSchema = `daybook_restore_qa_${randomBytes(8).toString('hex')}`;
 const fileMap = new Map(),
   restoredFiles = new Map();
 let knowledgeFixture;
@@ -283,6 +287,16 @@ try {
   await pool.query(
     'INSERT INTO members (id,"organizationId","ownerId",email,name,role,status,"createdAt","updatedAt") VALUES ($1,$2,$2,$3,\'Invitación ficticia QA\',\'client\',\'invited\',$4,$4)',
     [invited, ownerId, `${invited}@example.test`, now],
+  );
+  // F1 (0023): an area and the client's category, job title and area. The area must be restored before the member
+  // (composite foreign key members(areaId, ownerId) → memberAreas(id, ownerId)).
+  await pool.query(
+    'INSERT INTO "memberAreas" (id,"ownerId",name,archived,version,"createdAt","updatedAt") VALUES ($1,$2,\'Área ficticia QA\',false,0,$3,$3)',
+    [area, ownerId, now],
+  );
+  await pool.query(
+    'UPDATE members SET "userTier"=\'high\',"jobTitle"=\'Cargo ficticio QA\',"areaId"=$1 WHERE id=$2 AND "ownerId"=$3',
+    [area, client, ownerId],
   );
   await pool.query(
     'INSERT INTO invitations ("memberId","ownerId","tokenHash","expiresAt","createdAt") VALUES ($1,$2,$3,$4,$5)',
@@ -634,6 +648,17 @@ try {
       'Tarea ficticia recuperable',
     );
   assert.equal(archive.tables.find(table => table.name === 'userPreferences').rows[0].theme, 'dark');
+  // F1: the archive carries the area catalog and each person's category, job title and area.
+  assert.deepEqual(
+    archive.tables.find(table => table.name === 'memberAreas').rows.map(row => [row.id, row.name, row.archived]),
+    [[area, 'Área ficticia QA', false]],
+  );
+  assert.deepEqual(
+    (({ userTier, jobTitle, areaId }) => ({ userTier, jobTitle, areaId }))(
+      archive.tables.find(table => table.name === 'members').rows.find(row => row.id === client),
+    ),
+    { userTier: 'high', jobTitle: 'Cargo ficticio QA', areaId: area },
+  );
   assert.equal(archive.tables.find(table => table.name === 'ticketFollowers').rows.length, 1);
   if (knowledgeFixture) {
     assert.equal(archive.tables.find(table => table.name === 'knowledgeArticleRevisions').rows.length, 2);
@@ -795,6 +820,11 @@ try {
   }
   assert.equal(result.restored, true);
   assert.equal(result.fingerprints.length, BACKUP_TABLES.length);
+  assert.deepEqual(
+    (await pool.query(`SELECT "userTier","jobTitle","areaId" FROM "${schema}".members WHERE id=$1`, [client])).rows[0],
+    { userTier: 'high', jobTitle: 'Cargo ficticio QA', areaId: area },
+    'The category, job title and area come back with the area they point at.',
+  );
   assert.equal(result.files, expectedFiles);
   assert.equal(result.temporaryCredentialsRestored, false);
   if (quotaMigration) {
@@ -1052,6 +1082,52 @@ try {
     expectedTickets,
   );
   await assertTemporaryCredentialsNotRestored(failedSchema);
+  // F1 (0023): a copy taken before the migration has no memberAreas table and no category, job title or area in
+  // members (nor the audit's detailJson). It still validates and restores into the migrated schema, every person
+  // comes back «normal» without job title or area, and every table keeps its original fingerprint.
+  const preAreas = structuredClone(recovered);
+  preAreas.tables = preAreas.tables.filter(table => table.name !== 'memberAreas');
+  for (const [name, omitted] of [
+    ['members', ['userTier', 'jobTitle', 'areaId']],
+    ['securityAudit', ['detailJson']],
+  ]) {
+    const table = preAreas.tables.find(item => item.name === name);
+    assert.ok(table, name);
+    assert.ok(
+      omitted.every(column => (ADDED_BACKUP_COLUMNS[name] ?? []).includes(column)),
+      name,
+    );
+    table.columns = table.columns.filter(column => !omitted.includes(column));
+    table.rows = table.rows.map(row => Object.fromEntries(table.columns.map(column => [column, row[column]])));
+    table.sha256 = sha256(canonicalBackupRows(table.rows));
+  }
+  assert.deepEqual(
+    preAreas.tables.map(table => table.name),
+    [...PRE_AREAS_BACKUP_TABLES],
+  );
+  validateBackup(preAreas);
+  await cloneEmpty(preAreasSchema);
+  const preAreasResult = await restoreWorkspaceBackup(preAreas, database, fakeStorage(new Map()), {
+    environment: 'qa',
+    schema: preAreasSchema,
+    authSecret: fixtureAuthSecret,
+  });
+  assert.equal(preAreasResult.restored, true);
+  assert.equal(preAreasResult.fingerprints.length, PRE_AREAS_BACKUP_TABLES.length);
+  assert.equal((await pool.query(`SELECT count(*)::int AS n FROM "${preAreasSchema}"."memberAreas"`)).rows[0].n, 0);
+  const preAreasMembers = (
+    await pool.query(`SELECT id,"userTier","jobTitle","areaId" FROM "${preAreasSchema}".members ORDER BY id`)
+  ).rows;
+  assert.equal(preAreasMembers.length, 3);
+  for (const row of preAreasMembers)
+    assert.deepEqual(
+      { userTier: row.userTier, jobTitle: row.jobTitle, areaId: row.areaId },
+      { userTier: 'normal', jobTitle: null, areaId: null },
+    );
+  assert.equal(
+    (await pool.query(`SELECT count(*)::int AS n FROM "${preAreasSchema}".tickets`)).rows[0].n,
+    expectedTickets,
+  );
   console.log(
     JSON.stringify({
       result: 'PASS',
@@ -1089,6 +1165,8 @@ try {
           : []),
         'corrupt-file-rollback',
         'uncertain-commit-keeps-files',
+        'areas-restored-before-members',
+        'pre-0023-backup-restores-with-defaults',
       ],
       externalEmailRequests: 0,
     }),
@@ -1104,7 +1182,8 @@ try {
     }
   }
   // Test-owned isolated schemas only. No existing schema/table is dropped.
-  for (const destination of [schema, failedSchema]) await pool.query(`DROP SCHEMA IF EXISTS "${destination}" CASCADE`);
+  for (const destination of [schema, failedSchema, preAreasSchema])
+    await pool.query(`DROP SCHEMA IF EXISTS "${destination}" CASCADE`);
   if (BACKUP_TABLES.includes('securityAudit'))
     assert.equal(
       (await pool.query('SELECT count(*)::int AS n FROM \"securityAudit\" WHERE \"ownerId\"=$1', [ownerId])).rows[0].n,
@@ -1133,7 +1212,7 @@ try {
   assert.equal(
     (
       await pool.query('SELECT count(*)::int AS n FROM pg_namespace WHERE nspname=ANY($1::text[])', [
-        [schema, failedSchema],
+        [schema, failedSchema, preAreasSchema],
       ])
     ).rows[0].n,
     0,

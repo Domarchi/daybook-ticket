@@ -57,8 +57,10 @@ export async function eraseMemberInTransaction(
     previousEmail = member.email.toLowerCase(),
     userId = member.userId;
 
+  // F1: the job title and area are personal data too, and the category goes back to the default.
   await tx.query(
-    `UPDATE members SET status='revoked', name=$1, email=$2, phone=NULL, "phoneConfirmedAt"=NULL, "userId"=NULL, "updatedAt"=$3
+    `UPDATE members SET status='revoked', name=$1, email=$2, phone=NULL, "phoneConfirmedAt"=NULL, "userId"=NULL, "updatedAt"=$3,
+      "userTier"='normal', "jobTitle"=NULL, "areaId"=NULL
       WHERE id=$4 AND "ownerId"=$5`,
     [ERASED_NAME, email, now, member.id, owner],
   );

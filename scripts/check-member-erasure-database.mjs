@@ -127,8 +127,23 @@ try {
     [randomUUID(), main.ownerId, main.org, randomUUID(), rosa.email.toUpperCase(), rosa.memberId, now],
   );
 
+  // F1 (0023): her category, job title and area, in an area of this workspace that stays in the catalog.
+  const area = randomUUID();
+  await client.query(
+    'INSERT INTO "memberAreas"(id,"ownerId",name,archived,version,"createdAt","updatedAt") VALUES($1,$2,\'QA Finanzas\',false,0,$3,$3)',
+    [area, main.ownerId, now],
+  );
+  await client.query(
+    'UPDATE members SET "userTier"=\'high\',"jobTitle"=\'Jefa de finanzas\',"areaId"=$1 WHERE id=$2 AND "ownerId"=$3',
+    [area, rosa.memberId, main.ownerId],
+  );
+
   // Somebody else's data must not move.
   const pedro = await person(main, 'client', 'pedro');
+  await client.query(
+    'UPDATE members SET "userTier"=\'low\',"jobTitle"=\'Analista\',"areaId"=$1 WHERE id=$2 AND "ownerId"=$3',
+    [area, pedro.memberId, main.ownerId],
+  );
 
   // Limits: the owner and oneself cannot be erased; the confirmation is the route's job.
   await assert.rejects(eraseMemberInTransaction(client, main.access, main.access.member.id), /propietaria/);
@@ -143,6 +158,17 @@ try {
     { name: member.name, email: member.email, phone: member.phone, userId: member.userId, status: member.status },
     { name: ERASED_NAME, email: erasedEmail(rosa.memberId), phone: null, userId: null, status: 'revoked' },
   );
+  // F1: job title and area cleared, category back to the default; the area itself and Pedro's attributes stay.
+  assert.deepEqual(
+    { userTier: member.userTier, jobTitle: member.jobTitle, areaId: member.areaId },
+    { userTier: 'normal', jobTitle: null, areaId: null },
+  );
+  assert.equal((await one('SELECT count(*)::int AS n FROM "memberAreas" WHERE id=$1', [area])).n, 1);
+  assert.deepEqual(await one('SELECT "userTier","jobTitle","areaId" FROM members WHERE id=$1', [pedro.memberId]), {
+    userTier: 'low',
+    jobTitle: 'Analista',
+    areaId: area,
+  });
   const ticket = await one('SELECT * FROM tickets WHERE id=$1', [ticketId]);
   assert.equal(ticket.requesterName, ERASED_NAME);
   assert.equal(ticket.requesterEmail, erasedEmail(rosa.memberId));
