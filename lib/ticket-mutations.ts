@@ -42,7 +42,25 @@ export async function lockAccess(tx: PoolClient, access: AccessContext): Promise
     'SELECT * FROM members WHERE id=$1 AND "ownerId"=$2 AND "organizationId"=$3 AND status=\'active\' AND "userId"=$4 FOR NO KEY UPDATE',
     [access.member.id, access.ownerId, access.organizationId, access.userId],
   );
-  const row = rows[0] as MemberRecord | undefined;
+  return confirmedAccess(tx, access, rows[0] as MemberRecord | undefined);
+}
+/**
+ * The same re-read as lockAccess for a READ ONLY snapshot (lib/metrics-snapshot.ts): no row lock and no advisory lock,
+ * so no writer waits on it (PostgreSQL also refuses FOR NO KEY UPDATE in a read-only transaction). The membership,
+ * workspace and session it checks are those of the snapshot, the same one every later read of the transaction sees.
+ */
+export async function snapshotAccess(tx: PoolClient, access: AccessContext): Promise<AccessContext> {
+  const { rows } = await tx.query(
+    'SELECT * FROM members WHERE id=$1 AND "ownerId"=$2 AND "organizationId"=$3 AND status=\'active\' AND "userId"=$4',
+    [access.member.id, access.ownerId, access.organizationId, access.userId],
+  );
+  return confirmedAccess(tx, access, rows[0] as MemberRecord | undefined);
+}
+async function confirmedAccess(
+  tx: PoolClient,
+  access: AccessContext,
+  row: MemberRecord | undefined,
+): Promise<AccessContext> {
   if (!row) throw new ApiError(403, 'Tu acceso cambió. Inicia sesión nuevamente.');
   const fresh = { ...access, role: row.role, member: publicMember({ ...row, hasAccount: true }) };
   if (access.organizationId !== 'daybook') await assertWorkspaceOperational(access.ownerId, tx, access.workspaceSetup);

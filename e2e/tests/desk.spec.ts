@@ -4,6 +4,7 @@ import { readRunState } from '../support/state';
 import { todayIn } from '../../lib/fulfillment-model';
 import { ticketNumber } from '../../lib/ticket-number';
 import { calculateTicketDueAt, readServicePolicySnapshot } from '../../lib/sla-policy';
+import { productionTicketSql } from '../../lib/test-data';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
@@ -21,6 +22,40 @@ async function createTicket(page: Page) {
     .getByLabel('Descripción')
     .fill('La impresora muestra un error al enviar el documento desde el escritorio.');
   await page.getByRole('button', { name: 'Crear ticket' }).click();
+}
+
+/**
+ * F6 m-3: on a phone, nothing of the monthly balance stays under Bita's round button. Every table scrolled to its end
+ * keeps its last column left of the button (horizontally, wherever the row passes under it), and at the foot of the
+ * page the whole view ends above the button.
+ */
+async function expectMonthlyClearOfBita(page: Page) {
+  await expect(page.locator('.bita-launcher')).toBeVisible();
+  const view = page.locator('.monthly-metrics');
+  const covered = await view.evaluate(root => {
+    const button = document.querySelector('.bita-launcher')!.getBoundingClientRect();
+    const textRight = (cell: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return range.getBoundingClientRect().right;
+    };
+    const under: string[] = [];
+    for (const frame of root.querySelectorAll('.agent-metrics-table-wrap')) {
+      frame.scrollLeft = frame.scrollWidth;
+      for (const cell of frame.querySelectorAll('tr > :last-child'))
+        if (textRight(cell) > button.left) under.push(cell.textContent ?? '');
+      frame.scrollLeft = 0;
+    }
+    return under;
+  });
+  expect(covered).toEqual([]);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const foot = await view.evaluate(root => {
+    const button = document.querySelector('.bita-launcher')!.getBoundingClientRect();
+    return Math.round(button.top - root.getBoundingClientRect().bottom);
+  });
+  expect(foot).toBeGreaterThanOrEqual(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
 }
 
 test.describe.configure({ mode: 'serial' });
@@ -653,10 +688,29 @@ test.describe('the support desk', () => {
       expect(sideways).toBeLessThanOrEqual(0);
       await expectNoSeriousViolations(page, 'Resumen en el teléfono');
       await capture('resumen-telefono.png');
-      // A full-page capture leaves the round Bita button where the screen ended, over «Prioridad alta». On the phone
-      // the page has room under it for that button (bita.css), so the screen with the block at the top is clear.
+      // The round Bita button floats at the bottom right while the page scrolls under it. «Prioridad alta» keeps a
+      // safe margin on its right edge (adentro.css), so whatever part of the block passes under the button, nothing
+      // of it is covered: every piece of text and every control ends left of the button.
+      const launcher = page.locator('.bita-launcher');
+      await expect(launcher).toBeVisible();
+      await elevated.evaluate(el => el.scrollIntoView({ block: 'end' }));
+      const covered = await elevated.evaluate(panel => {
+        const button = document.querySelector('.bita-launcher')!.getBoundingClientRect();
+        const parts = panel.querySelectorAll(
+          '.section-head > *, .priority-row-main, .priority-row-meta > *, .overview-more > .text-button',
+        );
+        return [...parts]
+          .map(part => part.getBoundingClientRect())
+          .filter(box => box.width > 0 && box.right > button.left)
+          .map(box => Math.round(box.right - button.left));
+      });
+      expect(covered).toEqual([]);
+      await capture('resumen-telefono-bita.png', false);
       await elevated.evaluate(el => el.scrollIntoView({ block: 'start' }));
       await capture('resumen-telefono-prioridad.png', false);
+      // Bita itself did not move: the same corner as in every other view.
+      const corner = await launcher.evaluate(el => Math.round(window.innerWidth - el.getBoundingClientRect().right));
+      expect(corner).toBe(16);
       await page.setViewportSize({ width: 1280, height: 720 });
 
       // Availability: in Configuración, reached from the rail.
@@ -2595,6 +2649,269 @@ test.describe('the support desk', () => {
       await page.mouse.move(10, 10);
       await conditional;
     } finally {
+      await pool.end();
+    }
+  });
+
+  // F6 — Balance mensual. The admin's «Mensual» in Métricas del equipo: the chart (created and solved, with the SLA
+  // line), its table and the table per person with the days of activity. Captures in light, dark and on a phone.
+  test('Métricas del equipo › Mensual: the chart, its table and the table per person', async ({ page }, testInfo) => {
+    test.slow();
+    const capture = async (name: string, fullPage = true) => {
+      await page.mouse.move(0, 0);
+      await page.screenshot({ path: testInfo.outputPath(name), fullPage });
+    };
+    try {
+      await page.goto('/?view=metrics');
+      await expect(page.getByRole('heading', { name: 'Métricas del equipo', level: 1 })).toBeVisible();
+      const tabs = page.getByRole('group', { name: 'Vista de las métricas' });
+      const period = tabs.getByRole('button', { name: 'Período', exact: true });
+      const monthly = tabs.getByRole('button', { name: 'Mensual', exact: true });
+      await expect(period).toHaveAttribute('aria-pressed', 'true');
+      // m-5: Satisfacción, with filters of its own period, belongs to «Período» and is not shown under «Mensual».
+      const satisfaction = page.getByRole('heading', { name: 'Satisfacción de la atención', level: 2 });
+      await expect(satisfaction).toBeVisible();
+      await monthly.click();
+      await expect(monthly).toHaveAttribute('aria-pressed', 'true');
+      await expect(period).toHaveAttribute('aria-pressed', 'false');
+      await expect(satisfaction).toBeHidden();
+
+      // Six months by default, two bars each, with a title and a description in words.
+      const chart = page.getByRole('img', { name: 'Tickets creados y resueltos por mes' });
+      await expect(chart).toBeVisible();
+      await expect(chart.locator('rect.bar-first')).toHaveCount(6);
+      await expect(chart.locator('rect.bar-second')).toHaveCount(6);
+      await expect(chart.locator('desc')).toContainText('Creados y resueltos por mes, con el cumplimiento del SLA.');
+      // m-1: the name is the title alone; the month-by-month text is its description.
+      await expect(chart).toHaveAccessibleName('Tickets creados y resueltos por mes');
+      await expect(chart).toHaveAccessibleDescription(/^Creados y resueltos por mes, con el cumplimiento del SLA\./);
+      const months = page.getByRole('region', { name: 'Balance por mes' });
+      await expect(months.locator('tbody tr')).toHaveCount(6);
+      // The table per person, by name: the owner replied and changed states earlier in this run.
+      const people = page.getByRole('region', { name: 'Desempeño por persona' });
+      await expect(people.getByRole('columnheader', { name: 'Días con actividad' })).toBeVisible();
+      const owner = people.getByRole('row', { name: /Propietaria de Prueba/ });
+      await expect(owner).toHaveCount(1);
+      expect(Number(await owner.getByRole('cell').first().innerText())).toBeGreaterThanOrEqual(1);
+
+      // Twelve months: twelve of each bar.
+      await page.getByRole('combobox', { name: 'Meses del balance' }).selectOption('12');
+      await expect(chart.locator('rect.bar-first')).toHaveCount(12);
+      await expect(months.locator('tbody tr')).toHaveCount(12);
+      await expectNoSeriousViolations(page, 'Métricas mensuales');
+      await capture('metricas-mensual.png');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await expectNoSeriousViolations(page, 'Métricas mensuales, oscuro');
+      await capture('metricas-mensual-oscuro.png');
+      await page.emulateMedia({ colorScheme: 'light' });
+
+      // On a phone the chart fits the screen and nothing scrolls sideways (the tables scroll inside their frame).
+      await page.setViewportSize({ width: 375, height: 812 });
+      await expect(chart).toBeVisible();
+      expect(await chart.evaluate(svg => svg.getBoundingClientRect().right <= window.innerWidth)).toBe(true);
+      const sideways = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(sideways).toBeLessThanOrEqual(0);
+      // m-2: the captions are outside the frames that scroll sideways and wrap to the screen, nothing of them cut.
+      await expect(months.getByRole('table')).toHaveAccessibleName(/^Balance por mes\. El mes en curso/);
+      const captionsCut = await page
+        .locator('.monthly-table-caption')
+        .evaluateAll(els =>
+          els.map(el => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > window.innerWidth),
+        );
+      expect(captionsCut).toEqual([false, false]);
+      await expectNoSeriousViolations(page, 'Métricas mensuales en el teléfono');
+      await capture('metricas-mensual-telefono.png');
+      // m-3: Bita covers nothing of «Mensual», neither the tables scrolled to their end nor the foot of the page.
+      await expectMonthlyClearOfBita(page);
+      await capture('metricas-mensual-telefono-bita.png', false);
+      // Nor of «Mi desempeño», which an admin reaches by its address (the agents, who have it in their menu, have no
+      // Bita: see the next test).
+      await page.goto('/?view=performance');
+      await expect(page.getByRole('heading', { name: 'Mi desempeño', level: 1 })).toBeVisible();
+      await expect(page.getByRole('region', { name: 'Balance por mes' }).locator('tbody tr')).toHaveCount(6);
+      await expectMonthlyClearOfBita(page);
+      await page.goto('/?view=metrics');
+
+      // «Período» is still there, as it was.
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await period.click();
+      await expect(page.getByRole('region', { name: 'Filtros de métricas' })).toBeVisible();
+      await expect(satisfaction).toBeVisible();
+    } finally {
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.emulateMedia({ colorScheme: 'light' });
+    }
+  });
+
+  // F6 — «Mi desempeño»: an agent with an account of their own finds it in their menu and sees only their own row,
+  // also when the request names someone else. No «Métricas del equipo» for them.
+  test('an agent sees «Mi desempeño» with only their own row', async ({ browser }, testInfo) => {
+    test.slow();
+    const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
+    const token = 'cd'.repeat(32),
+      tokenHash = createHash('sha256').update(token).digest('hex'),
+      agentId = randomUUID(),
+      agentName = 'Agustina Desempeño',
+      now = new Date().toISOString();
+    // The agent's own browser, without the owner's session.
+    const agentContext = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      storageState: { cookies: [], origins: [] },
+    });
+    try {
+      const owner = (
+        await pool.query(`SELECT id, "ownerId", "organizationId" FROM members WHERE email=$1`, [OWNER_EMAIL])
+      ).rows[0];
+      await pool.query(
+        `INSERT INTO members (id,"organizationId","ownerId",email,name,role,status,"createdAt","updatedAt")
+         VALUES ($1,$2,$3,'agente.desempeno@example.test',$4,'agent','invited',$5,$5)`,
+        [agentId, owner.organizationId, owner.ownerId, agentName, now],
+      );
+      await pool.query(
+        `INSERT INTO invitations ("memberId","ownerId","tokenHash","expiresAt","createdAt") VALUES ($1,$2,$3,$4,$5)`,
+        [agentId, owner.ownerId, tokenHash, new Date(Date.now() + 3_600_000).toISOString(), now],
+      );
+      const agent = await agentContext.newPage();
+      await agent.goto(`/login?invite=${token}`);
+      const password = `Agente-e2e-${randomUUID()}`;
+      await agent.getByLabel('Contraseña', { exact: true }).fill(password);
+      await agent.getByLabel('Repite tu contraseña').fill(password);
+      await agent.getByRole('button', { name: 'Activar mi cuenta' }).click();
+      await agent.waitForURL(url => url.pathname === '/', { timeout: 30_000 });
+
+      // m-4: the agent's own activity, so the chart is drawn with data. On a ticket of the workspace that the metrics
+      // count (not a test ticket): one public reply, the status change that solved it and its SLA outcome, on time.
+      // The same rows the isolation check seeds (scripts/check-tenant-isolation-database.mjs); removed in `finally`.
+      const ticket = (
+        await pool.query(
+          `SELECT t.id,t."customerCompanyId" FROM tickets t WHERE t."ownerId"=$1 AND ${productionTicketSql('t')}
+           ORDER BY t.id LIMIT 1`,
+          [owner.ownerId],
+        )
+      ).rows[0];
+      expect(ticket, 'un ticket del espacio que las métricas cuentan').toBeTruthy();
+      const at = (ms: number) => new Date(Date.now() - ms).toISOString();
+      await pool.query(
+        `INSERT INTO messages("ownerId","ticketId",author,"authorMemberId","authorRole",body,kind,"createdAt")
+         VALUES($1,$2,$3,$4,'agent',$5,'reply',$6)`,
+        [owner.ownerId, ticket.id, agentName, agentId, 'Ya quedó resuelto, cualquier cosa nos escribe.', at(60_000)],
+      );
+      await pool.query(
+        `INSERT INTO "ticketEvents"(id,"ownerId","ticketId","actorMemberId","actorName",action,"beforeValue","afterValue","createdAt")
+         VALUES($1,$2,$3,$4,$5,'status','open','resolved',$6)`,
+        [randomUUID(), owner.ownerId, ticket.id, agentId, agentName, at(30_000)],
+      );
+      await pool.query(
+        `INSERT INTO "ticketSlaOutcomes"(id,"ownerId","ticketId","actorMemberId","startedAt","dueAt","resolvedAt","customerCompanyId","policySnapshot")
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL)`,
+        [
+          randomUUID(),
+          owner.ownerId,
+          ticket.id,
+          agentId,
+          at(3_600_000),
+          new Date(Date.now() + 3_600_000).toISOString(),
+          at(30_000),
+          ticket.customerCompanyId,
+        ],
+      );
+
+      const rail = agent.locator('#daybook-navigation');
+      await expect(rail.getByRole('button', { name: 'Métricas del equipo', exact: true })).toHaveCount(0);
+      await rail.getByRole('button', { name: 'Mi desempeño', exact: true }).click();
+      await expect(agent).toHaveURL(/view=performance/);
+      const main = agent.locator('main');
+      await expect(main.getByRole('heading', { name: 'Mi desempeño', level: 1 })).toBeVisible();
+      const chart = main.getByRole('img', { name: 'Tus respuestas públicas y resoluciones por mes' });
+      await expect(chart).toBeVisible();
+      await expect(chart.locator('rect.bar-first')).toHaveCount(6);
+      const months = main.getByRole('region', { name: 'Balance por mes' });
+      await expect(months.getByRole('columnheader', { name: 'Días con actividad' })).toBeVisible();
+      await expect(months.locator('tbody tr')).toHaveCount(6);
+      // m-4: drawn with data. One month has the reply bar, the solved bar and the SLA point; the others are empty.
+      const drawn = (selector: string) =>
+        chart.locator(selector).evaluateAll(bars => bars.filter(bar => Number(bar.getAttribute('height')) > 0).length);
+      await expect.poll(() => drawn('rect.bar-first')).toBe(1);
+      await expect.poll(() => drawn('rect.bar-second')).toBe(1);
+      await expect(chart.locator('circle.sla-dot')).toHaveCount(1);
+      // Its table says the same: one reply, one solved on time (100 %), and at least one day of activity.
+      const active = months.locator('tbody tr').filter({ hasText: '100 %' });
+      await expect(active).toHaveCount(1);
+      await expect(active.getByRole('cell')).toHaveText(['1', '1', '1', '0', '100 %', /^[12]$/]);
+      await chart.screenshot({ path: testInfo.outputPath('mi-desempeno-grafico.png') });
+      // One row, theirs; nobody else's name on the page.
+      const mine = main.getByRole('region', { name: 'Tu desempeño del mes' });
+      await expect(mine.locator('tbody tr')).toHaveCount(1);
+      await expect(mine.getByRole('rowheader')).toHaveText(agentName);
+      await expect(main.getByText('Propietaria de Prueba')).toHaveCount(0);
+      await expect(main.getByRole('region', { name: 'Desempeño por persona' })).toHaveCount(0);
+
+      // The server decides, not the screen: asking for the owner's row still returns only the agent's own.
+      const asked = await agent.request.get(`/api/metrics/monthly?months=2&memberId=${owner.id}`);
+      expect(asked.status()).toBe(200);
+      const report = await asked.json();
+      expect(report.scope).toBe('self');
+      expect(report.memberId).toBe(agentId);
+      for (const month of report.balance) {
+        expect(month.agents.map((row: { memberId: string }) => row.memberId)).toEqual([agentId]);
+        expect(month.created).toBeNull();
+        expect(month.unattributedResolutions).toBeNull();
+      }
+      expect(JSON.stringify(report)).not.toContain(owner.id);
+      // m-4: exactly the seeded activity is theirs; the owner's replies on that same ticket are not in it.
+      const total = (field: 'publicReplies' | 'resolutions' | 'slaMet' | 'slaBreached') =>
+        report.balance.reduce(
+          (sum: number, month: { agents: Record<string, number>[] }) => sum + month.agents[0][field],
+          0,
+        );
+      expect([total('publicReplies'), total('resolutions'), total('slaMet'), total('slaBreached')]).toEqual([
+        1, 1, 1, 0,
+      ]);
+      expect((await agent.request.get('/api/metrics/monthly?months=13')).status()).toBe(400);
+      expect((await agent.request.get('/api/metrics/agents')).status()).toBe(403);
+
+      await expectNoSeriousViolations(agent, 'Mi desempeño');
+      await agent.mouse.move(0, 0);
+      await agent.screenshot({ path: testInfo.outputPath('mi-desempeno.png'), fullPage: true });
+      await agent.emulateMedia({ colorScheme: 'dark' });
+      await expect(agent.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await expectNoSeriousViolations(agent, 'Mi desempeño, oscuro');
+      await agent.screenshot({ path: testInfo.outputPath('mi-desempeno-oscuro.png'), fullPage: true });
+      await agent.emulateMedia({ colorScheme: 'light' });
+      await agent.setViewportSize({ width: 375, height: 812 });
+      await expect(chart).toBeVisible();
+      const sideways = await agent.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      expect(sideways).toBeLessThanOrEqual(0);
+      // m-2: both captions wrap to the screen, nothing of them cut.
+      await expect(mine.getByRole('table')).toHaveAccessibleName('Lo que hiciste en el mes elegido.');
+      const captionsCut = await main
+        .locator('.monthly-table-caption')
+        .evaluateAll(els =>
+          els.map(el => el.scrollWidth > el.clientWidth || el.getBoundingClientRect().right > window.innerWidth),
+        );
+      expect(captionsCut).toEqual([false, false]);
+      // m-3: an agent has no Bita (desk.tsx: admins only), so nothing floats over their page; the admin's case is in
+      // the previous test.
+      await expect(agent.locator('.bita-launcher')).toHaveCount(0);
+      await expectNoSeriousViolations(agent, 'Mi desempeño en el teléfono');
+      await agent.screenshot({ path: testInfo.outputPath('mi-desempeno-telefono.png'), fullPage: true });
+    } finally {
+      await agentContext.close();
+      // m-4: the seeded activity goes, so the metrics of the tests after this one are as before.
+      for (const [table, column] of [
+        ['"ticketSlaOutcomes"', '"actorMemberId"'],
+        ['"ticketEvents"', '"actorMemberId"'],
+        ['messages', '"authorMemberId"'],
+      ])
+        await pool.query(
+          `DELETE FROM ${table} WHERE ${column}=$1 AND "ownerId"=(SELECT "ownerId" FROM members WHERE id=$1)`,
+          [agentId],
+        );
+      // Revoked, not deleted: the activation may have left rows that point at the member. A revoked agent receives
+      // no tickets, so the tests after this one see the team as before.
+      await pool.query(`DELETE FROM invitations WHERE "memberId"=$1`, [agentId]);
+      await pool.query(`UPDATE members SET status='revoked' WHERE id=$1`, [agentId]);
       await pool.end();
     }
   });

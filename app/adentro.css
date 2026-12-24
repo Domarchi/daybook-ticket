@@ -381,6 +381,15 @@
     padding: 6px 15px;
   }
 }
+/* Bajo 1024 px Bita es un botón redondo fijo abajo a la derecha (bita.css) y la página pasa por debajo: «Prioridad
+   alta» deja libre a su derecha el ancho del botón más aire, para que ningún asunto, prioridad ni «Ver N tickets»
+   quede tapado. El fondo y los bordes del bloque siguen a todo el ancho; Bita no se mueve y las demás vistas no
+   cambian. */
+@media (max-width: 1023px) {
+  body:has(.bita-launcher) .priority-panel :is(.section-head, .priority-row, .priority-empty, .overview-more) {
+    padding-inline-end: calc(var(--bita-launcher-height) + var(--db-space-3));
+  }
+}
 
 /* ---- Piezas comunes de @daybook/design 0.11 (movimiento.css y riel.css) ----
    La raya del riel, la cascada de la primera carga y los números que cambian se pintan como manda el paquete; acá

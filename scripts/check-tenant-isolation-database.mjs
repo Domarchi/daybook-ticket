@@ -68,6 +68,8 @@ import {
 } from '../lib/assignment-rules.ts';
 import { getAgentMetrics } from '../lib/agent-metrics.ts';
 import { metricsDate, parseMetricsQuery, shiftMetricsDate } from '../lib/agent-metrics-model.ts';
+import { getMonthlyMetrics } from '../lib/monthly-metrics.ts';
+import { parseMonthlyMetricsQuery, periodIndexOf, shiftMonth } from '../lib/monthly-metrics-model.ts';
 import { monthlyReportPeriod } from '../lib/knowledge-model.ts';
 import {
   createMonthlyReport,
@@ -268,6 +270,111 @@ const passed = [];
 async function isolationCase(name, work) {
   await work();
   passed.push(name);
+}
+
+/** F6: a message (reply or note) and a status change, the two kinds of activity «días con actividad» counts. */
+const insertMessage =
+  'INSERT INTO messages("ownerId","ticketId",author,"authorMemberId","authorRole",body,kind,"createdAt") VALUES($1,$2,\'QA\',$3,$4,$5,$6,$7) RETURNING id';
+const insertStatusEvent =
+  'INSERT INTO "ticketEvents"(id,"ownerId","ticketId","actorMemberId","actorName",action,"beforeValue","afterValue","createdAt") VALUES($1,$2,$3,$4,$5,\'status\',\'open\',\'resolved\',$6)';
+const MONTHLY_AGENT = ['memberId', 'publicReplies', 'resolutions', 'slaMet', 'slaBreached', 'activeDays'];
+const byMemberId = (left, right) => (left.memberId < right.memberId ? -1 : left.memberId > right.memberId ? 1 : 0);
+const monthlyAgentFields = row => Object.fromEntries(MONTHLY_AGENT.map(field => [field, row[field]]));
+/** What getMonthlyMetrics returns that the isolation checks compare by value. */
+const monthlyActual = report => ({
+  scope: report.scope,
+  memberId: report.memberId,
+  balance: report.balance.map(month => ({
+    month: month.month,
+    created: month.created,
+    resolutions: month.resolutions,
+    slaMet: month.slaMet,
+    slaBreached: month.slaBreached,
+    unattributedResolutions: month.unattributedResolutions,
+    agents: month.agents.map(monthlyAgentFields).sort(byMemberId),
+  })),
+  coverage: report.coverage,
+});
+/**
+ * F6: the monthly balance of workspace `s`, from SQL filtered by s's "ownerId" only (and the ticket of each row in the
+ * same workspace), never from lib/monthly-metrics.ts. Months and Santiago days are grouped here in TypeScript with
+ * periodIndexOf and metricsDate. `run(sql, values)` is pool.query, or a client inside an open transaction. With
+ * `person` (the agent asking, or the one an admin chose): only that row, their own resolutions and SLA, no team figures.
+ */
+async function monthlyExpected(run, s, query, { person = null, scope = person ? 'self' : 'team' } = {}) {
+  const { periods } = query;
+  const range = [s.ownerId, periods[0].fromInstant, periods.at(-1).untilInstant];
+  const rows = async (sql, values = range) => (await run(sql, values)).rows;
+  const tickets = await rows(
+    'SELECT "createdAt" FROM tickets WHERE "ownerId"=$1 AND "createdAt">=$2 AND "createdAt"<$3',
+  );
+  const outcomes = await rows(
+    `SELECT o."actorMemberId" AS id,o."resolvedAt",o."dueAt" FROM "ticketSlaOutcomes" o JOIN tickets t ON t.id=o."ticketId" AND t."ownerId"=o."ownerId"
+     WHERE o."ownerId"=$1 AND o."resolvedAt">=$2 AND o."resolvedAt"<$3`,
+  );
+  const messages = await rows(
+    `SELECT m."authorMemberId" AS id,m.kind,m."createdAt" AS at FROM messages m JOIN tickets t ON t.id=m."ticketId" AND t."ownerId"=m."ownerId"
+     WHERE m."ownerId"=$1 AND m.kind IN ('reply','note') AND m."authorRole" IN ('owner','admin','agent') AND m."authorMemberId" IS NOT NULL
+       AND m."createdAt">=$2 AND m."createdAt"<$3`,
+  );
+  const statuses = await rows(
+    `SELECT e."actorMemberId" AS id,e."createdAt" AS at FROM "ticketEvents" e JOIN tickets t ON t.id=e."ticketId" AND t."ownerId"=e."ownerId"
+     WHERE e."ownerId"=$1 AND e.action='status' AND e."actorMemberId" IS NOT NULL AND e."createdAt">=$2 AND e."createdAt"<$3`,
+  );
+  const staff = await rows(
+    `SELECT id FROM members WHERE "ownerId"=$1 AND "organizationId"=$2 AND role IN ('owner','admin','agent') ORDER BY id`,
+    [s.ownerId, s.organizationId],
+  );
+  const unmeasured = await rows(
+    `SELECT t."assigneeMemberId" AS id FROM tickets t WHERE t."ownerId"=$1 AND t.status='resolved'
+     AND NOT EXISTS (SELECT 1 FROM "ticketSlaOutcomes" o WHERE o."ownerId"=$1 AND o."ticketId"=t.id)`,
+    [s.ownerId],
+  );
+  const inMonth = (index, at) => periodIndexOf(periods, at) === index;
+  const met = row => row.resolvedAt <= row.dueAt;
+  const balance = periods.map((period, index) => {
+    const solved = outcomes.filter(row => inMonth(index, row.resolvedAt));
+    const acts = [...messages, ...statuses].filter(row => inMonth(index, row.at));
+    const agentOf = id => {
+      const own = solved.filter(row => row.id === id);
+      return {
+        memberId: id,
+        publicReplies: acts.filter(row => row.id === id && row.kind === 'reply').length,
+        resolutions: own.length,
+        slaMet: own.filter(met).length,
+        slaBreached: own.filter(row => !met(row)).length,
+        activeDays: new Set(acts.filter(row => row.id === id).map(row => metricsDate(new Date(row.at)))).size,
+      };
+    };
+    if (person) {
+      const own = agentOf(person);
+      return {
+        month: period.month,
+        created: null,
+        resolutions: own.resolutions,
+        slaMet: own.slaMet,
+        slaBreached: own.slaBreached,
+        unattributedResolutions: null,
+        agents: staff.some(row => row.id === person) ? [own] : [],
+      };
+    }
+    return {
+      month: period.month,
+      created: tickets.filter(row => inMonth(index, row.createdAt)).length,
+      resolutions: solved.length,
+      slaMet: solved.filter(met).length,
+      slaBreached: solved.filter(row => !met(row)).length,
+      unattributedResolutions: solved.filter(row => row.id === null).length,
+      agents: staff.map(row => agentOf(row.id)).sort(byMemberId),
+    };
+  });
+  const historical = person ? unmeasured.filter(row => row.id === person).length : unmeasured.length;
+  return {
+    scope,
+    memberId: person,
+    balance,
+    coverage: { historicalResolvedWithoutMeasurement: historical },
+  };
 }
 
 /**
@@ -810,6 +917,72 @@ try {
     }
   });
 
+  await isolationCase('monthly-metrics', async () => {
+    // F6 — Balance mensual. A's balance counts only A's tickets, resolutions and activity, even when B has a reply and a
+    // status change on a ticket of A, by A's agent, on another day (a corrupted cross reference). Rolled back below.
+    const client = await pool.connect();
+    const run = (sql, values) => client.query(sql, values);
+    try {
+      await client.query('BEGIN');
+      const agent = A.actors.agent.member.id;
+      const yesterday = new Date(Date.parse(now) - 26 * 3600000).toISOString();
+      const reply = (s, body, at) =>
+        client.query(insertMessage, [s.ownerId, A.tickets.own1, agent, 'agent', body, 'reply', at]);
+      await reply(A, `${A.marker} respuesta`, now);
+      await reply(B, `${B.marker} respuesta cruzada`, yesterday);
+      const status = [randomUUID(), B.ownerId, A.tickets.own1, agent, `${B.marker} estado`, yesterday];
+      await client.query(insertStatusEvent, status);
+      const month = metricsDate(new Date()).slice(0, 7);
+      const query = parseMonthlyMetricsQuery(
+        new URLSearchParams({ from: shiftMonth(month, -1), months: '2', includeTests: 'true' }),
+      );
+      const report = await getMonthlyMetrics(client, A.actors.admin, query);
+      assert.deepEqual(monthlyActual(report), await monthlyExpected(run, A, query));
+      // Positive control: exactly A's staff in every month, A's tickets created this month and a day of A's agent.
+      const team = [A.actors.owner.member.id, A.actors.admin.member.id, agent].sort();
+      for (const balance of report.balance)
+        assert.deepEqual(balance.agents.map(row => row.memberId).sort(), team, balance.month);
+      const current = report.balance.at(-1);
+      assert.ok(current.created > 0, 'A tiene tickets creados este mes');
+      assert.ok(current.agents.find(row => row.memberId === agent).activeDays >= 1, 'activeDays del agente de A');
+      assert.ok(report.balance.every(balance => balance.agents.every(row => row.name.startsWith(A.marker))));
+      const text = JSON.stringify(report);
+      for (const value of [B.marker, B.ownerId, B.organizationId, ...B.companies])
+        assert.ok(!text.includes(value), `El balance de A trae ${value}`);
+      // And B's balance, read by B's admin, has none of A.
+      const inB = await getMonthlyMetrics(client, B.actors.admin, query);
+      assert.deepEqual(monthlyActual(inB), await monthlyExpected(run, B, query));
+      assert.ok(!JSON.stringify(inB).includes(A.marker));
+      // Permissions. A person of B, asked by A's admin, is «not of this workspace» (400), like an unknown id.
+      const withMember = id =>
+        parseMonthlyMetricsQuery(
+          new URLSearchParams({ from: shiftMonth(month, -1), months: '2', includeTests: 'true', memberId: id }),
+        );
+      for (const actor of [A.actors.owner, A.actors.admin])
+        await assert.rejects(getMonthlyMetrics(client, actor, withMember(B.actors.agent.member.id)), deniedWith(400));
+      // A's admin can choose A's agent: only that row.
+      const chosenExpected = await monthlyExpected(run, A, query, { person: agent, scope: 'member' });
+      const chosen = await getMonthlyMetrics(client, A.actors.admin, withMember(agent));
+      assert.deepEqual(monthlyActual(chosen), chosenExpected);
+      // A's agent sees only their own row: alone, asking for A's admin, and asking for B's agent.
+      const own = await monthlyExpected(run, A, query, { person: agent });
+      for (const id of [null, A.actors.admin.member.id, B.actors.agent.member.id]) {
+        const asked = id === null ? query : withMember(id);
+        const mine = await getMonthlyMetrics(client, A.actors.agent, asked);
+        assert.deepEqual(monthlyActual(mine), own, `agente de A con memberId ${id}`);
+        assert.ok(mine.balance.every(balance => balance.agents.every(row => row.memberId === agent)));
+        assert.ok(!JSON.stringify(mine).includes(A.actors.admin.member.id), 'nada del admin en lo del agente');
+      }
+      // Clients of A: 403, with or without memberId.
+      for (const actor of [A.actors.own1, A.actors.manager1])
+        for (const asked of [query, withMember(agent)])
+          await assert.rejects(getMonthlyMetrics(client, actor, asked), deniedWith(403));
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
   await isolationCase('customer-companies-and-members', async () => {
     const adminA = A.actors.admin;
     assert.deepEqual((await getCustomerCompanies(adminA)).map(company => company.id).sort(), [...A.companies].sort());
@@ -1262,6 +1435,9 @@ try {
     const removeCanary = async () => {
       for (const table of CANARY_TABLES)
         await pool.query(`DELETE FROM "${table}" WHERE "ownerId"=ANY($1::text[])`, [owners]);
+      // F6: B's reply on a ticket of A (messages is not in CANARY_TABLES: the base seed owns the other rows).
+      if (B.canary?.crossReply)
+        await pool.query('DELETE FROM messages WHERE id=$1 AND "ownerId"=$2', [B.canary.crossReply, B.ownerId]);
       if (B.cross) await pool.query('DELETE FROM tickets WHERE id=$1 AND "ownerId"=$2', [B.cross, B.ownerId]);
       for (const row of A.shapedFrom ?? [])
         await pool.query(
@@ -1380,6 +1556,30 @@ try {
         'INSERT INTO "mailOutbox"(id,"ownerId","eventKey",event,"recipientMemberId","ticketId",status,"createdAt","updatedAt") VALUES($1,$2,$3,\'ticket_created\',$4,$5,\'accepted\',$6,$6)',
         [B.canary.crossMail, B.ownerId, `qa-canary:${B.marker}:cross`, agent.id, B.cross, planted],
       );
+      // F6 «días con actividad»: a reply and a status change of B on A's ticket own1, by A's agent, 26 hours before
+      // (always another Santiago day, inside the months the canary reads). A's agent would count a second day, and one
+      // more public reply, if either read lost its "ownerId".
+      const before = hours(-26);
+      B.canary.crossReply = (
+        await pool.query(insertMessage, [
+          B.ownerId,
+          A.tickets.own1,
+          agent.id,
+          'agent',
+          `${B.marker} respuesta cruzada`,
+          'reply',
+          before,
+        ])
+      ).rows[0].id;
+      B.canary.crossStatus = randomUUID();
+      await pool.query(insertStatusEvent, [
+        B.canary.crossStatus,
+        B.ownerId,
+        A.tickets.own1,
+        agent.id,
+        `${B.marker} estado cruzado`,
+        before,
+      ]);
     };
     const plant = async s => {
       const ticket = s.tickets.own1,
@@ -1688,6 +1888,15 @@ try {
         score: 5,
       });
       await crossB();
+      // F6: a status change of A's owner, so «días con actividad» also reads ticketEvents in A (positive control).
+      await pool.query(insertStatusEvent, [
+        randomUUID(),
+        A.ownerId,
+        A.tickets.noCompany,
+        A.actors.owner.member.id,
+        `${A.marker} estado`,
+        now,
+      ]);
       await crossConfig();
       A.report = await createMonthlyReport(A.actors.admin, monthly(A));
       B.report = await createMonthlyReport(B.actors.admin, monthly(B));
@@ -1712,6 +1921,7 @@ try {
         ...B.canary.mails,
         B.canary.crossReport,
         B.canary.crossMail,
+        B.canary.crossStatus,
         B.resolved.outcome,
         B.resolved.survey,
         B.canary.automationRule,
@@ -2180,6 +2390,28 @@ try {
               unattributedResolutions: report.coverage.unattributedResolutions,
               historicalResolvedWithoutMeasurement: report.coverage.historicalResolvedWithoutMeasurement,
             }),
+          },
+        },
+      );
+      // F6 — Balance mensual: the previous and the running month of Santiago. B has a breached resolution of A's agent
+      // in A's company, and a reply and a status change of A's agent on A's own1, another day (crossB).
+      const previousMonth = shiftMonth(metricsDate(new Date()).slice(0, 7), -1);
+      const monthlyQuery = parseMonthlyMetricsQuery(
+        new URLSearchParams({ from: previousMonth, months: '2', includeTests: 'true' }),
+      );
+      const runA = (sql, values) => pool.query(sql, values);
+      // Admins get the team; the agent only their own row (scope self).
+      await canary(
+        'getMonthlyMetrics',
+        staff,
+        actor => inTransaction(actor, (tx, fresh) => getMonthlyMetrics(tx, fresh, monthlyQuery)),
+        {
+          sees: staff,
+          refused: clients,
+          exact: {
+            expected: actor =>
+              monthlyExpected(runA, A, monthlyQuery, { person: actor.role === 'agent' ? actor.member.id : null }),
+            actual: monthlyActual,
           },
         },
       );

@@ -33,6 +33,7 @@ export const views: Record<View, string> = {
   portal: 'Centro de ayuda',
   operations: 'Atención y reparto',
   metrics: 'Métricas del equipo',
+  performance: 'Mi desempeño',
   service: 'Empresas y servicios',
   reports: 'Informes por empresa',
   // La dirección vieja de la seguridad de la cuenta; abre Configuración (parseDeskLocation).

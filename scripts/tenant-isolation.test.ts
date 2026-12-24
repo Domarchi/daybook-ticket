@@ -329,6 +329,20 @@ test('isolation cases also prove A sees its own content (m-2 positive controls)'
   const metrics = caseBody('agent-metrics');
   for (const needle of ['report.agents', 'currentOpen', 'A.actors.agent.member.id', 'A.actors.owner.member.id'])
     assert.ok(metrics.includes(needle), `agent-metrics sin control positivo: ${needle}`);
+  // F6: the monthly balance of A has A's staff, A's tickets and the activity of A's agent.
+  const monthly = caseBody('monthly-metrics');
+  for (const needle of ['report.balance', 'activeDays', 'A.actors.agent.member.id', 'A.actors.owner.member.id'])
+    assert.ok(monthly.includes(needle), `monthly-metrics sin control positivo: ${needle}`);
+  // F6 permisos: a person of B is a 400 for A's admins, and A's agent asking for B's agent gets only their own row.
+  for (const needle of [
+    'withMember(B.actors.agent.member.id)',
+    "{ person: agent, scope: 'member' }",
+    '{ person: agent }',
+    'getMonthlyMetrics(client, A.actors.agent, asked)',
+    'deniedWith(403)',
+  ])
+    assert.ok(monthly.includes(needle), `monthly-metrics sin control de permisos: ${needle}`);
+  assert.match(monthly, /deniedWith\(400\)/);
   const exported = caseBody('business-export');
   for (const needle of ['allTicketsOf(A)', 'A.companies', 'A.attachments.own1', '`${A.marker} archivo`', 'A.view'])
     assert.ok(exported.includes(needle), `business-export sin control positivo: ${needle}`);
@@ -342,7 +356,7 @@ test('F0b canary: every listed lib read runs as each actor of A, never returns B
   const declared = [...body.matchAll(/canary\(\s*'([A-Za-z]+)'/g)].map(match => match[1]);
   assert.deepEqual(declared, [...CANARY_READS]);
   // m-3 (revisión F0b r1): the exact number, not a floor. Removing a read means editing this line in the same PR.
-  assert.equal(CANARY_READS.length, 84, `Lecturas del canario: ${CANARY_READS.length}`);
+  assert.equal(CANARY_READS.length, 85, `Lecturas del canario: ${CANARY_READS.length}`);
   for (const name of CANARY_READS) assert.match(body, new RegExp(`\\b${name}\\(`), `El canario no llama ${name}`);
   // What stays out is explicit, reasoned and not also claimed as covered.
   for (const [name, reason] of Object.entries(CANARY_EXCLUDED)) {
@@ -413,6 +427,7 @@ test('F0b canary: aggregates are compared by exact value, not only by text', () 
     'getTicketDepartments',
     'getTicketFeed',
     'getAgentMetrics',
+    'getMonthlyMetrics',
     'getCompanyOperationalReport',
     'getMonthlyReport',
     'listMonthlyReports',
@@ -474,8 +489,18 @@ test('F0b canary: aggregates are compared by exact value, not only by text', () 
   assert.match(databaseSource, /status: 'resolved' \}/);
   assert.match(databaseSource, /status: 'closed' \}/);
   // And rows of B that point at ids of A, so filters by A's company, assignee or requester do not hide a leak.
-  for (const needle of ['requester.id', 'A.companies[0]', 'agent.id', 'B.canary.crossReport', 'B.canary.crossMail'])
+  for (const needle of [
+    'requester.id',
+    'A.companies[0]',
+    'agent.id',
+    'B.canary.crossReport',
+    'B.canary.crossMail',
+    // F6: a reply and a status change of B on A's ticket, by A's agent, on another day (days with activity).
+    'B.canary.crossReply',
+    'B.canary.crossStatus',
+  ])
     assert.ok(body.includes(needle), `El canario no siembra la fila cruzada de B: ${needle}`);
+  assert.match(body, /DELETE FROM messages WHERE id=\$1 AND "ownerId"=\$2/, 'removeCanary borra la respuesta cruzada');
   assert.match(body, /if \(B\.cross\) await pool\.query\('DELETE FROM tickets WHERE id=\$1 AND "ownerId"=\$2'/);
   assert.match(body, /for \(const row of A\.shapedFrom \?\? \[\]\)/);
 });
@@ -846,6 +871,37 @@ test('a database case that no route or route-independent list references fails',
   assert.deepEqual(tenantIsolationProblems({ ...real(), cases }), [
     'Caso de base de datos sin ruta ni lista independiente: forgotten-case',
   ]);
+});
+
+test('F6: the metrics cases and their exception to the ticket scope are written down (m-9, revisión F6 r1)', () => {
+  const doc = readFileSync(join(root, 'docs', 'AISLAMIENTO.md'), 'utf8');
+  const section = doc.split(/^## Métricas del equipo y balance mensual \(F6\)$/m)[1]?.split(/^## /m)[0] ?? '';
+  assert.ok(section, 'Falta la sección «## Métricas del equipo y balance mensual (F6)» en docs/AISLAMIENTO.md');
+  for (const item of [
+    // The routes and their cases, as in the manifest.
+    '`metrics/agents`',
+    '`agent-metrics`',
+    '`metrics/monthly`',
+    '`monthly-metrics`',
+    '`getMonthlyMetrics`',
+    // Why these reads do not use the ticket scope, and who can never reach them.
+    '`ticketAccessSql`',
+    '`requireStaff`',
+    // The snapshot of I-1 and the actor re-read in it.
+    '`readInSnapshot`',
+    '`snapshotAccess`',
+    // The interface's lane, on an account switch.
+    '`lib/request-lane.ts`',
+  ])
+    assert.ok(section.includes(item), `La sección F6 no registra: ${item}`);
+  for (const [name, entry] of [
+    ['metrics/agents', "workspace(['agent-metrics'])"],
+    ['metrics/monthly', "workspace(['monthly-metrics'])"],
+  ])
+    assert.ok(
+      readFileSync(join(root, 'scripts', 'tenant-isolation-manifest.ts'), 'utf8').includes(`'${name}': ${entry}`),
+      `el manifiesto ya no dice ${name}: ${entry}; corrige docs/AISLAMIENTO.md`,
+    );
 });
 
 test('F0c: what F0b leaves pending is written down, with an owner (I-6, revisión F0b r1)', () => {

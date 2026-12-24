@@ -56,6 +56,38 @@ La página de ingreso (`app/login/page.tsx`) lee datos de un espacio **sin sesi�
 
 Toda lectura nueva sin sesión de datos por espacio debe pasar por esas funciones o documentarse aquí con su protección.
 
+## Métricas del equipo y balance mensual (F6)
+
+Dos rutas leen agregados de todo el espacio: `metrics/agents` (Métricas del equipo › Período, solo admin y owner) y `metrics/monthly` (pestaña «Mensual» y «Mi desempeño» del agente). En el manifiesto son `workspace(['agent-metrics'])` y `workspace(['monthly-metrics'])`.
+
+**Casos de base** (`scripts/check-tenant-isolation-database.mjs`, cada uno en una transacción que se deshace al final):
+
+- **`agent-metrics`.** Cada espacio tiene un ticket abierto asignado a su agente. El informe del admin de A trae exactamente al equipo de A, y el agente de A carga solo el ticket de A. No aparece ningún marcador ni `ownerId` de B. Una empresa de B en el filtro es 400.
+- **`monthly-metrics`.** B tiene una referencia cruzada corrupta sobre `own1` de A: una respuesta y un cambio de estado atribuidos al agente de A, 26 h antes, o sea, otro día de Santiago.
+  - **Exactitud.** El balance de A se compara por valor exacto con SQL independiente filtrado solo por el `ownerId` de A (`monthlyExpected`). B leído por su propio admin coincide igual con B y no trae nada de A.
+  - **Control positivo.** Cada mes trae exactamente al equipo de A, el mes en curso tiene tickets creados de A y el agente de A tiene al menos un día con actividad.
+  - **Permisos.** Para el owner y el admin de A, una persona de B es 400, igual que un id inexistente. El admin de A puede elegir al agente de A y recibe solo esa fila. El agente de A recibe siempre solo su fila: sin `memberId`, pidiendo al admin de A y pidiendo al agente de B. Los clientes de A reciben 403, con o sin `memberId`.
+  - `scripts/tenant-isolation.test.ts` exige que el caso conserve esos controles positivos y de permisos.
+- **Canario.** `getMonthlyMetrics` está en `CANARY_READS` con `exact`: todo el personal de A recibe su balance exacto (el agente, solo su fila) y los clientes quedan rechazados.
+
+**Excepción a la regla 3.** Las sentencias de `lib/agent-metrics.ts` y `lib/monthly-metrics.ts` no pasan por `ticketAccessSql`. Filtran cada tabla por `"ownerId"=$1` y unen los tickets con el mismo `ownerId`. Es correcto solo porque ningún cliente llega a ellas:
+
+- `metrics/monthly` exige `requireStaff` y `metrics/agents` exige `requireAdmin`, las dos otra vez con el rol releído en la transacción;
+- para el personal, `ticketAccessSql` se reduce al `ownerId` más la membresía viva;
+- el cliente y el operador reciben 403 antes de cualquier lectura.
+
+Una lectura nueva que pueda alcanzar un cliente no debe copiar estas sentencias.
+
+**Instantánea sin bloqueo (I-1, revisión F6 r1).** Ambas rutas leen dentro de `readInSnapshot` (`lib/metrics-snapshot.ts`): una transacción `REPEATABLE READ READ ONLY` que no toma el bloqueo de trabajo de tickets ni bloqueos de fila.
+
+- **El actor se relee en la instantánea.** Lo hace `snapshotAccess` (`lib/ticket-mutations.ts`): miembro activo con el mismo `ownerId`, `organizationId` y `userId`. Ese rol decide el alcance: un admin degradado a agente recibe solo lo suyo (`scripts/monthly-metrics.test.ts`).
+- **Lo que cambia frente al bloqueo.** Sin `FOR NO KEY UPDATE`, una revocación que se confirma después de tomada la instantánea no detiene esa lectura. La lectura termina con lo que había en ese instante, cuando la persona aún tenía acceso; la siguiente solicitud ya se rechaza.
+- **Hueco conocido.** Los casos de base llaman a `getMonthlyMetrics` con el actor directamente. `readInSnapshot` y `snapshotAccess` se prueban en `scripts/monthly-metrics.test.ts` con una transacción simulada, no en la base.
+
+**Interfaz y cambio de cuenta.** «Mensual» y «Mi desempeño» piden por una sola cola (`lib/request-lane.ts`, `scripts/request-lane.test.ts`). Una respuesta solo llega a la vista que la pidió. Al cambiar de cuenta, la vista se vuelve a montar y lo que estaba en curso se descarta: nunca se entrega a la vista de la otra cuenta.
+
+**E2E** (`e2e/tests/desk.spec.ts`, «an agent sees «Mi desempeño» with only their own row»). Un agente con cuenta propia y actividad sembrada (una respuesta y una resolución) ve solo su fila. Al pedir por la API la fila del owner recibe la suya, con exactamente lo sembrado, y `metrics/agents` le responde 403. Al terminar se borra la actividad sembrada. El agente queda revocado, no borrado: la activación crea una identidad global (`authUser`) y otras filas que apuntan al miembro sin borrado en cascada.
+
 ## Cómo agregar un caso al manifiesto
 
 1. Crea la ruta y regístrala si es por workspace. La prueba unitaria fallará: «Ruta sin clasificar».

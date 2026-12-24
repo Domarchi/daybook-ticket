@@ -24,6 +24,8 @@ export const DESK_VIEWS = [
   'portal',
   'operations',
   'metrics',
+  // F6: «Mi desempeño», the agent's own monthly balance.
+  'performance',
   'service',
   'reports',
   'security',
