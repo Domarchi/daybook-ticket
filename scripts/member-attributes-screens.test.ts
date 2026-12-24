@@ -14,29 +14,6 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { OwnProfileAttributes } from '../app/own-profile-attributes';
 
-// m-6 (revisión F1 r1; SPEC L128 «Usuario: ve su cargo/área»): the portal shows the person their own job title and
-// area, discreetly, under the heading of their account; never the category.
-test('the portal shows the person their own job title and area under the heading of their account, never the category', () => {
-  const html = (jobTitle: string | null, areaName: string | null) =>
-    renderToStaticMarkup(createElement(OwnProfileAttributes, { jobTitle, areaName }));
-  const both = html('Jefa de finanzas', 'Finanzas F1');
-  assert.match(both, /^<section class="client-own-profile" aria-label="Mis datos"><dl>/);
-  assert.match(both, /<div><dt>Cargo<\/dt><dd>Jefa de finanzas<\/dd><\/div>/);
-  assert.match(both, /<div><dt>Área<\/dt><dd>Finanzas F1<\/dd><\/div>/);
-  assert.doesNotMatch(both, /Categor|Baja|Normal|Alta|tier/i);
-  assert.doesNotMatch(html('Jefa de finanzas', null), /Área/);
-  assert.doesNotMatch(html(null, 'Finanzas F1'), /Cargo/);
-  assert.equal(html(null, null), '');
-  const component = readFileSync('app/own-profile-attributes.tsx', 'utf8'),
-    portal = readFileSync('app/client-portal.tsx', 'utf8');
-  for (const source of [component, portal]) assert.doesNotMatch(source, /userTier|USER_TIER/);
-  // In «Seguridad de mi cuenta» (the account the header's name opens), from the viewer and the areas it receives.
-  const security = portal.slice(portal.indexOf('Seguridad de mi cuenta'), portal.indexOf('<SecurityCenter'));
-  assert.match(security, /<OwnProfileAttributes\s+jobTitle=\{data\.viewer\?\.jobTitle \?\? null\}/);
-  assert.match(security, /areaName=\{ownAreaName\}/);
-  assert.match(portal, /data\.areas\?\.find\(area => area\.id === data\.viewer\?\.areaId\)\?\.name \?\? null/);
-});
-
 const FINANZAS = '11111111-1111-4111-8111-111111111111',
   BODEGA = '22222222-2222-4222-8222-222222222222';
 const person = (fields: Partial<StaffMember>): StaffMember =>
@@ -218,4 +195,54 @@ test('the new blocks state their own dark values, like the rest of the access sh
   assert.match(css, /@media \(prefers-color-scheme: dark\)/);
   assert.match(css, /:root\[data-theme="dark"\] \.member-attributes-editor input/);
   assert.match(css, /@media \(max-width: 750px\)/);
+});
+
+// m-6 (revisión F1 r1; SPEC L128 «Usuario: ve su cargo/área»): the portal shows the person their own job title and
+// area, discreetly, under the heading of their account; never the category.
+test('the portal shows the person their own job title and area under the heading of their account, never the category', () => {
+  const html = (jobTitle: string | null, areaName: string | null) =>
+    renderToStaticMarkup(createElement(OwnProfileAttributes, { jobTitle, areaName }));
+  const both = html('Jefa de finanzas', 'Finanzas F1');
+  assert.match(both, /^<section class="client-own-profile" aria-label="Mis datos"><dl>/);
+  assert.match(both, /<div><dt>Cargo<\/dt><dd>Jefa de finanzas<\/dd><\/div>/);
+  assert.match(both, /<div><dt>Área<\/dt><dd>Finanzas F1<\/dd><\/div>/);
+  assert.doesNotMatch(both, /Categor|Baja|Normal|Alta|tier/i);
+  assert.doesNotMatch(html('Jefa de finanzas', null), /Área/);
+  assert.doesNotMatch(html(null, 'Finanzas F1'), /Cargo/);
+  assert.equal(html(null, null), '');
+  const component = readFileSync('app/own-profile-attributes.tsx', 'utf8'),
+    portal = readFileSync('app/client-portal.tsx', 'utf8');
+  for (const source of [component, portal]) assert.doesNotMatch(source, /userTier|USER_TIER/);
+  // In «Seguridad de mi cuenta» (the account the header's name opens), from the viewer and the areas it receives.
+  const security = portal.slice(portal.indexOf('Seguridad de mi cuenta'), portal.indexOf('<SecurityCenter'));
+  assert.match(security, /<OwnProfileAttributes\s+jobTitle=\{data\.viewer\?\.jobTitle \?\? null\}/);
+  assert.match(security, /areaName=\{ownAreaName\}/);
+  assert.match(portal, /data\.areas\?\.find\(area => area\.id === data\.viewer\?\.areaId\)\?\.name \?\? null/);
+});
+
+// m-7 (revisión F1 r1): the search says what it searches, and the filters share one row on a desk.
+test('the directory search names job title and area, and its filters stay on one row on a desk', () => {
+  const panel = readFileSync('app/access-panel.tsx', 'utf8'),
+    css = readFileSync('app/member-attributes.css', 'utf8');
+  assert.match(panel, /placeholder="Buscar por nombre, correo, empresa, cargo o área"/);
+  assert.doesNotMatch(panel, /placeholder="Buscar por nombre, correo o empresa"/);
+  // What the placeholder promises is what filterDirectory searches (the area by its name).
+  const rosa = person({ email: 'rosa@example.test', jobTitle: 'Jefa de finanzas', areaId: FINANZAS });
+  const areaNames = new Map([[FINANZAS, 'Finanzas y control']]);
+  for (const search of ['jefa de FINANZAS', 'control', 'rosa@'])
+    assert.deepEqual(
+      filterDirectory([rosa], { filter: 'all', search, companyNames: new Map(), areaNames }).map(item => item.email),
+      ['rosa@example.test'],
+      search,
+    );
+  // Desk (over 1100 px): the heading on its row and search, role, area and category on the next one, never wrapping.
+  assert.ok(css.includes('@media (min-width: 1101px)'));
+  const desk = css.slice(css.indexOf('@media (min-width: 1101px)'));
+  assert.match(desk, /\.access-list-tools \{ flex: 1 1 100%; flex-wrap: nowrap; justify-content: flex-start; \}/);
+  assert.match(desk, /\.access-list-tools \.admin-search \{ flex: 1 1 auto; max-width: none; min-width: 0; \}/);
+  assert.match(desk, /\.access-list-tools > select \{ flex: 0 1 auto; min-width: 0; \}/);
+  // Tablet: the search on its own row and the three filters together on the next one; phone: stacked (admin-lists).
+  assert.ok(css.includes('@media (min-width: 751px) and (max-width: 1100px)'));
+  const tablet = css.slice(css.indexOf('@media (min-width: 751px) and (max-width: 1100px)'));
+  assert.match(tablet, /\.access-list-tools > select \{ flex: 1 1 0; min-width: 0; \}/);
 });

@@ -2991,6 +2991,20 @@ test.describe('the support desk', () => {
     };
     await fitsWithoutScroll();
     await insidePeople(fernanda.getByRole('button', { name: 'Editar a Fernanda Área' }));
+    // m-7: the search names what it searches, and on a desk the category filter is on the search's row.
+    const directorySearch = page.locator('.access-list-head').getByRole('searchbox');
+    await expect(directorySearch).toHaveAttribute('placeholder', 'Buscar por nombre, correo, empresa, cargo o área');
+    const middle = async (target: Locator) => {
+      const box = await target.boundingBox();
+      expect(box).toBeTruthy();
+      return box!.y + box!.height / 2;
+    };
+    expect(
+      Math.abs(
+        (await middle(directorySearch)) -
+          (await middle(page.getByRole('combobox', { name: 'Filtrar personas por categoría' }))),
+      ),
+    ).toBeLessThan(4);
     const byArea = page.getByRole('combobox', { name: 'Filtrar personas por área' });
     await byArea.selectOption({ label: AREA });
     await expect(page.locator('tbody.access-member')).toHaveCount(1);

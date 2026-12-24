@@ -25,6 +25,23 @@
 @media (max-width: 1100px) {
   .access-table { min-width: 880px; }
 }
+/* F1 r2 (m-7): the toolbar of «Directorio de accesos». The search and three filters do not fit next to the heading at
+   a desk, and the category used to drop alone to a second line. On a desk the heading takes its row and search, role,
+   area and category share the next one; on a tablet the search takes a row and the three filters share the next one;
+   on a phone everything is stacked (admin-lists.css). */
+@media (min-width: 1101px) {
+  .access-list-head { flex-wrap: wrap; }
+  .access-list-head > h2 { flex: 1 1 100%; }
+  .access-list-tools { flex: 1 1 100%; flex-wrap: nowrap; justify-content: flex-start; }
+  .access-list-tools .admin-search { flex: 1 1 auto; max-width: none; min-width: 0; }
+  .access-list-tools > select { flex: 0 1 auto; min-width: 0; }
+}
+@media (min-width: 751px) and (max-width: 1100px) {
+  .access-list-head { flex-wrap: wrap; }
+  .access-list-tools { flex: 1 1 100%; justify-content: flex-start; }
+  .access-list-tools .admin-search { flex: 1 1 100%; max-width: none; }
+  .access-list-tools > select { flex: 1 1 0; min-width: 0; }
+}
 .access-tier { display: inline-flex; font-size: var(--db-text-caption); line-height: 1.5; border-radius: var(--db-radius-control); padding: 5px 9px; white-space: nowrap; color: #56616d; background: #f0f2f5; }
 .access-tier.high { color: #7a4b00; background: #fff1d6; }
 .access-tier.low { color: #3e5a74; background: #e8f0f8; }

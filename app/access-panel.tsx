@@ -553,7 +553,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                 type="search"
                 value={search}
                 onChange={event => setSearch(event.target.value)}
-                placeholder="Buscar por nombre, correo o empresa"
+                placeholder="Buscar por nombre, correo, empresa, cargo o área"
                 maxLength={120}
               />
             </label>
