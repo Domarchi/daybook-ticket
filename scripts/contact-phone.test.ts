@@ -90,10 +90,14 @@ test('the phone is written only by the people it belongs to and by the team that
   const invite = readFileSync('app/api/members/route.ts', 'utf8');
   assert.match(invite, /data\.role === 'client' \? normalizeContactPhone\(data\.phone\) : null/);
   const imported = readFileSync('lib/member-import.ts', 'utf8');
-  assert.match(imported, /"isTest",phone\)/);
+  // F1: followed by the category, job title and area of the imported user.
+  assert.match(imported, /"isTest",phone,"userTier","jobTitle","areaId"\)/);
   // Clients never receive the member list, so no client sees another person's phone.
+  // F1: the list moved to lib/members.ts (listWorkspaceMembers); the route only calls it.
   const workspace = readFileSync('app/api/workspace/route.ts', 'utf8');
-  assert.match(workspace, /client\s*\?\s*\{ results: \[\] as Member\[\] \}/);
+  assert.match(workspace, /listWorkspaceMembers\(access, database\)/);
+  const members = readFileSync('lib/members.ts', 'utf8');
+  assert.match(members, /if \(!\['owner', 'admin', 'agent'\]\.includes\(access\.role\)\) return \[\];/);
   const match = WORKSPACE_ROUTE_REGISTRY.find(item => item.pattern.test('contact-phone'));
   assert.equal(typeof (match?.handlers as Record<string, unknown>).PUT, 'function');
 });

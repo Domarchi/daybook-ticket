@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import { getDatabase } from '../db';
 import type { Database } from '../db/database';
 import type { AccessContext } from './access';
+import { auditDetailHasJobTitle } from './member-attributes-model';
 import { ApiError } from './server';
 import {
   hasFreshProof,
@@ -116,21 +117,36 @@ export async function recordSecurityEvent(
   access: Pick<AccessContext, 'ownerId' | 'userId' | 'member'>,
   action: SecurityAction,
   targetId: string | null = null,
+  /**
+   * F1 (migration 0023): what changed, kept as JSON in "detailJson". The table is immutable: never personal data of
+   * the affected person (a job title is refused here; attributeAuditDetail keeps only that it changed).
+   */
+  detail?: Record<string, unknown>,
 ) {
+  if (detail !== undefined && auditDetailHasJobTitle(detail))
+    throw new Error('La auditoría no guarda el texto del cargo: usa attributeAuditDetail.');
   if (!access.ownerId) return;
-  await query.query(
-    `INSERT INTO "securityAudit" (id,"ownerId","actorMemberId","actorUserId","actorName",action,"targetId","createdAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-    [
-      randomUUID(),
-      access.ownerId,
-      access.member.id,
-      access.userId,
-      access.member.name,
-      action,
-      targetId,
-      new Date().toISOString(),
-    ],
-  );
+  const values = [
+    randomUUID(),
+    access.ownerId,
+    access.member.id,
+    access.userId,
+    access.member.name,
+    action,
+    targetId,
+    new Date().toISOString(),
+  ];
+  // Without a detail the statement stays the one every other event has always used.
+  if (detail === undefined)
+    await query.query(
+      `INSERT INTO "securityAudit" (id,"ownerId","actorMemberId","actorUserId","actorName",action,"targetId","createdAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      values,
+    );
+  else
+    await query.query(
+      `INSERT INTO "securityAudit" (id,"ownerId","actorMemberId","actorUserId","actorName",action,"targetId","createdAt","detailJson") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [...values, JSON.stringify(detail)],
+    );
 }
 /** Called only from a successful Better Auth endpoint; token stays server-side. */
 export async function recordAuthProof(database: Database, token: string, userId: string, factor: 'password' | 'mfa') {

@@ -62,6 +62,11 @@
 .client-heading h1:focus,
 .client-reading h1:focus { outline: none; }
 .client-heading p { font-size: var(--db-text-body); color: var(--muted, #69717c); }
+/* F1 (m-6): the person's own job title and area, one quiet line under the heading of their account. */
+.client-own-profile dl { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 0; font-size: var(--db-text-meta); color: var(--muted, #69717c); }
+.client-own-profile dl > div { display: flex; gap: 6px; min-width: 0; }
+.client-own-profile dt::after { content: ':'; }
+.client-own-profile dd { margin: 0; color: var(--ink, #11120f); overflow-wrap: anywhere; }
 .client-heading-icon { display: flex; align-items: center; justify-content: center; background: var(--accent-soft, #fff5df); color: var(--accent, #805a0e); width: 67px; height: 67px; border-radius: var(--db-radius-card); }
 .client-overview { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 18px; margin-bottom: 29px; }
 .client-overview > div { display: flex; align-items: center; gap: 16px; border: 1px solid var(--line, #e6e8ec); border-radius: var(--db-radius-card); background: #fff; padding: 24px; }

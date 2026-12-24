@@ -28,6 +28,10 @@ export const INVITE_DRAFT_FIELDS = [
   'equipmentKind',
   'serial',
   'model',
+  // F1: job title, area and category of a user account.
+  'jobTitle',
+  'areaId',
+  'userTier',
 ] as const;
 export type InviteDraft = Partial<Record<(typeof INVITE_DRAFT_FIELDS)[number], string>>;
 type DraftStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;

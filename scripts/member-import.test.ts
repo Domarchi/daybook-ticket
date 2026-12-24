@@ -48,10 +48,11 @@ test('the CSV reader handles Excel in Spanish and in English: «;» or «,», qu
 
 test('columns are found by name, in any order and spelling; required ones must be there', () => {
   const read = readImportFile(
-    'Serie,EMPRESA,correo electrónico,Nombre completo,Tipo,ID,Modelo,Área,Teléfono\n5cg1,Constructora Andes,ANA@Example.test,Ana,computador,nb-1,HP,TI,+56912345678',
+    'Serie,EMPRESA,correo electrónico,Nombre completo,Tipo,ID,Modelo,Ubicación,Teléfono\n5cg1,Constructora Andes,ANA@Example.test,Ana,computador,nb-1,HP,TI,+56912345678',
   );
   assert.deepEqual(read.problems, []);
-  assert.deepEqual(read.ignoredColumns, ['Área']);
+  // F1: «Área» is now a column of its own (lib/member-import-model.ts); an unknown title is still ignored.
+  assert.deepEqual(read.ignoredColumns, ['Ubicación']);
   assert.deepEqual(read.rows[0], {
     line: 2,
     name: 'Ana',
@@ -62,6 +63,9 @@ test('columns are found by name, in any order and spelling; required ones must b
     kind: 'computador',
     serial: '5cg1',
     model: 'HP',
+    jobTitle: '',
+    area: '',
+    userTier: '',
   });
   assert.match(
     readImportFile('Nombre;Correo\nAna;a@example.test').problems[0],

@@ -98,3 +98,14 @@ test('reauthentication failures keep their status and redirect payload without c
       (error.payload as typeof payload).redirectTo === payload.redirectTo,
   );
 });
+
+test('F1 area mutations are confirmed only with a complete versioned area', () => {
+  const area = { id: 'area-1', name: 'Finanzas', archived: false, version: 0 };
+  assert.equal(validDomainResponse('/api/areas', 'POST', { area }), true);
+  assert.equal(
+    validDomainResponse('/api/areas/area-1', 'PATCH', { area: { ...area, archived: true, version: 1 } }),
+    true,
+  );
+  assert.equal(validDomainResponse('/api/areas', 'POST', { area: { id: 'area-1', name: 'Finanzas' } }), false);
+  assert.equal(validDomainResponse('/api/areas/area-1', 'PATCH', {}), false);
+});

@@ -1,6 +1,8 @@
 // Explicit reviewed endpoint registry. Never dispatch auth, setup, provider webhooks, internal jobs or platform backups.
 import * as r0 from '@/app/api/agent-availability/route';
 import * as r1 from '@/app/api/alerts/route';
+import * as areas0 from '@/app/api/areas/[id]/route';
+import * as areas1 from '@/app/api/areas/route';
 import * as r2 from '@/app/api/articles/[id]/route';
 import * as r3 from '@/app/api/articles/route';
 import * as r4 from '@/app/api/assignment-rules/[id]/route';
@@ -144,6 +146,8 @@ export const WORKSPACE_ROUTE_REGISTRY = [
   { pattern: new RegExp('^tickets/([^/]+)/tasks$'), names: ['id'], handlers: evolution22 },
   { pattern: new RegExp('^agent-availability$'), names: [], handlers: r0 },
   { pattern: new RegExp('^alerts$'), names: [], handlers: r1 },
+  { pattern: new RegExp('^areas/([^/]+)$'), names: ['id'], handlers: areas0 },
+  { pattern: new RegExp('^areas$'), names: [], handlers: areas1 },
   { pattern: new RegExp('^articles/([^/]+)$'), names: ['id'], handlers: r2 },
   { pattern: new RegExp('^articles$'), names: [], handlers: r3 },
   { pattern: new RegExp('^assignment-rules/([^/]+)$'), names: ['id'], handlers: r4 },

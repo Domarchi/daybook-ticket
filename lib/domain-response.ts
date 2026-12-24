@@ -48,6 +48,8 @@ export function validDomainResponse(path: string, method: string, value: unknown
       Number(value.article.id) > 0 &&
       typeof value.article.title === 'string'
     );
+  if (/^\/api\/areas(?:\/[^/]+)?$/.test(route))
+    return versioned(value.area) && typeof value.area.name === 'string' && typeof value.area.archived === 'boolean';
   if (route === '/api/settings')
     return record(value.settings) && typeof value.settings.brandName === 'string' && record(value.settings.slaHours);
   if (route === '/api/organization/catalog')

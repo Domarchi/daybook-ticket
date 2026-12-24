@@ -275,8 +275,9 @@ espacios y el prefijo `public.`, y todo lo demás debe coincidir, incluidos los 
   - ninguna fila de `members` con una categoría distinta de `normal` ni con cargo o área;
   - `detailJson` en NULL en toda la auditoría;
   - huellas de todas las tablas.
-- **En `--audit`, y en `--dry-run` y `--apply` sobre una base ya migrada:** las mismas comprobaciones de catálogo y de
-  columnas. Así, una FK borrada, un `VALIDATE` hecho a mano, un índice cambiado o un valor por defecto distinto impiden
+- **En `--audit`, y en `--dry-run` y `--apply` sobre una base ya migrada:** las comprobaciones de las tres restricciones, de las columnas y de `memberAreas` completa. Una restricción o un índice
+  agregado a mano después en `members` o `securityAudit` solo se detecta al aplicar (`verifyOnlyReviewedObjects`), no en
+  `--audit`. Así, una FK borrada, un `VALIDATE` hecho a mano, un índice cambiado o un valor por defecto distinto impiden
   `already_applied_no_changes`.
 - **Antes de aplicar:** ningún nombre del catálogo existe ya (`partial_evolution_schema_without_journal`). Esto se
   suma a la comprobación de que no existen la tabla ni las columnas.

@@ -9,6 +9,8 @@ import {
   uniqueIndex,
   check,
   primaryKey,
+  foreignKey,
+  unique,
   bigint,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
@@ -40,6 +42,35 @@ export const customerCompanies = pgTable(
   t => [index('customer_companies_owner').on(t.ownerId)],
 );
 
+/**
+ * 0023 (F1): the areas a workspace groups its users in. Archived instead of deleted, so a person keeps pointing at it.
+ * UNIQUE (id, ownerId) is the target of the composite foreign key from members: an area of another workspace is
+ * refused by the database itself. Rules: lib/member-attributes-model.ts and lib/member-areas.ts.
+ */
+export const memberAreas = pgTable(
+  'memberAreas',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('ownerId')
+      .notNull()
+      .references(() => organizations.ownerId),
+    name: text('name').notNull(),
+    archived: boolean('archived').notNull().default(false),
+    version: integer('version').notNull().default(0),
+    createdAt: text('createdAt').notNull(),
+    updatedAt: text('updatedAt').notNull(),
+  },
+  t => [
+    unique('member_areas_id_owner').on(t.id, t.ownerId),
+    uniqueIndex('member_areas_active_name')
+      .on(t.ownerId, sql`lower(${t.name})`)
+      .where(sql`NOT ${t.archived}`),
+    index('member_areas_owner').on(t.ownerId, t.archived, t.name, t.id),
+    check('member_areas_name_length', sql`char_length(${t.name}) BETWEEN 1 AND 80`),
+    check('member_areas_version', sql`${t.version} >= 0`),
+  ],
+);
+
 export const members = pgTable(
   'members',
   {
@@ -62,6 +93,13 @@ export const members = pgTable(
     /** 0019: contact phone as +56 9 XXXX XXXX (lib/contact-phone.ts) and when the person last confirmed it. */
     phone: text('phone'),
     phoneConfirmedAt: text('phoneConfirmedAt'),
+    /**
+     * 0023 (F1): a user's category (Baja/Normal/Alta), set only by an administrator. Staff only: it never reaches a
+     * client (publicMember leaves it out; staffMember adds it). Job title and area are seen by the person too.
+     */
+    userTier: text('userTier').notNull().default('normal'),
+    jobTitle: text('jobTitle'),
+    areaId: text('areaId'),
   },
   t => [
     uniqueIndex('members_organization_email').on(t.organizationId, t.email),
@@ -72,6 +110,14 @@ export const members = pgTable(
       'members_company_access',
       sql`${t.companyAccess} IN ('own', 'manager') AND (${t.companyAccess} <> 'manager' OR (${t.role} = 'client' AND ${t.customerCompanyId} IS NOT NULL)) AND (${t.role} = 'client' OR ${t.customerCompanyId} IS NULL)`,
     ),
+    // 0023: created NOT VALID (no scan of the existing rows, which hold by construction); enforced for every write.
+    check('members_user_tier', sql`${t.userTier} IN ('low','normal','high')`),
+    check('members_job_title_length', sql`char_length(${t.jobTitle}) <= 160`),
+    foreignKey({
+      name: 'members_area_owner',
+      columns: [t.areaId, t.ownerId],
+      foreignColumns: [memberAreas.id, memberAreas.ownerId],
+    }),
   ],
 );
 
@@ -1543,6 +1589,8 @@ export const securityAudit = pgTable(
     action: text('action').notNull(),
     targetId: text('targetId'),
     createdAt: text('createdAt').notNull(),
+    /** 0023: the old and the new value of an audited change (F1 attributes), as JSON. Null in earlier rows. */
+    detailJson: text('detailJson'),
   },
   t => [index('security_audit_page').on(t.ownerId, t.createdAt.desc(), t.id.desc())],
 );

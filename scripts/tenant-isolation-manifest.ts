@@ -80,6 +80,8 @@ export const CANARY_READS: readonly string[] = [
   'getCustomerCompanies',
   'getCustomerCompany',
   'getMember',
+  'listWorkspaceMembers',
+  'listMemberAreas',
   'notificationRecipients',
   'listAssignmentRules',
   'listAgentAvailability',
@@ -230,6 +232,11 @@ export const CANARY_EXACT_READS: Record<string, string> = {
     'workspaceId: el id de la organización de A, leído de organizations por su "ownerId". La organización del señuelo, con settings, se inserta antes que la de A.',
   getPushSubscriptionStatus:
     'subscriptionId de cada persona de A en dos endpoints: en el propio, el id de su suscripción en A (control positivo); en el otro, null, aunque B tiene ahí una suscripción a nombre de esa persona de A.',
+  // F1: las dos lecturas nuevas de personas y áreas.
+  listWorkspaceMembers:
+    'F1: ids en orden y, por persona, userTier, jobTitle y areaId de los members de A (SQL propio por el "ownerId" de A) para el equipo; [] para los clientes, sin la clave userTier en ningún nivel. B tiene una persona con su marcador en el cargo y su área.',
+  listMemberAreas:
+    'F1: ids en orden (archivadas al final) de memberAreas de A para el equipo; para un cliente solo su propia área como { id, name } (own1 tiene la de A; manager1 ninguna, []). B tiene un área con su marcador.',
 };
 
 const TICKET_RECORD =
@@ -422,8 +429,16 @@ export const TENANT_ISOLATION_MANIFEST: Record<string, TenantRouteEntry> = {
   // — Empresas cliente y miembros —
   companies: workspace(['customer-companies-and-members', 'client-manager-scope']),
   'companies/[id]': workspace(['customer-companies-and-members']),
-  members: workspace(['customer-companies-and-members']),
-  'members/[id]': workspace(['customer-companies-and-members']),
+  members: workspace([
+    'customer-companies-and-members',
+    'member-areas',
+    'member-attributes-audit',
+    'member-attributes-import-and-requests',
+  ]),
+  'members/[id]': workspace(['customer-companies-and-members', 'member-areas', 'member-attributes-audit']),
+  // F1: área, cargo y categoría de los usuarios.
+  areas: workspace(['member-areas']),
+  'areas/[id]': workspace(['member-areas']),
   'members/[id]/invite': pending(PENDING_ADMIN),
   'members/[id]/password-reset': pending(PENDING_ADMIN),
   'members/[id]/erase': pending(PENDING_ADMIN),

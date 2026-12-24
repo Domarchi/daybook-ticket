@@ -33,6 +33,14 @@ import { invitationState, invitationStateLabel } from '../lib/invitation-links-m
 import { workspaceStorageKey } from '../lib/workspace-client';
 import { filterDirectory } from '../lib/access-directory';
 import {
+  InviteAttributeFields,
+  MemberAttributeFilters,
+  MemberAttributesEditor,
+  MemberJobAreaCell,
+  MemberTierBadge,
+} from './member-attributes-editor';
+import { canSetUserTier, inviteAttributeBody } from '../lib/member-attributes-model';
+import {
   INVITE_DRAFT_KEY,
   clearInviteDraft,
   readInviteDraft,
@@ -84,6 +92,9 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
   );
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
+  // F1: filters by area ('all', 'none' or an area id) and by category ('all' or a tier).
+  const [areaFilter, setAreaFilter] = useState('all');
+  const [tierFilter, setTierFilter] = useState('all');
   // One person at a time is open for changes; the list itself is read-only so a role is never changed by accident.
   const [editing, setEditing] = useState<string | null>(null);
   // The one link on screen: an invitation, or a password reset link (Fase 7). Both are shown only once.
@@ -101,8 +112,20 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
     member.role !== 'owner' && member.id !== data.viewer?.id && (isOwner || member.role !== 'admin');
   const roles: MemberRole[] = isOwner ? ['client', 'agent', 'admin'] : ['client', 'agent'];
   const companyNames = new Map((data.companies || []).map(company => [company.id, company.name]));
+  // F1: the category is the administration's: only an owner or an admin sees it, filters by it and sets it.
+  const canSetTier = canSetUserTier(data.viewer?.role);
+  const areas = data.areas ?? [];
+  const areaNames = new Map(areas.map(area => [area.id, area.name]));
   const needle = search.trim();
-  const rows = filterDirectory(data.members, { filter, search, companyNames });
+  const rows = filterDirectory(data.members, {
+    filter,
+    search,
+    companyNames,
+    areaNames,
+    area: areaFilter,
+    // Only the administration has the category filter; for anybody else it stays 'all'.
+    tier: tierFilter,
+  });
 
   const forgetDraft = () => {
     clearInviteDraft(sessionDraftStorage(), workspaceStorageKey(INVITE_DRAFT_KEY));
@@ -134,6 +157,8 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
           ? {
               customerCompanyId: form.get('customerCompanyId') || undefined,
               phone: String(form.get('phone') ?? ''),
+              // F1: job title, area and (administration only) category.
+              ...inviteAttributeBody(form, canSetTier),
               ...(withEquipment
                 ? { equipment: { assetTag, kind: form.get('equipmentKind'), serial, ...(model ? { model } : {}) } }
                 : {}),
@@ -421,6 +446,9 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                   </p>
                 </fieldset>
               )}
+              {inviteRole === 'client' && (
+                <InviteAttributeFields areas={areas} canSetTier={canSetTier} busy={busy} restored={restored} />
+              )}
               <div className="access-role-help">
                 <p>
                   <strong>{ROLE_LABELS.client}:</strong> crea tickets y consulta los permitidos según su acceso.
@@ -525,7 +553,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                 type="search"
                 value={search}
                 onChange={event => setSearch(event.target.value)}
-                placeholder="Buscar por nombre, correo o empresa"
+                placeholder="Buscar por nombre, correo, empresa, cargo o área"
                 maxLength={120}
               />
             </label>
@@ -539,17 +567,27 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
               <option value="client">Usuarios</option>
               <option value="invited">Invitaciones pendientes</option>
             </select>
+            <MemberAttributeFilters
+              areas={areas}
+              area={areaFilter}
+              tier={tierFilter}
+              canSetTier={canSetTier}
+              onArea={setAreaFilter}
+              onTier={setTierFilter}
+            />
           </div>
         </div>
-        <div className="access-table-scroll">
+        <div className="access-table-scroll" tabIndex={0} role="region" aria-label="Personas del espacio">
           <table className="access-table">
             <thead>
+              {/* F1 r2 (I-3): six columns with fixed widths (member-attributes.css), so «Editar» fits at 1280 px. */}
               <tr>
-                <th>Persona</th>
-                <th>Rol</th>
-                <th>Empresa</th>
-                <th>Estado</th>
-                <th>
+                <th className="access-col-person">Persona</th>
+                <th className="access-col-role">{canSetTier ? 'Rol y categoría' : 'Rol'}</th>
+                <th className="access-col-company">Empresa</th>
+                <th className="access-col-job">Cargo y área</th>
+                <th className="access-col-status">Estado</th>
+                <th className="access-col-actions">
                   <span className="sr-only">Acciones</span>
                 </th>
               </tr>
@@ -580,11 +618,12 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                       )}
                       {member.isTest && <span className="status pending">Cuenta de prueba</span>}
                     </td>
-                    <td data-label="Rol">
+                    <td data-label={canSetTier ? 'Rol y categoría' : 'Rol'}>
                       <span className="access-role">
                         <ShieldCheck size={14} aria-hidden="true" />
                         {memberRoleLabel(member)}
                       </span>
+                      <MemberTierBadge member={member} canSetTier={canSetTier} />
                     </td>
                     <td data-label="Empresa">
                       {member.role === 'client' ? (
@@ -598,6 +637,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                         <span className="access-protected">Equipo interno</span>
                       )}
                     </td>
+                    <MemberJobAreaCell member={member} areaNames={areaNames} />
                     <td data-label="Estado">
                       <span className={`access-status ${member.status}`}>{MEMBER_STATUS[member.status]}</span>
                       {state && (
@@ -627,7 +667,7 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                   </tr>
                   {open && (
                     <tr className="admin-detail-row">
-                      <td colSpan={5}>
+                      <td colSpan={6}>
                         <div
                           id={`access-edit-${member.id}`}
                           className="access-edit-panel"
@@ -661,6 +701,16 @@ export function AccessPanel({ data, busy, run }: { data: Workspace; busy: boolea
                                   run={run}
                                 />
                               </div>
+                            )}
+                            {member.role === 'client' && (
+                              <MemberAttributesEditor
+                                key={`${member.id}:${member.jobTitle}:${member.areaId}:${member.userTier}`}
+                                member={member}
+                                areas={areas}
+                                canSetTier={canSetTier}
+                                busy={busy}
+                                run={run}
+                              />
                             )}
                           </div>
                           <div className="access-row-actions">

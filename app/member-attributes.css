@@ -1,0 +1,106 @@
+/* F1: job title, area and category of a user account (Directorio de accesos, invite form, Ajustes › General). */
+/* F1 r2 (I-3): at a 1280 px desk the panel is about 983 px. Six columns («Rol y categoría» and «Cargo y área» hold two
+   values each, one per line) in a fixed layout with widths in percent fit any width, «Editar» and the edit panel
+   included, with no horizontal scroll. Only below 1100 px the table keeps a floor width and the focusable region
+   scrolls (57a7087); on a phone (≤ 750 px) every row is a card (admin-lists.css). */
+.access-table { table-layout: fixed; min-width: 0; }
+.access-table .access-col-person { width: 24%; }
+.access-table .access-col-role { width: 15%; }
+.access-table .access-col-company { width: 16%; }
+.access-table .access-col-job { width: 18%; }
+.access-table .access-col-status { width: 15%; }
+.access-table .access-col-actions { width: 12%; }
+.access-table th,
+.access-table td { padding-left: 14px; padding-right: 14px; overflow-wrap: anywhere; }
+.access-table th:first-child,
+.access-table td:first-child { padding-left: 23px; }
+.access-table th:last-child,
+.access-table td:last-child { padding-left: 8px; padding-right: 23px; white-space: normal; }
+.access-table .access-status { white-space: normal; }
+.access-table .access-job { display: block; color: var(--ink, #11120f); }
+.access-table td .access-tier { display: flex; width: fit-content; margin-top: 6px; }
+.access-table .admin-detail-row > td { padding: 4px 23px 20px; text-align: left; }
+.access-edit-fields > * { min-width: 0; max-width: 100%; }
+.access-edit-fields > .access-edit-company:has(.member-attributes-editor) { flex: 1 1 100%; }
+@media (max-width: 1100px) {
+  .access-table { min-width: 880px; }
+}
+/* F1 r2 (m-7): the toolbar of «Directorio de accesos». The search and three filters do not fit next to the heading at
+   a desk, and the category used to drop alone to a second line. On a desk the heading takes its row and search, role,
+   area and category share the next one; on a tablet the search takes a row and the three filters share the next one;
+   on a phone everything is stacked (admin-lists.css). */
+@media (min-width: 1101px) {
+  .access-list-head { flex-wrap: wrap; }
+  .access-list-head > h2 { flex: 1 1 100%; }
+  .access-list-tools { flex: 1 1 100%; flex-wrap: nowrap; justify-content: flex-start; }
+  .access-list-tools .admin-search { flex: 1 1 auto; max-width: none; min-width: 0; }
+  .access-list-tools > select { flex: 0 1 auto; min-width: 0; }
+}
+@media (min-width: 751px) and (max-width: 1100px) {
+  .access-list-head { flex-wrap: wrap; }
+  .access-list-tools { flex: 1 1 100%; justify-content: flex-start; }
+  .access-list-tools .admin-search { flex: 1 1 100%; max-width: none; }
+  .access-list-tools > select { flex: 1 1 0; min-width: 0; }
+}
+.access-tier { display: inline-flex; font-size: var(--db-text-caption); line-height: 1.5; border-radius: var(--db-radius-control); padding: 5px 9px; white-space: nowrap; color: #56616d; background: #f0f2f5; }
+.access-tier.high { color: #7a4b00; background: #fff1d6; }
+.access-tier.low { color: #3e5a74; background: #e8f0f8; }
+.member-attributes-editor { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 14px; align-items: end; }
+.member-attributes-editor label { display: grid; gap: 6px; font-size: var(--db-text-caption); color: var(--muted, #69717c); min-width: 0; }
+.member-attributes-editor input,
+.member-attributes-editor select { min-height: 44px; width: 100%; border: 1px solid #d8dce2; border-radius: var(--db-radius-control); background: #fff; color: var(--ink, #11120f); font-size: var(--db-text-meta); padding: 9px 11px; }
+.member-attributes-editor input:focus,
+.member-attributes-editor select:focus { outline: 2px solid var(--accent, #805a0e); outline-offset: 2px; }
+.member-attributes-editor small { grid-column: 1 / -1; font-size: var(--db-text-caption); color: var(--muted, #69717c); line-height: 1.6; }
+.member-attributes-editor .text-button { grid-column: 1 / -1; justify-self: start; min-height: 42px; font-size: var(--db-text-meta); color: var(--accent, #805a0e); }
+.member-areas-panel { margin-top: 23px; padding: 21px 23px; }
+.member-areas-panel .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.member-areas-panel .section-head h2 { display: flex; align-items: center; gap: 9px; font-size: var(--db-text-heading); color: var(--ink, #11120f); }
+.member-areas-panel .section-head h2 > svg { color: var(--accent, #805a0e); }
+.member-areas-count { font-size: var(--db-text-caption); color: var(--muted, #69717c); }
+.member-areas-help,
+.member-areas-empty { margin: 10px 0 0; font-size: var(--db-text-meta); color: var(--muted, #69717c); line-height: 1.7; }
+.member-areas-create { display: flex; align-items: flex-end; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+.member-areas-create label { display: grid; gap: 6px; flex: 1 1 260px; font-size: var(--db-text-meta); color: var(--ink, #11120f); min-width: 0; }
+.member-areas-create input,
+.member-areas-rename input { min-height: 44px; width: 100%; border: 1px solid #d8dce2; border-radius: var(--db-radius-control); background: #fff; color: var(--ink, #11120f); font-size: var(--db-text-body); padding: 10px 12px; }
+.member-areas-create .primary { min-height: 44px; font-size: var(--db-text-meta); }
+.member-areas-list { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1px solid var(--line, #e6e8ec); }
+.member-areas-list > li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line, #e6e8ec); }
+.member-areas-list > li strong { font-size: var(--db-text-body); font-weight: var(--db-weight-semibold); color: var(--ink, #11120f); overflow-wrap: anywhere; }
+.member-areas-list > li.is-archived strong { color: var(--muted, #69717c); }
+.member-areas-archived { font-size: var(--db-text-caption); border-radius: var(--db-radius-control); padding: 4px 8px; color: #56616d; background: #f0f2f5; }
+.member-areas-actions { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.member-areas-actions .text-button,
+.member-areas-rename .text-button { display: inline-flex; align-items: center; gap: 6px; min-height: 42px; font-size: var(--db-text-meta); color: var(--accent, #805a0e); }
+.member-areas-rename { display: flex; align-items: center; gap: 8px; flex: 1; flex-wrap: wrap; }
+.member-areas-rename label { flex: 1 1 220px; min-width: 0; }
+@media (max-width: 750px) {
+  .access-table .admin-detail-row > td { padding: 4px 16px 16px; }
+  .access-table td .access-tier { display: inline-flex; margin: 0 0 0 6px; vertical-align: middle; }
+  .access-table .access-job { display: inline; }
+  .access-table td[data-label] > .access-area::before { content: '· '; }
+  .member-attributes-editor { grid-template-columns: 1fr; }
+  .member-areas-panel { padding: 18px 16px; }
+  .member-areas-create .primary { width: 100%; justify-content: center; }
+  .member-areas-actions { margin-left: 0; width: 100%; }
+}
+/* Dark mode: like access-panel.css, this sheet fixes light colours, so it states its own dark values. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .member-attributes-editor input,
+  :root:not([data-theme="light"]) .member-attributes-editor select,
+  :root:not([data-theme="light"]) .member-areas-create input,
+  :root:not([data-theme="light"]) .member-areas-rename input { background: #101010; color: var(--ink); border-color: #686868; }
+  :root:not([data-theme="light"]) .access-tier,
+  :root:not([data-theme="light"]) .member-areas-archived { background: #222; color: #c7c7c7; }
+  :root:not([data-theme="light"]) .access-tier.high { background: #302610; color: #f2d18c; }
+  :root:not([data-theme="light"]) .access-tier.low { background: #15222f; color: #a9c8e6; }
+}
+:root[data-theme="dark"] .member-attributes-editor input,
+:root[data-theme="dark"] .member-attributes-editor select,
+:root[data-theme="dark"] .member-areas-create input,
+:root[data-theme="dark"] .member-areas-rename input { background: #101010; color: var(--ink); border-color: #686868; }
+:root[data-theme="dark"] .access-tier,
+:root[data-theme="dark"] .member-areas-archived { background: #222; color: #c7c7c7; }
+:root[data-theme="dark"] .access-tier.high { background: #302610; color: #f2d18c; }
+:root[data-theme="dark"] .access-tier.low { background: #15222f; color: #a9c8e6; }

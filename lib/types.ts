@@ -5,6 +5,8 @@ export type MessageKind = 'request' | 'reply' | 'note';
 export type MemberRole = 'owner' | 'admin' | 'agent' | 'client';
 export type MemberStatus = 'invited' | 'active' | 'revoked';
 export type CompanyAccess = 'own' | 'manager';
+/** F1 (migration 0023): a user's category. Staff only: never part of `Member`, see `StaffMember`. */
+export type UserTier = 'low' | 'normal' | 'high';
 export interface Member {
   isTest?: boolean;
   id: string;
@@ -23,6 +25,25 @@ export interface Member {
   phone?: string | null;
   /** When the person confirmed that phone at sign-in. Null until then: the portal asks for it. */
   phoneConfirmedAt?: string | null;
+  /** F1: a user's job title (free text) and area (memberAreas.id). The person sees their own; the team sees all. */
+  jobTitle?: string | null;
+  areaId?: string | null;
+}
+/**
+ * The administration's view of a person (lib/access.ts `staffMember`): adds the category, which no agent nor client receives
+ * (`publicMember` leaves it out, and the key-walk test in scripts/member-confidentiality.test.ts checks it).
+ */
+export interface StaffMember extends Member {
+  userTier: UserTier;
+}
+/** F1: an area of the workspace's catalog (memberAreas). A client receives only their own, as `{ id, name }`. */
+export interface MemberArea {
+  id: string;
+  name: string;
+  archived?: boolean;
+  version?: number;
+  createdAt?: string;
+  updatedAt?: string;
 }
 export interface MailStatus {
   configured: boolean;
@@ -188,7 +209,10 @@ export interface Workspace {
   evolution?: { features: import('./evolution-feature-model').EvolutionFeatures; version: number; available: boolean };
   preferences?: { theme: 'system' | 'light' | 'dark' };
   viewer: Member | null;
-  members: Member[];
+  /** The team's directory (with each user's category); always empty for a client. */
+  members: StaffMember[];
+  /** F1: the area catalog for the team; for a client, only their own area (or none). */
+  areas?: MemberArea[];
   mailStatus: MailStatus | null;
   tickets: Ticket[];
   messages: Message[];

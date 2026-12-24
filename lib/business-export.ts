@@ -21,6 +21,8 @@ import {
 export const BUSINESS_EXPORT_TABLES = [
   'organizations',
   'customerCompanies',
+  // 0023 (F1): the area catalog; each person's category, job title and area travel in members.
+  'memberAreas',
   'members',
   'tickets',
   'messages',

@@ -215,6 +215,8 @@ export async function inviteFromControl(
       companyId: input.companyId,
       invitedBy: fresh.member.id,
       now: now.toISOString(),
+      // F1: the Centro de control sends no job title; the administrator sets it in the panel.
+      jobTitle: null,
     });
     // The email «Invitar» and «Reenviar» queue. Its key holds the request id, so one request can queue it only once.
     for (const statement of notificationStatements(database, {

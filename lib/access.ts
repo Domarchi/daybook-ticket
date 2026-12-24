@@ -1,5 +1,6 @@
 import { ApiError, auth, db, getSettings } from './server';
-import type { Member, MemberRole, MemberStatus, CompanyAccess, CustomerCompany } from './types';
+import type { Member, MemberRole, MemberStatus, CompanyAccess, CustomerCompany, StaffMember } from './types';
+import { memberAttributesOf } from './member-attributes-model';
 import type { Database } from '../db/database';
 import type { PoolClient } from 'pg';
 import type { DatabaseValue } from '../db/database';
@@ -22,9 +23,17 @@ export interface AccessContext {
   sessionId?: string;
   workspaceSetup?: boolean;
 }
+/** What anybody may see of a person, the person included. Never the category ("userTier"): see staffMemberColumns. */
 export const memberColumns =
-  '"isTest", id, name, email, role, status, ("userId" IS NOT NULL) AS "hasAccount", "customerCompanyId", "companyAccess", "createdAt", "updatedAt", phone, "phoneConfirmedAt"';
+  '"isTest", id, name, email, role, status, ("userId" IS NOT NULL) AS "hasAccount", "customerCompanyId", "companyAccess", "createdAt", "updatedAt", phone, "phoneConfirmedAt", "jobTitle", "areaId"';
+/** F1: only in reads whose answer goes to the administration (owner, admin); an agent's never (m-5). */
+export const staffMemberColumns = `${memberColumns}, "userTier"`;
 const memberRecordColumns = `${memberColumns}, "organizationId", "ownerId", "userId"`;
+/**
+ * The projection of a person for any answer, a client's included (the viewer of /api/workspace, the access context of
+ * every request). An allowlist: a column added to members never reaches a response through it. It carries the job
+ * title and the area (the person may see their own) and NEVER the category; the team's answers use staffMember.
+ */
 export function publicMember(row: MemberRecord | Member): Member {
   return {
     isTest: Boolean(row.isTest),
@@ -40,10 +49,19 @@ export function publicMember(row: MemberRecord | Member): Member {
     updatedAt: row.updatedAt,
     phone: row.phone ?? null,
     phoneConfirmedAt: row.phoneConfirmedAt ?? null,
+    jobTitle: row.jobTitle ?? null,
+    areaId: row.areaId ?? null,
     ...(row.status === 'invited' && 'invitationExpiresAt' in row
       ? { invitationExpiresAt: row.invitationExpiresAt ?? null }
       : {}),
   };
+}
+/**
+ * F1: the administration's projection of a person: publicMember plus the category. Only for answers to an owner or
+ * an admin (requireAdmin, or canSetUserTier in listWorkspaceMembers); an agent's or a client's never goes through it.
+ */
+export function staffMember(row: (MemberRecord | Member) & { userTier?: string | null }): StaffMember {
+  return { ...publicMember(row), userTier: memberAttributesOf(row).userTier };
 }
 
 export type TicketAccessContext = Pick<AccessContext, 'ownerId' | 'role'> & {

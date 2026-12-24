@@ -97,6 +97,7 @@ export const KNOWLEDGE_BACKUP_TABLES = [
 export const FULFILLMENT_BACKUP_TABLES = ['ticketFulfillment'] as const;
 type BackupTableName =
   | 'workspaceProfiles'
+  | 'memberAreas'
   | (typeof FULFILLMENT_BACKUP_TABLES)[number]
   | (typeof SECURITY_TABLES)[number]
   | (typeof ORGANIZATION_BACKUP_TABLES)[number]
@@ -132,14 +133,22 @@ export const PRE_FULFILLMENT_BACKUP_TABLES: readonly BackupTableName[] = [
   'workspaceProfiles',
 ];
 /**
- * workspaceProfiles stays last: it carries the quota limits, which are restored only after every existing row
- * (the recovery drill checks this order).
+ * Every backup taken before migration 0023 (F1) has exactly these tables; they still validate and restore (their
+ * people get the category «normal», no job title and no area). workspaceProfiles stays last: it carries the quota
+ * limits, which are restored only after every existing row (the recovery drill checks this order).
  */
-export const BACKUP_TABLES: readonly BackupTableName[] = [
+export const PRE_AREAS_BACKUP_TABLES: readonly BackupTableName[] = [
   ...KNOWLEDGE_SECURITY_BACKUP_TABLES,
   ...FULFILLMENT_BACKUP_TABLES,
   'workspaceProfiles',
 ];
+/**
+ * 0023 (F1): memberAreas goes right before members, because members(areaId, ownerId) references it (composite foreign
+ * key) and the restore inserts in this order.
+ */
+export const BACKUP_TABLES: readonly BackupTableName[] = PRE_AREAS_BACKUP_TABLES.flatMap(table =>
+  table === 'members' ? (['memberAreas', 'members'] as const) : [table],
+);
 export const BACKUP_TABLE_PROFILES: readonly (readonly string[])[] = [
   LEGACY_BACKUP_TABLES,
   RELIABILITY_BACKUP_TABLES,
@@ -155,12 +164,15 @@ export const BACKUP_TABLE_PROFILES: readonly (readonly string[])[] = [
   PRE_KNOWLEDGE_WORKSPACE_BACKUP_TABLES,
   KNOWLEDGE_SECURITY_BACKUP_TABLES,
   PRE_FULFILLMENT_BACKUP_TABLES,
+  PRE_AREAS_BACKUP_TABLES,
   BACKUP_TABLES,
 ];
 export const ADDED_BACKUP_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   authUser: ['twoFactorEnabled'],
   invitations: ['acceptedAt', 'acceptedUserId'],
-  members: ['isTest', 'phone', 'phoneConfirmedAt'],
+  // 0023 (F1): a copy taken before has none of the three; the restore leaves the default «normal» and NULLs.
+  members: ['isTest', 'phone', 'phoneConfirmedAt', 'userTier', 'jobTitle', 'areaId'],
+  securityAudit: ['detailJson'],
   tickets: ['isTest', 'faultGroup', 'faultElement', 'requirement', 'categorySource', 'categoryConfidence'],
   messages: ['replyToMessageId'],
   mailOutbox: ['sourceMessageId', 'serviceReminderId'],

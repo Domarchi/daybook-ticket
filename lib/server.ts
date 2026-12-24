@@ -1,6 +1,7 @@
 import { organizationSubmissionSchema } from './work-organization-model';
 import { collaborationMessageFields } from './collaboration-model';
 import { inviteEquipmentSchema } from './client-equipment-model';
+import { memberAttributeFields } from './member-attributes-model';
 import { REQUIREMENTS } from './ticket-category-model';
 import { getDatabase } from '../db';
 import type { Database } from '../db/database';
@@ -117,6 +118,8 @@ export const inviteMemberSchema = z
     equipment: inviteEquipmentSchema.optional(),
     /** Required for clients (launch): their mobile, checked by `contactPhoneProblem` so the message names the rule. */
     phone: z.string().max(40).optional(),
+    /** F1: category, job title and area; user accounts only (lib/member-attributes-model.ts nextMemberAttributes). */
+    ...memberAttributeFields,
   })
   .strict();
 export const patchMemberSchema = z
@@ -126,6 +129,7 @@ export const patchMemberSchema = z
     status: z.enum(['invited', 'active', 'revoked']).optional(),
     customerCompanyId: memberId.optional(),
     companyAccess: z.enum(['own', 'manager']).optional(),
+    ...memberAttributeFields,
   })
   .strict()
   .refine(v => Object.keys(v).length > 0, 'No hay cambios para guardar.');
@@ -348,6 +352,19 @@ export function checkAssignment(data: { department?: string; assignee?: string }
 }
 export const ticketColumns =
   '"isTest", id, subject, "requesterName", "requesterEmail", "requesterMemberId", "customerCompanyId", version, department, assignee, "assigneeMemberId", status, priority, "createdAt", "updatedAt", "dueAt", "faultGroup", "faultElement", "requirement", "categorySource", "categoryConfidence"';
+/** The keys of ticketColumns: what any answer carries of a ticket (F1: the answer to a new ticket included). */
+export const TICKET_RESPONSE_KEYS: readonly string[] = ticketColumns
+  .split(',')
+  .map(column => column.trim().replace(/"/g, ''));
+/**
+ * F1: a ticket row (an INSERT … RETURNING *, for instance) as an answer: an allowlist of the ticket columns, so an
+ * internal column (ownerId, creationKey, the policy snapshot, or one a later phase adds) never reaches a client.
+ */
+export function ticketResponse(row: Record<string, unknown>): Ticket {
+  return Object.fromEntries(
+    TICKET_RESPONSE_KEYS.filter(key => key in row).map(key => [key, row[key]]),
+  ) as unknown as Ticket;
+}
 export const messageColumns =
   'id, "ticketId", author, "authorMemberId", "authorRole", body, "bodyFormat", kind, "createdAt", \'[]\'::jsonb AS attachments';
 export const articleColumns = 'id, title, category, body, published, "createdAt", "updatedAt"';

@@ -2,7 +2,16 @@ import { enqueueAutomationEvent, drainAutomationBestEffort } from '@/lib/automat
 import { CATEGORY_INSERT_COLUMNS, requestedCategoryValues, suggestedCategoryValues } from '@/lib/ticket-category';
 import { prepareTicketOrganization, saveTicketOrganization } from '@/lib/work-organization';
 import { getEvolutionFeatures, requireEvolutionFeature } from '@/lib/evolution-features';
-import { ApiError, db, handle, json, parseBody, createTicketSchema, checkAssignment } from '@/lib/server';
+import {
+  ApiError,
+  db,
+  handle,
+  json,
+  parseBody,
+  createTicketSchema,
+  checkAssignment,
+  ticketResponse,
+} from '@/lib/server';
 import { linkTicketEquipment } from '@/lib/equipment-inventory';
 import { startRequestedFulfillment } from '@/lib/fulfillment';
 import { getSettingsInTransaction } from '@/lib/settings-transaction';
@@ -189,10 +198,8 @@ export async function POST(request: Request) {
         drainAutomationBestEffort(access.ownerId),
       ]);
     });
-    // A policy snapshot is internal configuration, not customer-facing metadata.
-    const { slaPolicySnapshot: _policy, slaStartedAt: _started, ...publicTicket } = result.ticket;
-    void _policy;
-    void _started;
-    return json({ ticket: publicTicket }, 201);
+    // F1: an allowlist of the ticket columns (lib/server.ts ticketColumns), the same any ticket read answers with. The
+    // policy snapshot, the creation key, the ownerId and any column a later phase adds stay internal.
+    return json({ ticket: ticketResponse(result.ticket) }, 201);
   });
 }
