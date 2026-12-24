@@ -1,6 +1,7 @@
 import { organizationSubmissionSchema } from './work-organization-model';
 import { collaborationMessageFields } from './collaboration-model';
 import { inviteEquipmentSchema } from './client-equipment-model';
+import { memberAttributeFields } from './member-attributes-model';
 import { REQUIREMENTS } from './ticket-category-model';
 import { getDatabase } from '../db';
 import type { Database } from '../db/database';
@@ -117,6 +118,8 @@ export const inviteMemberSchema = z
     equipment: inviteEquipmentSchema.optional(),
     /** Required for clients (launch): their mobile, checked by `contactPhoneProblem` so the message names the rule. */
     phone: z.string().max(40).optional(),
+    /** F1: category, job title and area; user accounts only (lib/member-attributes-model.ts nextMemberAttributes). */
+    ...memberAttributeFields,
   })
   .strict();
 export const patchMemberSchema = z
@@ -126,6 +129,7 @@ export const patchMemberSchema = z
     status: z.enum(['invited', 'active', 'revoked']).optional(),
     customerCompanyId: memberId.optional(),
     companyAccess: z.enum(['own', 'manager']).optional(),
+    ...memberAttributeFields,
   })
   .strict()
   .refine(v => Object.keys(v).length > 0, 'No hay cambios para guardar.');

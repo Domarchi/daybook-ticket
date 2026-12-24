@@ -356,7 +356,8 @@ test('F0b canary: every listed lib read runs as each actor of A, never returns B
   const declared = [...body.matchAll(/canary\(\s*'([A-Za-z]+)'/g)].map(match => match[1]);
   assert.deepEqual(declared, [...CANARY_READS]);
   // m-3 (revisión F0b r1): the exact number, not a floor. Removing a read means editing this line in the same PR.
-  assert.equal(CANARY_READS.length, 85, `Lecturas del canario: ${CANARY_READS.length}`);
+  // F1: + listWorkspaceMembers and listMemberAreas.
+  assert.equal(CANARY_READS.length, 87, `Lecturas del canario: ${CANARY_READS.length}`);
   for (const name of CANARY_READS) assert.match(body, new RegExp(`\\b${name}\\(`), `El canario no llama ${name}`);
   // What stays out is explicit, reasoned and not also claimed as covered.
   for (const [name, reason] of Object.entries(CANARY_EXCLUDED)) {
@@ -403,6 +404,39 @@ test('F0b canary: every listed lib read runs as each actor of A, never returns B
   assert.match(body, /createMonthlyReport\(B\.actors\.admin/);
   // The seed of the canary is removed by the case itself, before other-workspace-unchanged compares B.
   assert.match(body, /finally \{\s*await removeCanary\(\);/);
+});
+
+test('F1 member-areas: the area catalog and the user attributes are refused across workspaces, with controls', () => {
+  const body = caseBody('member-areas');
+  for (const needle of [
+    // A's administrator sees A's areas only; a client only their own; a client without area none.
+    'listMemberAreas(A.actors.admin)',
+    'listMemberAreas(A.actors.own1)',
+    'listMemberAreas(A.actors.manager1)',
+    // B's area through A: 404 on change, and an agent cannot create one.
+    'for (const id of [B.area, randomUUID()])',
+    'updateMemberArea(A.actors.admin, id,',
+    'createMemberArea(A.actors.agent',
+    // The composite foreign key refuses an area of another workspace even without the API.
+    "'23503'",
+    // A person of A through B's administrator: 404; B's area for a person of A: 400; staff with a job title: 400.
+    'updateMember(B.actors.admin, A.actors.own2.member.id',
+    'updateMember(A.actors.admin, A.actors.own2.member.id, { areaId: B.area })',
+    'updateMember(A.actors.admin, A.actors.agent.member.id',
+    // Positive control: A's area for A's person works and the audit keeps the old and the new value.
+    '"detailJson"',
+    'fingerprint(B)',
+  ])
+    assert.ok(body.includes(needle), `member-areas sin la comprobación: ${needle}`);
+  // The seed gives each workspace an active and an archived area and own1 a job title, an area and a category.
+  assert.match(databaseSource, /s\.area = randomUUID\(\)/);
+  assert.match(databaseSource, /s\.archivedArea = randomUUID\(\)/);
+  assert.match(databaseSource, /areas: await read\(/);
+  assert.match(databaseSource, /'members',\s*'memberAreas',/);
+  const canaryBody = caseBody('canary-reads');
+  assert.match(canaryBody, /B\.area,\s*B\.archivedArea,/);
+  // A client's answers never carry the category, at any depth.
+  assert.match(canaryBody, /hasKeyDeep\(result, 'userTier'\)/);
 });
 
 test('F0b canary: aggregates are compared by exact value, not only by text', () => {

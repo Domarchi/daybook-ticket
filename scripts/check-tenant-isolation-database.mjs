@@ -25,6 +25,8 @@ import {
   validateMemberCompany,
 } from '../lib/access.ts';
 import { getSettings, getTicket } from '../lib/server.ts';
+import { listWorkspaceMembers, updateMember } from '../lib/members.ts';
+import { createMemberArea, listMemberAreas, updateMemberArea } from '../lib/member-areas.ts';
 import {
   getElevatedTickets,
   getTicketCounts,
@@ -264,6 +266,16 @@ const deniedWith = status => error => {
   assert.equal(error?.status, status, `Se esperaba ${status} y llegó ${error?.status}: ${error?.message}`);
   return true;
 };
+/** F1: whether `key` is a property name anywhere in the JSON of `value` (what a response would serialize). */
+const hasKeyDeep = (value, key) => {
+  const walk = node =>
+    Array.isArray(node)
+      ? node.some(walk)
+      : node !== null &&
+        typeof node === 'object' &&
+        Object.entries(node).some(([name, item]) => name === key || walk(item));
+  return walk(JSON.parse(JSON.stringify(value ?? null)));
+};
 const ids = items => items.map(item => item.id).sort((left, right) => left - right);
 const sorted = values => [...values].sort((left, right) => left - right);
 const passed = [];
@@ -422,6 +434,25 @@ async function seed(s) {
         now,
       ],
     );
+  // F1 (migration 0023): an active and an archived area with the marker, and own1 with a job title, an area and a
+  // category. own2, manager1 and noCompany keep the defaults (Normal, no job title, no area).
+  s.area = randomUUID();
+  s.archivedArea = randomUUID();
+  for (const [id, name, archived] of [
+    [s.area, `${s.marker} área`, false],
+    [s.archivedArea, `${s.marker} área archivada`, true],
+  ])
+    await pool.query(
+      'INSERT INTO "memberAreas"(id,"ownerId",name,archived,version,"createdAt","updatedAt") VALUES($1,$2,$3,$4,0,$5,$5)',
+      [id, s.ownerId, name, archived, now],
+    );
+  await pool.query('UPDATE members SET "userTier"=\'high\',"jobTitle"=$1,"areaId"=$2 WHERE id=$3 AND "ownerId"=$4', [
+    `${s.marker} cargo`,
+    s.area,
+    s.actors.own1.member.id,
+    s.ownerId,
+  ]);
+  Object.assign(s.actors.own1.member, { jobTitle: `${s.marker} cargo`, areaId: s.area });
   // One ticket per client: own1 and manager1 share company 1, own2 is company 2, noCompany has none.
   for (const key of ['own1', 'manager1', 'own2', 'noCompany']) {
     const requester = s.actors[key];
@@ -559,8 +590,9 @@ async function fingerprint(s) {
     rules: await read('SELECT id,name,enabled,version FROM "assignmentRules" WHERE "ownerId"=$1 ORDER BY id'),
     presence: await read('SELECT "memberId","ticketId" FROM "ticketPresence" WHERE "ownerId"=$1 ORDER BY 1,2'),
     members: await read(
-      'SELECT id,role,status,"customerCompanyId","companyAccess" FROM members WHERE "ownerId"=$1 ORDER BY id',
+      'SELECT id,role,status,"customerCompanyId","companyAccess","userTier","jobTitle","areaId" FROM members WHERE "ownerId"=$1 ORDER BY id',
     ),
+    areas: await read('SELECT id,name,archived,version FROM "memberAreas" WHERE "ownerId"=$1 ORDER BY id'),
     articles: await read('SELECT id,title,body FROM articles WHERE "ownerId"=$1 ORDER BY id'),
     assets: await read('SELECT id,name,"companyId",archived FROM "customerAssets" WHERE "ownerId"=$1 ORDER BY id'),
     campaigns: await read(
@@ -998,6 +1030,81 @@ try {
       (await getCustomerCompanies(A.actors.own2)).map(company => company.id),
       [A.companies[1]],
     );
+  });
+
+  await isolationCase('member-areas', async () => {
+    // F1: the catalog. A's administrator sees A's two areas (active first) and nothing of B.
+    assert.deepEqual(
+      (await listMemberAreas(A.actors.admin)).map(area => area.id),
+      [A.area, A.archivedArea],
+    );
+    // A client only their own area, as { id, name }; a client without an area, none.
+    assert.deepEqual(await listMemberAreas(A.actors.own1), [{ id: A.area, name: `${A.marker} área` }]);
+    assert.deepEqual(await listMemberAreas(A.actors.manager1), []);
+    // B's area through A's administrator: 404, the same as an unknown id. An agent cannot create an area.
+    for (const id of [B.area, randomUUID()])
+      await assert.rejects(
+        updateMemberArea(A.actors.admin, id, { expectedVersion: 0, name: `${A.marker} renombrada` }),
+        deniedWith(404),
+      );
+    await assert.rejects(createMemberArea(A.actors.agent, { name: `${A.marker} nueva` }), deniedWith(403));
+    // The composite foreign key members(areaId, ownerId) → memberAreas(id, ownerId) refuses B's area for a person of A
+    // even without the API (the constraint is NOT VALID, which still checks every new write).
+    await assert.rejects(
+      pool.query('UPDATE members SET "areaId"=$1 WHERE id=$2 AND "ownerId"=$3', [
+        B.area,
+        A.actors.own2.member.id,
+        A.ownerId,
+      ]),
+      error => error?.code === '23503',
+    );
+    // B's administrator on a person of A: 404, as if it did not exist.
+    await assert.rejects(
+      updateMember(B.actors.admin, A.actors.own2.member.id, { jobTitle: `${B.marker} cargo` }),
+      deniedWith(404),
+    );
+    // A's administrator: B's area (400, read by A's ownerId FOR SHARE), an archived area for somebody new (400) and a
+    // job title for the team (400, user accounts only).
+    await assert.rejects(updateMember(A.actors.admin, A.actors.own2.member.id, { areaId: B.area }), deniedWith(400));
+    await assert.rejects(
+      updateMember(A.actors.admin, A.actors.own2.member.id, { areaId: A.archivedArea }),
+      deniedWith(400),
+    );
+    await assert.rejects(
+      updateMember(A.actors.admin, A.actors.agent.member.id, { jobTitle: `${A.marker} supervisor` }),
+      deniedWith(400),
+    );
+    // Positive control: A's area, a job title and a category for A's person, answered to the team with the category.
+    const target = A.actors.own2.member.id;
+    const { member } = await updateMember(A.actors.admin, target, {
+      areaId: A.area,
+      jobTitle: `${A.marker} cargo 2`,
+      userTier: 'low',
+    });
+    assert.deepEqual([member.areaId, member.jobTitle, member.userTier], [A.area, `${A.marker} cargo 2`, 'low']);
+    // The audit keeps the old and the new value of each attribute.
+    const audit = (
+      await pool.query(
+        `SELECT "detailJson" FROM "securityAudit" WHERE "ownerId"=$1 AND "targetId"=$2 AND action='member_permissions_changed' AND "detailJson" IS NOT NULL ORDER BY "createdAt" DESC LIMIT 1`,
+        [A.ownerId, target],
+      )
+    ).rows[0];
+    assert.deepEqual(JSON.parse(audit.detailJson), {
+      attributes: [
+        { field: 'userTier', before: 'normal', after: 'low' },
+        { field: 'jobTitle', before: null, after: `${A.marker} cargo 2` },
+        { field: 'areaId', before: null, after: A.area },
+      ],
+    });
+    // The team's list carries the category of A's people; a client receives no people at all.
+    const team = await listWorkspaceMembers(A.actors.agent);
+    assert.equal(team.find(row => row.id === target)?.userTier, 'low');
+    assert.equal(team.find(row => row.id === A.actors.own1.member.id)?.userTier, 'high');
+    assert.ok(!JSON.stringify(team).includes(B.marker));
+    assert.deepEqual(await listWorkspaceMembers(A.actors.own1), []);
+    // Restore own2 to the defaults the later cases expect.
+    await updateMember(A.actors.admin, target, { areaId: null, jobTitle: null, userTier: 'normal' });
+    assert.deepEqual(await fingerprint(B), untouchedB, 'member-areas no cambia nada de B.');
   });
 
   await isolationCase('articles', async () => {
@@ -1909,6 +2016,9 @@ try {
         B.asset,
         B.view,
         B.rule,
+        // F1: B's areas (their names carry B's marker, and so does the job title of B's own1).
+        B.area,
+        B.archivedArea,
         B.campaign,
         B.attachments.own1,
         B.report.id,
@@ -1956,6 +2066,9 @@ try {
           const result = await read(A.actors[key]);
           const text = JSON.stringify(result ?? null);
           for (const value of forbidden) assert.ok(!text.includes(value), `${name} como A.${key} devuelve ${value}`);
+          // F1: the category of a user never reaches a client, at any depth of any answer.
+          if (clients.includes(key))
+            assert.ok(!hasKeyDeep(result, 'userTier'), `${name} como A.${key} devuelve la categoría (userTier)`);
           if (sees.includes(key)) assert.ok(text.includes(A.marker), `${name} como A.${key} no devuelve lo de A`);
           if (exact)
             assert.deepEqual(
@@ -2323,6 +2436,40 @@ try {
         sees: everyone,
       });
       await canary('getMember', everyone, actor => getMember(actor, A.actors.own1.member.id), { sees: everyone });
+      // F1: the people of /api/workspace (with the category, for the team only) and the area catalog.
+      await canary('listWorkspaceMembers', everyone, actor => listWorkspaceMembers(actor), {
+        sees: staff,
+        exact: {
+          expected: async actor =>
+            actor.role === 'client'
+              ? []
+              : (
+                  await pool.query(
+                    `SELECT id,"userTier","jobTitle","areaId" FROM members WHERE "ownerId"=$1
+                     ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'agent' THEN 2 ELSE 3 END, name`,
+                    [A.ownerId],
+                  )
+                ).rows,
+          actual: result =>
+            result.map(row => ({ id: row.id, userTier: row.userTier, jobTitle: row.jobTitle, areaId: row.areaId })),
+        },
+      });
+      await canary('listMemberAreas', everyone, actor => listMemberAreas(actor), {
+        sees: [...staff, 'own1'],
+        exact: {
+          expected: async actor =>
+            (actor.role === 'client'
+              ? await pool.query(
+                  'SELECT a.id FROM "memberAreas" a JOIN members m ON m."areaId"=a.id AND m."ownerId"=a."ownerId" WHERE m.id=$1 AND m."ownerId"=$2',
+                  [actor.member.id, A.ownerId],
+                )
+              : await pool.query('SELECT id FROM "memberAreas" WHERE "ownerId"=$1 ORDER BY archived, lower(name), id', [
+                  A.ownerId,
+                ])
+            ).rows.map(row => row.id),
+          actual: result => result.map(area => area.id),
+        },
+      });
       await canary('notificationRecipients', staff, actor => notificationRecipients(actor, null));
       await canary('listAssignmentRules', admins, actor => listAssignmentRules(actor), {
         sees: admins,
@@ -2895,6 +3042,7 @@ try {
     'articles',
     'tickets',
     'members',
+    'memberAreas',
     'customerCompanies',
     'workspaceProfiles',
   ])
@@ -2911,7 +3059,7 @@ try {
        AND NOT EXISTS (SELECT 1 FROM "securityAudit" a WHERE a."ownerId"=o."ownerId")`,
     [owners],
   );
-  for (const table of ['members', 'tickets', 'messages', 'attachments'])
+  for (const table of ['members', 'memberAreas', 'tickets', 'messages', 'attachments'])
     assert.equal(
       (await pool.query(`SELECT count(*)::int AS n FROM "${table}" WHERE "ownerId"=ANY($1::text[])`, [owners])).rows[0]
         .n,

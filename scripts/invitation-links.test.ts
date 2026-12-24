@@ -55,7 +55,8 @@ test('the admin list carries the expiry of pending invitations only', () => {
   );
   assert.equal('invitationExpiresAt' in publicMember({ ...base, status: 'active', invitationExpiresAt: null }), false);
   assert.equal('invitationExpiresAt' in publicMember({ ...base, status: 'invited' }), false, 'other lists omit it');
-  const workspace = readFileSync('app/api/workspace/route.ts', 'utf8').replace(/\s+/g, ' ');
+  // F1: the team's list of /api/workspace is listWorkspaceMembers (lib/members.ts).
+  const workspace = readFileSync('lib/members.ts', 'utf8').replace(/\s+/g, ' ');
   assert.match(
     workspace,
     /i\."memberId" = members\.id AND i\."ownerId" = members\."ownerId" AND i\."acceptedAt" IS NULL/,
