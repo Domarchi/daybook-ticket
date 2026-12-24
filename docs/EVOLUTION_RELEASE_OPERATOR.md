@@ -1,10 +1,10 @@
 # Operador de publicación y reversión de la evolución
 
-El operador `scripts/migrate-evolution-production.mjs` migra únicamente un prefijo explícito, contiguo y revisado de 0007 a 0022. No publica una aplicación, activa funciones, crea pilotos, exige MFA, cambia planes ni envía correo o push. No carga archivos de entorno. Las credenciales deben existir previamente como `DATABASE_URL` y `DIRECT_DATABASE_URL` en el entorno privado del proceso autorizado; nunca se pasan como argumentos ni se muestran en los informes.
+El operador `scripts/migrate-evolution-production.mjs` migra únicamente un prefijo explícito, contiguo y revisado de 0007 a 0023. No publica una aplicación, activa funciones, crea pilotos, exige MFA, cambia planes ni envía correo o push. No carga archivos de entorno. Las credenciales deben existir previamente como `DATABASE_URL` y `DIRECT_DATABASE_URL` en el entorno privado del proceso autorizado; nunca se pasan como argumentos ni se muestran en los informes.
 
 ## Estado revisado de esta entrega
 
-`REVIEWED_EVOLUTION_MIGRATIONS` contiene las migraciones `0007_collaboration` a `0022_control_campaigns`, con sus fechas de diario (`1793912000000` para 0007, +1000 por índice hasta `1793912015000` para 0022) y sus SHA-256 fijados en `scripts/migrate-evolution-production.mjs`. Los archivos 0000 hasta el prefijo solicitado con `--through` se comprueban contra esas constantes antes de consultar la base. Los hashes y fechas 0000–0006 reutilizan el operador de fiabilidad ya revisado, que sigue siendo el único que aplica 0006: este operador exige 0000–0006 ya aplicadas.
+`REVIEWED_EVOLUTION_MIGRATIONS` contiene las migraciones `0007_collaboration` a `0023_member_attributes`, con sus fechas de diario (`1793912000000` para 0007, +1000 por índice hasta `1793912016000` para 0023) y sus SHA-256 fijados en `scripts/migrate-evolution-production.mjs`. Los archivos 0000 hasta el prefijo solicitado con `--through` se comprueban contra esas constantes antes de consultar la base. Los hashes y fechas 0000–0006 reutilizan el operador de fiabilidad ya revisado, que sigue siendo el único que aplica 0006: este operador exige 0000–0006 ya aplicadas.
 
 Un objetivo superior falla con `evolution_prefix_not_reviewed` antes de crear una conexión. Cada entrega posterior debe añadir su propia constante revisada a continuación de la anterior, después de integrar y probar su SQL en QA. No se calculan constantes nuevas automáticamente a partir de los archivos locales. La fecha de 0007 es `1793912000000`; las siguientes aumentan exactamente 1000 por índice. Una migración registrada en la base es inmutable: no se corrige su archivo ni su fecha. Una corrección necesita otra migración y revisión.
 
@@ -148,6 +148,8 @@ Las tres excepciones estructurales estrechas son:
 2. 0013 puede sustituir exactamente `push_subscription_endpoint`, desde el índice único de `endpoint` al índice único de `(ownerId, memberId, endpoint)`. Se verifica la forma anterior y posterior y la conservación completa de las filas. No se permite eliminar suscripciones ni mensajes para hacer encajar una estructura antigua.
 3. 0018 puede sustituir exactamente `security_audit_action`, conservando las 14 acciones de 0012 y sumando `password_reset_link_created` y `password_reset_completed`. Igual que en 0009, se exigen la eliminación y la reposición revisadas juntas, y se verifica la restricción anterior y posterior.
 
+Fuera de esos reemplazos, `ALTER TABLE … ADD CONSTRAINT` solo se admite en dos casos: en 0009, `attachment_contract_scope` sobre `attachments`; en 0023, exactamente las tres restricciones `NOT VALID` revisadas sobre `members`, una vez cada una (ver su sección).
+
 Una versión ya aplicada se comprueba sin volver a ejecutar DDL ni confirmar otra transacción de escritura.
 
 ## Fallos e incertidumbre de confirmación
@@ -194,4 +196,140 @@ Antes del primer piloto, un despliegue anterior solo puede considerarse tras com
   el diario en 23 filas, 83 tablas preservadas y 86 en total; la auditoría posterior dio `already_applied_no_changes`.
 - **En la ventana:** ver [VENTANA_0022.md](VENTANA_0022.md). Si 0021 aún no está aplicada, `--through=0022` aplica
   ambas en una transacción. El envoltorio privado `prod-run.sh` debe admitir ese prefijo.
+
+## 0023: categoría, cargo y área del usuario (F1)
+
+0023 (`0023_member_attributes`, fecha `1793912016000`, SHA-256
+`c632734d597b2c4535e0c787453aa0f16185b11d62231c5154fcbfcb15ef189c`) es el archivo aprobado de la rama de F1 (commit
+`fe31e29`), byte a byte. Llega a `main` en su propio PR de infraestructura, **antes** que el código de F1. Es aditiva:
+
+- **Tabla nueva y vacía `memberAreas`:** el catálogo de áreas por espacio (`id`, `ownerId`, `name`, `archived`,
+  `version`, `createdAt`, `updatedAt`), con su clave primaria, la FK a `organizations("ownerId")`, la clave
+  `UNIQUE (id, "ownerId")` y dos CHECK (largo del nombre y versión). Tiene dos índices: `member_areas_active_name`, único
+  y parcial por `("ownerId", lower(name))` en las áreas no archivadas, y `member_areas_owner`.
+- **Tres columnas en `members`:**
+  - `userTier`, `text NOT NULL DEFAULT 'normal'`;
+  - `jobTitle` y `areaId`, `text` nulas.
+- **Tres restricciones `NOT VALID` en `members`:**
+  - `members_user_tier`: `low`, `normal` o `high`;
+  - `members_job_title_length`: hasta 160 caracteres;
+  - `members_area_owner`: la FK compuesta `("areaId", "ownerId")` → `"memberAreas"(id, "ownerId")`, `MATCH SIMPLE`.
+    Una persona sin área no se comprueba. Una persona con área solo puede apuntar a un área de su propio espacio.
+- **Columna nueva en `securityAudit`:** `detailJson`, `text` nula. El disparador de inmutabilidad no se activa con un
+  `ADD COLUMN`.
+- **Sin reescritura ni barrido:**
+  - en PostgreSQL 11 o superior, `ADD COLUMN` con un valor por defecto constante solo cambia el catálogo;
+  - `NOT VALID` evita leer las filas existentes, que cumplen por construcción (`'normal'` y NULL);
+  - no se crea ningún índice sobre `members`.
+
+  Aun así, el `ALTER TABLE` toma `ACCESS EXCLUSIVE` sobre `members` durante un instante. Con `lock_timeout` de 3 s,
+  una lectura larga sobre `members` hace fallar la ventana entera (`55P03`), sin cambiar nada.
+
+**Gramática, solo en el índice 23** (`analyzeEvolutionSql`):
+
+- `CREATE TABLE` solo admite `memberAreas`. Otra tabla falla con `unsupported_evolution_ddl`.
+- `CREATE INDEX` solo admite los dos índices revisados, con su texto exacto y una vez cada uno. Cualquier otro índice,
+  incluido uno sobre `members`, falla con `unexpected_evolution_index`.
+- `ALTER TABLE members ADD CONSTRAINT` solo admite las tres sentencias revisadas, una vez cada una. Falla con
+  `unexpected_member_constraint` una FK hacia otra tabla u otras columnas, sin `NOT VALID`, con `ON DELETE`,
+  `MATCH FULL` o `DEFERRABLE`, y también un CHECK con otra lista o con otro límite.
+- `VALIDATE CONSTRAINT`, una restricción sobre otra tabla, `DROP` y escrituras de datos se rechazan.
+- Un valor por defecto de `userTier` distinto de `'normal'` falla con `unsafe_evolution_activation_default`.
+- El archivo completo debe crear exactamente la tabla, los dos índices y las tres restricciones del catálogo
+  (`reviewed_catalog_mismatch`). Las mismas sentencias en otro índice se rechazan.
+
+**Catálogo revisado** (`MEMBER_ATTRIBUTES_CATALOG` en el operador). Son las definiciones tal como las muestra
+PostgreSQL (`pg_get_constraintdef(oid,true)` y `pg_indexes.indexdef`). Se comparan token por token: se ignoran los
+espacios y el prefijo `public.`, y todo lo demás debe coincidir, incluidos los paréntesis, los `::text` y el
+`NOT VALID`.
+
+| Objeto | Definición | `convalidated` |
+| --- | --- | --- |
+| `members_user_tier` | `CHECK ("userTier" = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text])) NOT VALID` | `false` |
+| `members_job_title_length` | `CHECK (char_length("jobTitle") <= 160) NOT VALID` | `false` |
+| `members_area_owner` | `FOREIGN KEY ("areaId", "ownerId") REFERENCES "memberAreas"(id, "ownerId") NOT VALID` | `false` |
+| `memberAreas_pkey` | `PRIMARY KEY (id)` | `true` |
+| `memberAreas_ownerId_fkey` | `FOREIGN KEY ("ownerId") REFERENCES organizations("ownerId")` | `true` |
+| `member_areas_id_owner` | `UNIQUE (id, "ownerId")` | `true` |
+| `member_areas_name_length` | `CHECK (char_length(name) >= 1 AND char_length(name) <= 80)` | `true` |
+| `member_areas_version` | `CHECK (version >= 0)` | `true` |
+| índice `memberAreas_pkey` | `… USING btree (id)` (único) | |
+| índice `member_areas_id_owner` | `… USING btree (id, "ownerId")` (único) | |
+| índice `member_areas_active_name` | `… USING btree ("ownerId", lower(name)) WHERE (NOT archived)` (único) | |
+| índice `member_areas_owner` | `… USING btree ("ownerId", archived, name, id)` | |
+
+**Qué comprueba el operador:**
+
+- **Al aplicar** (después del migrador y antes del `COMMIT`):
+  - cada restricción y cada índice del catálogo existen (`evolution_constraint_missing`, `evolution_index_missing`);
+  - tienen su `convalidated` (`unexpected_evolution_constraint_validation`);
+  - tienen su definición exacta, sin `DEFERRABLE` (`evolution_constraint_definition_mismatch`,
+    `evolution_index_definition_mismatch`);
+  - `memberAreas` tiene exactamente las restricciones y los índices del catálogo;
+  - en `members`, `memberAreas` y `securityAudit` no aparece nada fuera del catálogo (`unexpected_evolution_constraint`,
+    `unexpected_evolution_index`).
+
+  Además siguen las comprobaciones de siempre:
+  - columnas con su tipo, nulabilidad y valor por defecto;
+  - `memberAreas` vacía;
+  - ninguna fila de `members` con una categoría distinta de `normal` ni con cargo o área;
+  - `detailJson` en NULL en toda la auditoría;
+  - huellas de todas las tablas.
+- **En `--audit`, y en `--dry-run` y `--apply` sobre una base ya migrada:** las mismas comprobaciones de catálogo y de
+  columnas. Así, una FK borrada, un `VALIDATE` hecho a mano, un índice cambiado o un valor por defecto distinto impiden
+  `already_applied_no_changes`.
+- **Antes de aplicar:** ningún nombre del catálogo existe ya (`partial_evolution_schema_without_journal`). Esto se
+  suma a la comprobación de que no existen la tabla ni las columnas.
+- **PostgreSQL 18** también lista los NOT NULL como restricciones (`contype n`). El operador las ignora en estas
+  comprobaciones, porque las columnas ya se comprueban como columnas.
+
+**Validar después (m-1 de la revisión).** Un `VALIDATE CONSTRAINT` necesita su propia migración revisada y un cambio
+en el catálogo del operador (`convalidated` pasa a `true`). Hasta entonces, la auditoría rechaza un `VALIDATE` hecho a
+mano.
+
+**Compatibilidad del código:**
+
+- **`main` sin F1 tolera el esquema migrado:**
+  - `publicMember` es una lista permitida;
+  - los INSERT nombran sus columnas;
+  - las rutas no leen las columnas nuevas.
+- **El código de F1 no tolera la falta de las columnas:** `requireAccess` las lee en cada petición. Por eso el orden es
+  obligatorio: primero la migración y después el merge de F1 ([VENTANA_0023.md](VENTANA_0023.md)).
+
+**Respaldos entre la migración y el merge de F1:**
+
+- **Respaldos de antes de la migración:** el código de `main` no puede restaurarlos en la base migrada, porque su
+  `ADDED_BACKUP_COLUMNS` todavía no conoce las columnas nuevas. Falla con «Schema version mismatch: members» antes de
+  escribir nada.
+- **Respaldos hechos después de la migración:** traen las columnas nuevas, pero no `memberAreas`, que sigue vacía.
+  `main` los restaura.
+- **Con F1:** se aceptan los dos tipos.
+- **Conviene que este intervalo sea corto.**
+
+**Pruebas:**
+
+- `scripts/check-evolution-production-migration.test.mjs` (sin base) cubre:
+  - la gramática positiva y negativa;
+  - el hash alterado;
+  - 0023 desde 0022 y 0022 + 0023 desde 0021, con una falla en 0023 que también revierte 0022;
+  - la auditoría posterior frente a una restricción ausente, cambiada, validada o de más;
+  - un índice o una columna con otra definición;
+  - el esquema parcial.
+- `scripts/migration-0023-sql.test.ts` cubre el SQL, el diario y el hash.
+- `scripts/check-evolution-0023-database.mjs` (trabajo de base del CI y ensayo local) corre el operador real contra
+  PostgreSQL:
+  - crea su propia base `daybook_ticket`, la migra a 0021 y carga 3.000 personas;
+  - comprueba que la ventana falla con `55P03` ante una lectura larga y que la simulación no deja nada;
+  - aplica 0022 y después 0023;
+  - comprueba que `relfilenode` no cambia y que el catálogo tiene `convalidated=false`;
+  - prueba las escrituras rechazadas (`23503`, `23514`, `23505`);
+  - comprueba que la auditoría detecta un `VALIDATE`, una FK borrada o cambiada, un índice cambiado, una restricción
+    de más y un valor por defecto cambiado.
+
+  Si el catálogo real no coincide, imprime las definiciones de PostgreSQL para corregirlo.
+- **Simulacro de recuperación:** clona vacía la tabla `memberAreas` mientras no esté en el formato de respaldo, para
+  conservar la FK `members_area_owner` en el esquema aislado.
+
+**En la ventana:** [VENTANA_0023.md](VENTANA_0023.md). El coordinador actualiza el envoltorio privado `prod-run.sh`
+para que admita `--through=0023`. Esa copia no está en Git.
 
