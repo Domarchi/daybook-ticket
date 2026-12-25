@@ -443,13 +443,14 @@ try {
   console.log(JSON.stringify({ result: 'PASS', workspaces: 2, checks: passed, externalRequests: 0 }));
 } finally {
   for (const table of [
+    // mailOutbox references ticketSatisfaction (the survey mail), so the mail goes first.
+    'mailDeliveryEvents',
+    'mailOutbox',
     'ticketSatisfaction',
     'ticketSlaOutcomes',
     'automationExecutions',
     'automationEvents',
     'pushDeliveries',
-    'mailDeliveryEvents',
-    'mailOutbox',
     'ticketEvents',
     'messages',
     'tickets',

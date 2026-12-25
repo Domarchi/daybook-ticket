@@ -3353,6 +3353,8 @@ test.describe('the support desk', () => {
       await capture(agent, 'prioridad-manual-oscuro.png');
       await agent.emulateMedia({ colorScheme: 'light' });
       await agent.setViewportSize({ width: 390, height: 844 });
+      // On a phone «Detalles del ticket» starts collapsed; the badge lives inside it.
+      await agent.locator('summary', { hasText: 'Detalles del ticket' }).click();
       const phoneBadge = agent.locator(`#priority-origin-${id}`);
       await phoneBadge.scrollIntoViewIfNeeded();
       await expect(phoneBadge).toBeVisible();
