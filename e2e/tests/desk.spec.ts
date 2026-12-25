@@ -2689,6 +2689,8 @@ test.describe('the support desk', () => {
       await expect(chart).toHaveAccessibleDescription(/^Creados y resueltos por mes, con el cumplimiento del SLA\./);
       const months = page.getByRole('region', { name: 'Balance por mes' });
       await expect(months.locator('tbody tr')).toHaveCount(6);
+      // F2: the administration's balance counts the resolutions solved with a lower priority than at creation.
+      await expect(months.getByRole('columnheader', { name: 'Prioridad bajada', exact: true })).toBeVisible();
       // The table per person, by name: the owner replied and changed states earlier in this run.
       const people = page.getByRole('region', { name: 'Desempeño por persona' });
       await expect(people.getByRole('columnheader', { name: 'Días con actividad' })).toBeVisible();
@@ -2859,7 +2861,10 @@ test.describe('the support desk', () => {
         expect(month.agents.map((row: { memberId: string }) => row.memberId)).toEqual([agentId]);
         expect(month.created).toBeNull();
         expect(month.unattributedResolutions).toBeNull();
+        // F2: «Prioridad bajada» is the administration's figure.
+        expect(month.loweredPriority).toBeNull();
       }
+      await expect(months.getByRole('columnheader', { name: 'Prioridad bajada', exact: true })).toHaveCount(0);
       expect(JSON.stringify(report)).not.toContain(owner.id);
       // m-4: exactly the seeded activity is theirs; the owner's replies on that same ticket are not in it.
       const total = (field: 'publicReplies' | 'resolutions' | 'slaMet' | 'slaBreached') =>

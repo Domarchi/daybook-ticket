@@ -200,6 +200,9 @@ try {
     startedAt: '2026-10-20T12:00:00.000Z',
     resolvedAt: lateOctober,
     dueAt: '2026-11-02T12:00:00.000Z',
+    // F2: created urgent, solved normal: one «Prioridad bajada» in October.
+    initialPriority: 'urgent',
+    finalPriority: 'normal',
   });
   await client.query(
     'INSERT INTO "ticketEvents" (id,"ownerId","ticketId","actorMemberId","actorName",action,"beforeValue","afterValue","createdAt") VALUES ($1,$2,$3,$4,\'QA ficticio\',\'status\',\'open\',\'resolved\',$5)',
@@ -225,6 +228,12 @@ try {
   assert.equal(october.agents.find(row => row.memberId === agentA).activeDays, 1);
   assert.equal(october.agents.find(row => row.memberId === agentA).resolutions, 1);
   assert.deepEqual([november.created, november.resolutions], [5, 3]);
+  // F2: «Prioridad bajada», the administration's team figure: October's lowered resolution; November's outcomes were
+  // recorded without priorities (as before 0024) and do not count; no month invents one.
+  assert.deepEqual(
+    monthly.balance.map(month => month.loweredPriority),
+    [0, 1, 0],
+  );
   // Days with activity: replies and notes by members of the team, not requests nor unknown roles; B replied on two days.
   assert.equal(november.agents.find(row => row.memberId === agentA).activeDays, 1);
   assert.equal(november.agents.find(row => row.memberId === agentB).activeDays, 2);
@@ -316,6 +325,34 @@ try {
   const agentAccess = { ...access, role: 'agent', member: { id: agentB } };
   for (const actor of [access, agentAccess])
     assert.equal(await statements(twelve, actor), await statements(months, actor), actor.role);
+  // F2: a resolution raised before solving (low → high) and one that kept its priority are not «bajadas»; one person's
+  // report (the agent's own) has no team figure.
+  const raised = await ticket(company, 'resolved', agentA, '2026-09-10T12:00:00.000Z');
+  const kept = await ticket(company, 'resolved', agentA, '2026-09-10T12:00:00.000Z');
+  for (const [ticketId, initialPriority, finalPriority] of [
+    [raised, 'low', 'high'],
+    [kept, 'high', 'high'],
+  ])
+    await recordSlaOutcome(client, {
+      ...base,
+      ticketId,
+      startedAt: '2026-09-10T12:00:00.000Z',
+      resolvedAt: '2026-09-11T12:00:00.000Z',
+      dueAt: '2026-09-12T12:00:00.000Z',
+      initialPriority,
+      finalPriority,
+    });
+  const withRaised = await getMonthlyMetrics(client, access, months, monthlyNow);
+  assert.deepEqual(
+    withRaised.balance.map(month => [month.resolutions, month.loweredPriority]),
+    [
+      [2, 0],
+      [1, 1],
+      [3, 0],
+    ],
+  );
+  const agentOwn = await getMonthlyMetrics(client, agentAccess, months, monthlyNow);
+  assert.ok(agentOwn.balance.every(month => month.loweredPriority === null));
   await client.query('ROLLBACK');
   const leftovers = (
     await client.query('SELECT count(*)::int AS n FROM organizations WHERE "ownerId"=ANY($1::text[])', [
@@ -341,6 +378,7 @@ try {
         'monthly-squares-with-agent-metrics',
         'monthly-first-reply-margin',
         'monthly-one-statement-per-report',
+        'monthly-lowered-priority',
         'rollback-cleanup',
       ],
       externalEmailRequests: 0,

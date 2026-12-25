@@ -22,6 +22,7 @@ type Totals = {
   slaMet: number;
   slaBreached: number;
   unattributedResolutions: number;
+  loweredPriority: number;
 };
 type Activity = { n: number; memberId: string; activeDays: number };
 
@@ -83,6 +84,7 @@ export async function getMonthlyMetrics(
       slaBreached,
       slaCompliancePercent: compliancePercent(slaMet, slaBreached),
       unattributedResolutions: totals ? (team?.unattributedResolutions ?? 0) : null,
+      loweredPriority: totals ? (team?.loweredPriority ?? 0) : null,
       agents: agents[index],
     };
   });
@@ -144,14 +146,15 @@ async function monthlyTotals(tx: PoolClient, ownerId: string, query: MonthlyMetr
       SELECT b.n,count(*)::int AS total,
         count(*) FILTER (WHERE o."resolvedAt"<= o."dueAt")::int AS met,
         count(*) FILTER (WHERE o."resolvedAt"> o."dueAt")::int AS breached,
-        count(*) FILTER (WHERE o."actorMemberId" IS NULL)::int AS unattributed
+        count(*) FILTER (WHERE o."actorMemberId" IS NULL)::int AS unattributed,
+        count(*) FILTER (WHERE array_position(ARRAY['low','normal','high','urgent'],o."initialPriority") > array_position(ARRAY['low','normal','high','urgent'],o."finalPriority"))::int AS lowered
       FROM "ticketSlaOutcomes" o JOIN tickets t ON t.id=o."ticketId" AND t."ownerId"=o."ownerId"
         JOIN bounds b ON o."resolvedAt">=b.starts_at AND o."resolvedAt"<b.ends_at
       WHERE o."ownerId"=$1 AND ($4::boolean OR ${productionTicketSql('t')})
         AND o."resolvedAt">=$5 AND o."resolvedAt"<$6 GROUP BY b.n
     ) SELECT b.n,COALESCE(c.total,0)::int AS created,COALESCE(o.total,0)::int AS resolutions,
       COALESCE(o.met,0)::int AS "slaMet",COALESCE(o.breached,0)::int AS "slaBreached",
-      COALESCE(o.unattributed,0)::int AS "unattributedResolutions"
+      COALESCE(o.unattributed,0)::int AS "unattributedResolutions",COALESCE(o.lowered,0)::int AS "loweredPriority"
     FROM bounds b LEFT JOIN created c ON c.n=b.n LEFT JOIN outcomes o ON o.n=b.n ORDER BY b.n`,
     // $5 and $6, the whole range (the months are contiguous and ascending): a plain range an index can use.
     [ownerId, starts, untils, query.includeTests === true, starts[0], untils.at(-1)],

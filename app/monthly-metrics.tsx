@@ -307,6 +307,8 @@ export function MonthlyMetricsPanel({
                       <th scope="col">A tiempo</th>
                       <th scope="col">Fuera de plazo</th>
                       <th scope="col">Cumplimiento del SLA</th>
+                      {/* F2: the administration only (a team figure; one person's report has none). */}
+                      {team && <th scope="col">Prioridad bajada</th>}
                       {!team && <th scope="col">Días con actividad</th>}
                     </tr>
                   </thead>
@@ -319,6 +321,7 @@ export function MonthlyMetricsPanel({
                         <td>{month.slaMet}</td>
                         <td>{month.slaBreached}</td>
                         <td>{percentage(month.slaCompliancePercent)}</td>
+                        {team && <td>{month.loweredPriority ?? 0}</td>}
                         {!team && <td>{ownRow(month)?.activeDays ?? 0}</td>}
                       </tr>
                     ))}
@@ -327,6 +330,7 @@ export function MonthlyMetricsPanel({
               </div>
               <p className="monthly-table-caption" id={`${captions}-months`}>
                 Balance por mes. El mes en curso llega hasta hoy (hora de Santiago).
+                {team && ' «Prioridad bajada»: resueltos con una prioridad menor que la que tenían al crearse.'}
               </p>
             </section>
             <section className="panel" aria-labelledby="monthly-people-title">

@@ -62,6 +62,12 @@ export interface MonthlyBalance {
   slaCompliancePercent: number | null;
   /** Recorded resolutions without an author (removed account), in no person's row; null for one person. */
   unattributedResolutions: number | null;
+  /**
+   * F2: recorded resolutions in the month whose priority when solved was lower than the one they were created with
+   * (ticketSlaOutcomes initialPriority > finalPriority; outcomes before migration 0024 have neither and do not count).
+   * A team figure, for the administration: null for one person.
+   */
+  loweredPriority: number | null;
   agents: MonthlyAgentMetric[];
 }
 export interface MonthlyMetricsReport {

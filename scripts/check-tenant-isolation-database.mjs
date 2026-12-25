@@ -315,10 +315,17 @@ const monthlyActual = report => ({
     slaMet: month.slaMet,
     slaBreached: month.slaBreached,
     unattributedResolutions: month.unattributedResolutions,
+    loweredPriority: month.loweredPriority,
     agents: month.agents.map(monthlyAgentFields).sort(byMemberId),
   })),
   coverage: report.coverage,
 });
+/** F2: «Prioridad bajada»: an outcome solved with a lower priority than it was created with (both recorded). */
+const PRIORITY_ORDER = ['low', 'normal', 'high', 'urgent'];
+const loweredOutcome = row =>
+  row.initialPriority !== null &&
+  row.finalPriority !== null &&
+  PRIORITY_ORDER.indexOf(row.initialPriority) > PRIORITY_ORDER.indexOf(row.finalPriority);
 /**
  * F6: the monthly balance of workspace `s`, from SQL filtered by s's "ownerId" only (and the ticket of each row in the
  * same workspace), never from lib/monthly-metrics.ts. Months and Santiago days are grouped here in TypeScript with
@@ -333,7 +340,7 @@ async function monthlyExpected(run, s, query, { person = null, scope = person ? 
     'SELECT "createdAt" FROM tickets WHERE "ownerId"=$1 AND "createdAt">=$2 AND "createdAt"<$3',
   );
   const outcomes = await rows(
-    `SELECT o."actorMemberId" AS id,o."resolvedAt",o."dueAt" FROM "ticketSlaOutcomes" o JOIN tickets t ON t.id=o."ticketId" AND t."ownerId"=o."ownerId"
+    `SELECT o."actorMemberId" AS id,o."resolvedAt",o."dueAt",o."initialPriority",o."finalPriority" FROM "ticketSlaOutcomes" o JOIN tickets t ON t.id=o."ticketId" AND t."ownerId"=o."ownerId"
      WHERE o."ownerId"=$1 AND o."resolvedAt">=$2 AND o."resolvedAt"<$3`,
   );
   const messages = await rows(
@@ -379,6 +386,7 @@ async function monthlyExpected(run, s, query, { person = null, scope = person ? 
         slaMet: own.slaMet,
         slaBreached: own.slaBreached,
         unattributedResolutions: null,
+        loweredPriority: null,
         agents: staff.some(row => row.id === person) ? [own] : [],
       };
     }
@@ -389,6 +397,7 @@ async function monthlyExpected(run, s, query, { person = null, scope = person ? 
       slaMet: solved.filter(met).length,
       slaBreached: solved.filter(row => !met(row)).length,
       unattributedResolutions: solved.filter(row => row.id === null).length,
+      loweredPriority: solved.filter(loweredOutcome).length,
       agents: staff.map(row => agentOf(row.id)).sort(byMemberId),
     };
   });
@@ -1940,9 +1949,12 @@ try {
     const resolveOwn2 = async (s, { actor, company, dueAt, score }) => {
       const outcome = randomUUID(),
         survey = randomUUID();
+      // F2: both solved with a lower priority than they were created with («Prioridad bajada»): A's high → normal is
+      // the positive control; B's urgent → low, attributed to A's agent and company, would add one to A if it leaked.
+      const [initialPriority, finalPriority] = s === B ? ['urgent', 'low'] : ['high', 'normal'];
       await pool.query(
-        'INSERT INTO "ticketSlaOutcomes"(id,"ownerId","ticketId","actorMemberId","startedAt","dueAt","resolvedAt","customerCompanyId","policySnapshot") VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL)',
-        [outcome, s.ownerId, s.tickets.own2, actor, hours(-2), dueAt, now, company],
+        'INSERT INTO "ticketSlaOutcomes"(id,"ownerId","ticketId","actorMemberId","startedAt","dueAt","resolvedAt","customerCompanyId","policySnapshot","initialPriority","finalPriority") VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL,$9,$10)',
+        [outcome, s.ownerId, s.tickets.own2, actor, hours(-2), dueAt, now, company, initialPriority, finalPriority],
       );
       await pool.query(
         'INSERT INTO "ticketSatisfaction"(id,"ownerId","ticketId","resolutionKey","resolvedAt","requesterMemberId","resolverMemberId","customerCompanyId",score,comment,"submittedAt","createdAt") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$5,$5)',
