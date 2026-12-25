@@ -2461,10 +2461,37 @@ try {
       const idsOf = async (sql, values) => (await rowsOf(sql, values)).map(row => row.id).sort();
       const visibleTickets = async actor => {
         const rows = await rowsOf(
-          'SELECT id,"ownerId","requesterMemberId","requesterEmail","customerCompanyId",department,status,priority,"assigneeMemberId","dueAt","categorySource" FROM tickets WHERE "ownerId"=$1 ORDER BY id',
+          'SELECT id,"ownerId","requesterMemberId","requesterEmail","customerCompanyId",department,status,priority,"assigneeMemberId","dueAt","categorySource","prioritySource","requesterTier","requesterJobTitle","requesterAreaId","requesterAreaName" FROM tickets WHERE "ownerId"=$1 ORDER BY id',
         );
         return rows.filter(row => canAccessTicket(actor, row));
       };
+      // F2: the priority source and the requester snapshot by role — owner and admin all five, the agent all but the
+      // category (requesterTier), a client none. Written here from the decision, never read from lib/server.ts.
+      const PRIORITY_KEYS = [
+        'prioritySource',
+        'requesterTier',
+        'requesterJobTitle',
+        'requesterAreaId',
+        'requesterAreaName',
+      ];
+      const priorityKeysFor = actor =>
+        actor.role === 'client'
+          ? []
+          : PRIORITY_KEYS.filter(field => actor.role !== 'agent' || field !== 'requesterTier');
+      /** F2 r2 (m-1): the expected F2 values of each ticket of `rows`, by id, for the actor's role (from SQL). */
+      const priorityFieldsOf = (actor, rows) =>
+        Object.fromEntries(rows.map(row => [row.id, pick(row, priorityKeysFor(actor))]));
+      /** The F2 values a read answered for each of its tickets, by id: only the keys it carries. */
+      const priorityFieldsIn = tickets =>
+        Object.fromEntries(
+          tickets.map(ticket => [
+            ticket.id,
+            Object.fromEntries(
+              PRIORITY_KEYS.filter(field => Object.hasOwn(ticket, field)).map(field => [field, ticket[field]]),
+            ),
+          ]),
+        );
+      const rowsWithIds = (rows, wanted) => rows.filter(row => wanted.includes(row.id));
       // «Prioridad alta»: the CURRENT priority, high or urgent, of a ticket still open (Dashboard 1).
       const elevatedOf = rows => active(rows).filter(row => ['high', 'urgent'].includes(row.priority));
       /** «Mis tickets»: the visible tickets assigned to the actor. */
@@ -2595,16 +2622,27 @@ try {
           expected: async actor => {
             const rows = await visibleTickets(actor);
             const elevated = elevatedOf(rows).map(row => row.id);
+            // Positive control: the team's list reaches own1's ticket, whose snapshot was planted.
+            if (actor.role !== 'client')
+              assert.ok(
+                rows.some(row => row.requesterJobTitle === `${A.marker} cargo` && row.requesterTier === 'high'),
+                'el canario siembra la instantánea de own1',
+              );
             return {
               total: rows.length,
               ids: sorted(rows.map(row => row.id)),
               elevated: { total: elevated.length, ids: sorted(elevated) },
+              // F2 r2 (m-1): the source and the snapshot of every ticket, by value, by role.
+              priority: priorityFieldsOf(actor, rows),
+              elevatedPriority: priorityFieldsOf(actor, elevatedOf(rows)),
             };
           },
           actual: read => ({
             total: read.page.total,
             ids: ids(read.page.items),
             elevated: { total: read.elevated.total, ids: ids(read.elevated.items) },
+            priority: priorityFieldsIn(read.page.items),
+            elevatedPriority: priorityFieldsIn(read.elevated.items),
           }),
         },
       });
@@ -2664,10 +2702,21 @@ try {
         sees: staff,
         refused: clients,
         exact: {
-          expected: async actor => elevatedListsOf(actor, await visibleTickets(actor)),
+          expected: async actor => {
+            const rows = await visibleTickets(actor);
+            const lists = elevatedListsOf(actor, rows);
+            return {
+              ...lists,
+              // F2 r2 (m-1): the source and the snapshot of each ticket of «Prioridad alta», by value, by role.
+              allPriority: priorityFieldsOf(actor, rowsWithIds(rows, lists.all)),
+              minePriority: priorityFieldsOf(actor, rowsWithIds(rows, lists.mine)),
+            };
+          },
           actual: read => ({
             all: read.all.map(ticket => ticket.id),
             mine: read.mine.map(ticket => ticket.id),
+            allPriority: priorityFieldsIn(read.all),
+            minePriority: priorityFieldsIn(read.mine),
           }),
         },
       });
@@ -2691,6 +2740,15 @@ try {
               alerts: await alertsOf(actor),
               // A client's feed carries no «Prioridad alta» at all.
               elevated: actor.role === 'client' ? null : elevatedListsOf(actor, rows),
+              // F2 r2 (m-1): the source and the snapshot of every ticket of the feed and of its «Prioridad alta».
+              priority: priorityFieldsOf(actor, rows),
+              elevatedPriority:
+                actor.role === 'client'
+                  ? null
+                  : {
+                      all: priorityFieldsOf(actor, rowsWithIds(rows, elevatedListsOf(actor, rows).all)),
+                      mine: priorityFieldsOf(actor, rowsWithIds(rows, elevatedListsOf(actor, rows).mine)),
+                    },
             };
           },
           actual: feed => ({
@@ -2705,6 +2763,14 @@ try {
                 : {
                     all: feed.elevatedTickets.all.map(ticket => ticket.id),
                     mine: feed.elevatedTickets.mine.map(ticket => ticket.id),
+                  },
+            priority: priorityFieldsIn(feed.tickets),
+            elevatedPriority:
+              feed.elevatedTickets === undefined
+                ? null
+                : {
+                    all: priorityFieldsIn(feed.elevatedTickets.all),
+                    mine: priorityFieldsIn(feed.elevatedTickets.mine),
                   },
           }),
         },
@@ -2732,14 +2798,8 @@ try {
       });
       await canary('getTicket', everyone, actor => getTicket(actor, ticket), { sees: everyone });
       // F2: the detail answers the new columns of own1's ticket by role: all five to owner and admin, the agent all but
-      // the category (requesterTier), a client none. Expected from SQL by A's "ownerId", never from lib/server.ts.
-      const PRIORITY_KEYS = [
-        'prioritySource',
-        'requesterTier',
-        'requesterJobTitle',
-        'requesterAreaId',
-        'requesterAreaName',
-      ];
+      // the category (requesterTier), a client none. Expected from SQL by A's "ownerId", never from lib/server.ts
+      // (PRIORITY_KEYS, above).
       await canary('getConversationPage', everyone, actor => getConversationPage(actor, ticket), {
         sees: everyone,
         exact: {

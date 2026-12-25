@@ -460,6 +460,23 @@ test('F2 canary: the new ticket columns by role, the new read by exact value, an
   assert.ok(CANARY_EXACT_READS.lockRequesterSnapshot.startsWith('F2:'));
   assert.match(canaryBody, /lockRequesterSnapshot\(tx, fresh\.ownerId, B\.actors\.own1\.member\.id\)/);
   assert.match(canaryBody, /foreign: \{ \.\.\.NO_REQUESTER_SNAPSHOT \}/);
+  // F2 r2 (m-1): the list, «Prioridad alta» and the feed compare the F2 values by ticket too, from SQL by role.
+  for (const name of ['getTicketPage', 'getElevatedTickets', 'getTicketFeed']) {
+    assert.match(CANARY_EXACT_READS[name], /F2 r2 \(m-1\)/, name);
+    const start = canaryBody.indexOf(`await canary('${name}'`);
+    const block = canaryBody.slice(start, canaryBody.indexOf('await canary(', start + 1));
+    assert.ok(start >= 0, name);
+    assert.match(block, /priorityFieldsOf\(actor, /, `${name}: lo esperado por valor`);
+    assert.match(block, /priorityFieldsIn\(/, `${name}: lo leído por valor`);
+  }
+  assert.match(
+    canaryBody,
+    /"requesterTier","requesterJobTitle","requesterAreaId","requesterAreaName" FROM tickets WHERE "ownerId"=\$1/,
+  );
+  assert.match(
+    canaryBody,
+    /actor\.role === 'client'\s*\?\s*\[\]\s*:\s*PRIORITY_KEYS\.filter\(field => actor\.role !== 'agent' \|\| field !== 'requesterTier'\)/,
+  );
   // What A must never change in B includes the priority, its source, the snapshot and the outcome priorities.
   assert.match(
     databaseSource,
