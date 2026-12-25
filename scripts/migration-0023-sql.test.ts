@@ -33,8 +33,8 @@ test('0023 is the reviewed file, byte for byte: its SHA-256 is the one pinned in
 
 test('0023 is registered in the journal right after 0022, with the reviewed timestamp convention', () => {
   const journal = JSON.parse(readFileSync('drizzle-postgres/meta/_journal.json', 'utf8'));
-  const last = journal.entries.at(-1);
-  assert.deepEqual(last, {
+  // F2 appended 0024 after it: 0023 keeps its position, not the last one.
+  assert.deepEqual(journal.entries[23], {
     idx: 23,
     version: '7',
     when: 1793912000000 + 1000 * (23 - 7),
