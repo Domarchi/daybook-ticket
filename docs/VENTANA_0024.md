@@ -296,7 +296,8 @@ Con el despliegue de F2 ya en producción:
       https://daybook-ticket.vercel.app/api/workspace)
     tk=$(curl -s -o "$out/tk.json" -w '%{http_code}' -H @"$HOME/.cookie-agente-0024" \
       "https://daybook-ticket.vercel.app/api/tickets/$TICKET/conversation")
-    test "$ws" = 200 && grep -q -E '"viewer":\{[^{}]*"role":"agent"' "$out/ws.json" && echo "workspace de agente válido"
+    test "$ws" = 200 && python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1])).get("viewer"); sys.exit(0 if isinstance(v, dict) and v.get("role") == "agent" else 1)' \
+      "$out/ws.json" && echo "workspace de agente válido"
     test "$tk" = 200 && grep -q '"ticket"' "$out/tk.json" && grep -q '"prioritySource"' "$out/tk.json" \
       && echo "ticket de agente válido"
     grep -c -E '"(requesterTier|userTier)"' "$out/ws.json" "$out/tk.json"   # Debe imprimir 0 en ambos.
@@ -306,7 +307,9 @@ Con el despliegue de F2 ya en producción:
   ```
 
   El conteo solo vale si antes se imprimieron «workspace de agente válido» y «ticket de agente válido». Si no aparece
-  la primera línea, la cookie no es de un agente: revisar la cuenta antes de sacar conclusiones.
+  la primera línea, la cookie no es de un agente: revisar la cuenta antes de sacar conclusiones. El rol se lee con
+  `python3 -I` y el módulo `json` (F2 r4, m-6), no con un grep: así no depende del orden de las claves ni de que
+  `viewer` traiga objetos anidados. Si la respuesta no es JSON, Python falla y la línea no se imprime.
 - [ ] **Ticket de prueba:** como administración, **en el espacio de Servicios Daybook** (del dueño, nunca en el de un
   cliente), crear un ticket con el asunto «Prueba 0024 — no atender». Comprobar que se crea, que muestra su prioridad
   y su origen («Por categoría» o «Manual»), y después resolverlo.
