@@ -381,6 +381,9 @@ export const STAFF_TICKET_KEYS = [
   'requesterJobTitle',
   'requesterAreaId',
   'requesterAreaName',
+  // When the SLA clock started (a reopen restarts it). The desk draws the deadline bar from it (lib/ticket-plazo.ts);
+  // it used to arrive only in the PATCH answer (RETURNING *), now in every answer to the team.
+  'slaStartedAt',
 ] as const;
 /** F2: the requester's category when the ticket was created. Owner and admin only, as the category itself (F1). */
 export const ADMIN_TICKET_KEYS = ['requesterTier'] as const;

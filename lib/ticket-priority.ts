@@ -103,6 +103,35 @@ export function requesterSnapshotOf(
   };
 }
 
+const PRIORITY_WORDS: Readonly<Record<TicketPriority, string>> = {
+  low: 'Baja',
+  normal: 'Normal',
+  high: 'Alta',
+  urgent: 'Urgente',
+};
+const TIER_WORDS: Readonly<Record<UserTier, string>> = { low: 'Baja', normal: 'Normal', high: 'Alta' };
+
+/**
+ * The hint under «Según el solicitante» in the team's form. Owner and admin (who see categories, F1) read the resulting
+ * priority and why; an agent reads only that it follows the requester: the category is never named to them.
+ */
+export function creationPriorityHint(input: {
+  viewerRole: MemberRole;
+  /** A Member; owner and admin receive it with "userTier" (StaffMember), an agent without it. */
+  requester: object | null;
+  /** The option picked in the form: '' (or nothing) is «Según el solicitante». */
+  chosen?: string;
+}): string {
+  if (input.chosen && PRIORITIES.includes(input.chosen as TicketPriority))
+    return `Elegida a mano: nacerá con prioridad ${PRIORITY_WORDS[input.chosen as TicketPriority]}, marcada como «Manual».`;
+  if (!input.requester) return `Sin cuenta vinculada: nacerá con prioridad ${PRIORITY_WORDS[DEFAULT_TICKET_PRIORITY]}.`;
+  const tier = 'userTier' in input.requester ? input.requester.userTier : undefined;
+  const derived = tierPriority(tier);
+  if ((input.viewerRole === 'owner' || input.viewerRole === 'admin') && derived)
+    return `Nacerá con prioridad ${PRIORITY_WORDS[derived]}, por la categoría ${TIER_WORDS[tier as UserTier]} del solicitante.`;
+  return 'Se calcula con la categoría del solicitante al crear el ticket.';
+}
+
 /** The label of the badge the team sees next to the priority. A default priority has none. */
 export const PRIORITY_SOURCE_LABELS: Readonly<Record<PrioritySource, string | null>> = Object.freeze({
   tier: 'Por categoría',

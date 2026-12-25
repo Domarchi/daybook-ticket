@@ -34,6 +34,13 @@ const CONFIRMED_FIELDS = [
   'dueAt',
   'slaStartedAt',
   'slaPolicySnapshot',
+  // F2: a priority changed by hand shows «Manual» with the answer, and a new requester brings their snapshot. Absent
+  // keys (a client's answer, an agent's without the category) are simply not adopted.
+  'prioritySource',
+  'requesterTier',
+  'requesterJobTitle',
+  'requesterAreaId',
+  'requesterAreaName',
 ] as const;
 
 export function confirmedView(base: Ticket, confirmed: Ticket): Ticket {

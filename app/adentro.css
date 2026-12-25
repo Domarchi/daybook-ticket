@@ -469,3 +469,53 @@
     opacity: 0;
   }
 }
+
+/* ---- F2: la prioridad y su origen. La insignia («Por categoría» / «Manual») va fuera de la etiqueta, así el selector
+   se sigue llamando «Prioridad»; la pista del formulario, igual. Solo fichas del tema: claro, oscuro y sistema salen de
+   @daybook/design. Sin animación. ---- */
+.priority-field,
+.priority-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.priority-field {
+  margin-bottom: 16px;
+}
+.detail-fields .priority-field > label {
+  margin-bottom: 0;
+}
+.priority-origin {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--db-border);
+  border-radius: var(--db-radius-small);
+  background: var(--db-surface-muted);
+  color: var(--db-text-muted);
+  font-size: var(--db-text-caption);
+  font-weight: var(--db-weight-medium);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.priority-origin[data-source='tier'] {
+  border-color: transparent;
+  background: var(--db-info-soft);
+  color: var(--db-info);
+}
+.field-hint {
+  margin: 0;
+  color: var(--db-text-muted);
+  font-size: var(--db-text-caption);
+  line-height: 1.5;
+}
+@media (max-width: 1000px) {
+  /* The details become a grid there, with no margin under each field. */
+  .priority-field {
+    margin-bottom: 0;
+  }
+}
+/* ---- fin F2 ---- */

@@ -30,6 +30,7 @@ import { contactPhoneHref } from '@/lib/contact-phone';
 import { plazoDelTicket } from '@/lib/ticket-plazo';
 import { useCambios } from '@/hooks/use-movimiento';
 import { TicketStub } from '../talon';
+import { PRIORITY_SOURCE_LABELS } from '@/lib/ticket-priority';
 
 export function TicketView({
   data,
@@ -79,6 +80,8 @@ export function TicketView({
   const finished = isFinished(current.status);
   const perforaciones = useCambios(finished);
   const plazo = plazoDelTicket(current, now);
+  // F2: where the priority came from («Por categoría» / «Manual»). The desk is team only; a default priority has none.
+  const origin = current.prioritySource ? PRIORITY_SOURCE_LABELS[current.prioritySource] : null;
   const bitaHelp = useBitaTicketHelp({
     ticketId: current.id,
     onAsk: onAskBita,
@@ -210,23 +213,35 @@ export function TicketView({
                 ))}
               </select>
             </label>
-            <label>
-              Prioridad
-              <select
-                value={current.priority}
-                disabled={savingField('priority')}
-                aria-busy={savingField('priority')}
-                onChange={e => {
-                  void change(current, { priority: e.target.value as TicketPriority });
-                }}
-              >
-                {Object.entries(PRIORITY).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="priority-field">
+              <label>
+                Prioridad
+                <select
+                  value={current.priority}
+                  disabled={savingField('priority')}
+                  aria-busy={savingField('priority')}
+                  aria-describedby={origin ? `priority-origin-${current.id}` : undefined}
+                  onChange={e => {
+                    void change(current, { priority: e.target.value as TicketPriority });
+                  }}
+                >
+                  {Object.entries(PRIORITY).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {origin && (
+                <span
+                  id={`priority-origin-${current.id}`}
+                  className="priority-origin"
+                  data-source={current.prioritySource}
+                >
+                  {origin}
+                </span>
+              )}
+            </div>
             {data.viewer && (
               <AssignmentControls
                 key={`assignment:${current.id}`}

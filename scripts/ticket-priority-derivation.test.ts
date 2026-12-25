@@ -174,9 +174,10 @@ test('the projection by role: a client gets the base columns, an agent adds the 
     requesterAreaId: 'area-1',
     requesterAreaName: 'Finanzas',
   };
+  // slaStartedAt: the deadline bar of the desk, which used to come only from the PATCH answer (RETURNING *).
   assert.deepEqual(
     [...STAFF_TICKET_KEYS],
-    ['prioritySource', 'requesterJobTitle', 'requesterAreaId', 'requesterAreaName'],
+    ['prioritySource', 'requesterJobTitle', 'requesterAreaId', 'requesterAreaName', 'slaStartedAt'],
   );
   assert.deepEqual([...ADMIN_TICKET_KEYS], ['requesterTier']);
   const client = ticketResponseFor(row, 'client');
