@@ -991,6 +991,31 @@ test('F1: the areas, the user attributes and the confidentiality of the category
     assert.ok(manifest.includes(entry), `el manifiesto ya no dice ${entry}; corrige docs/AISLAMIENTO.md`);
 });
 
+test('F2: the priority from the category, its projection by role and its checks are written down', () => {
+  const doc = readFileSync(join(root, 'docs', 'AISLAMIENTO.md'), 'utf8');
+  const section = doc.split(/^## Prioridad derivada de la categoría \(F2\)$/m)[1]?.split(/^## /m)[0] ?? '';
+  assert.ok(section, 'Falta la sección «## Prioridad derivada de la categoría (F2)» en docs/AISLAMIENTO.md');
+  for (const item of [
+    '`prioritySource`',
+    '`requesterTier`',
+    '`requesterJobTitle`',
+    '`ticketKeysFor`',
+    '`ticketResponseFor`',
+    '`presentTicketResult`',
+    '`lockRequesterSnapshot`',
+    'FOR SHARE',
+    '`getConversationPage`',
+    '`hasKeyDeep`',
+    '`check-ticket-priority-database.mjs`',
+    '`loweredPriority`',
+    '`initialPriority`',
+  ])
+    assert.ok(section.includes(item), `La sección F2 no registra: ${item}`);
+  // The known gap of F1 (the ticket PATCH answering RETURNING *) is closed by F2, not left as pending.
+  const f1 = doc.split(/^## Áreas, cargo y categoría de los usuarios \(F1\)$/m)[1]?.split(/^## /m)[0] ?? '';
+  assert.doesNotMatch(f1, /si F2 agrega una columna derivada de la categoría/);
+});
+
 test('F0c: what F0b leaves pending is written down, with an owner (I-6, revisión F0b r1)', () => {
   const doc = readFileSync(join(root, 'docs', 'AISLAMIENTO.md'), 'utf8');
   const section = doc.split(/^## F0c \(pendiente\)$/m)[1]?.split(/^## /m)[0] ?? '';

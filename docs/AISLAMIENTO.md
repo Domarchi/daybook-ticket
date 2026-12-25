@@ -99,7 +99,7 @@ La migración 0023 agrega a `members` la categoría (`userTier`: low, normal o h
 - **Caso `member-attributes-import-and-requests` (m-9).** Se importan 20 usuarios con cargo, área y categoría, y la lista real de `/api/workspace` se filtra como el directorio: por área, «sin área», categoría y la combinación de ambas, y también por consulta propia. Las solicitudes de acceso aprobadas, por correo escrito o por formulario, precargan el cargo sin los espacios de los extremos.
 - **Canario.** `listWorkspaceMembers` y `listMemberAreas` se comparan por valor exacto. Para cada cliente y para el agente (m-5), ninguna de las lecturas del canario contiene la clave `userTier` en ningún nivel (`hasKeyDeep`).
 - **Confidencialidad de la categoría.** `publicMember` (el viewer, el contexto de acceso y toda respuesta que pueda llegar a un cliente o a un agente) nunca la lleva. `staffMember` la agrega solo en respuestas a la administración, owner o admin: `listWorkspaceMembers`, la invitación y el PATCH de members. Un agente recibe las personas sin la categoría, y su consulta ni siquiera la lee. El alta de ticket responde con `ticketResponse`, una lista permitida de `ticketColumns`. `scripts/mobile-member-confidentiality.test.ts` recorre las claves de esas respuestas.
-- **Hueco conocido.** El PATCH de tickets (`lib/ticket-mutations.ts`, `RETURNING *`) responde solo al personal y hoy no lleva nada de `members`; si F2 agrega una columna derivada de la categoría a `tickets`, esa respuesta debe pasar por `ticketResponse`.
+- **Hueco cerrado en F2.** El PATCH de tickets (`lib/ticket-mutations.ts`) respondía al personal con la fila de `RETURNING *`. Desde F2, `tickets` lleva una copia de la categoría (`requesterTier`), así que toda respuesta de ticket pasa por la lista permitida por rol (ver la sección F2).
 
 ### Volver al código anterior después de F1 (plan de reversión, m-3)
 
@@ -116,6 +116,26 @@ La 0023 es aditiva y no se revierte: si hay que volver al código anterior a F1 
 4. **Respuestas a la administración.** El PATCH de personas del código anterior responde con `RETURNING *`. Sobre la base migrada, esa respuesta incluye `userTier`, `jobTitle` y `areaId`, pero solo al admin u owner que hizo el cambio (`requireAdmin`). Ningún cliente ni agente los recibe por ahí.
 
 La reversión no necesita una migración inversa ni borrar columnas, y no conviene hacerlo: la tabla `memberAreas` y las columnas vacías no estorban al código anterior.
+
+## Prioridad derivada de la categoría (F2)
+
+La migración 0024 agrega a `tickets` el origen de la prioridad (`prioritySource`: default, tier o manual) y una instantánea del solicitante al crear el ticket: `requesterTier`, `requesterJobTitle`, `requesterAreaId` y `requesterAreaName`. A `ticketSlaOutcomes` le agrega `initialPriority` y `finalPriority`. No agrega tablas ni claves foráneas.
+
+- **Lectura del solicitante.** `lockRequesterSnapshot` (`lib/ticket-requester.ts`) lee la fila del solicitante por id y por el `ownerId` del espacio, con FOR SHARE, dentro de la transacción del ticket y después del bloqueo de trabajo. El área se une también por `ownerId`. Un id de otro espacio se lee como «sin solicitante»: prioridad normal, origen default y ninguna instantánea. La usan el alta (`app/api/tickets/route.ts`), el correo entrante y el cambio de solicitante en el PATCH.
+- **Proyección por rol.** Toda respuesta de ticket es una lista permitida según el rol releído en la transacción: `ticketKeysFor` y `ticketResponseFor` (`lib/server.ts`).
+  - **Cliente:** ninguna de las columnas nuevas.
+  - **Agente:** `prioritySource`, `requesterJobTitle`, `requesterAreaId` y `requesterAreaName`, pero nunca `requesterTier`.
+  - **Admin y owner:** todas.
+  - **Rutas cubiertas:** el alta (`presentTicketResult`, también al repetir una operación con un rol que cambió), el PATCH, la lista, «Prioridad alta» y `getConversationPage`. `getTicket` sin opciones sigue dando las columnas del cliente (lo usa Bita).
+- **Canario.** Para el agente y cada cliente, ninguna lectura contiene la clave `requesterTier` en ningún nivel (`hasKeyDeep`). Para los clientes, tampoco `prioritySource`, `requesterJobTitle`, `requesterAreaId` ni `requesterAreaName`. El ticket `own1` de cada espacio lleva su marcador y su área en esas columnas. `getConversationPage` se compara por valor exacto por rol, y `lockRequesterSnapshot` entra como lectura nueva, también por valor exacto: el solicitante de A, y vacía para el de B. La huella de B incluye la prioridad, el origen, la instantánea y las prioridades de los outcomes.
+- **Casos de base** (`check-ticket-priority-database.mjs`, solo en el CI):
+  - **Alta.** La cadena de creación de la ruta, con sus funciones y su orden: Alta nace high con el plazo de high bajo la política de su empresa; urgent enviado por un cliente no cambia nada; un cliente de B nombrado desde A no es nadie.
+  - **PATCH y categoría.** El PATCH de un cliente es 403. La bajada de un agente deja «manual», el plazo de normal y el evento con el actor, y no toca la instantánea. Un cambio de categoría no toca tickets ni outcomes.
+  - **Resolver.** Resolver después de bajar guarda `initialPriority` high y `finalPriority` normal.
+  - **Aislamiento.** Un solicitante de B en un ticket de A es 400, un ticket de B es 404 y B queda intacto.
+  - **Otros checks.** El correo entrante y el borrado se prueban en sus propios checks.
+- **Métrica.** `loweredPriority` («Prioridad bajada») es una columna más de los totales del balance mensual. Solo llega al alcance de equipo (admin y owner) y es null para una persona. El canario la compara por valor exacto: A siembra una bajada y B otra, atribuida al agente y a la empresa de A.
+- **Lo que no se prueba en la base.** El POST de tickets necesita sesión firmada y el arnés HTTP de F0c. Su respuesta se cubre con la e2e «F2:» y con `scripts/mobile-ticket-priority-confidentiality.test.ts`.
 
 ## Cómo agregar un caso al manifiesto
 
