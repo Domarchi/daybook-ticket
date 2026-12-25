@@ -47,10 +47,23 @@ Mientras tanto:
 - [ ] **Sin despliegues en curso** ni otra sesión migrando. Un solo proceso por vez.
 - [ ] **Entorno privado:** `DATABASE_URL` y `DIRECT_DATABASE_URL` existen solo en el entorno del proceso autorizado.
   Node 24 y checkout limpio en `main`, al SHA que ya incluye este PR. Sin instalar ni actualizar dependencias.
+- [ ] **Para la prueba de humo del paso 7:** la cuenta de cliente de prueba y una cuenta de agente de prueba (rol de
+  agente, no de administración), las dos en Servicios Daybook y con acceso. También bash y curl 7.55 o posterior.
 - [ ] **`prod-run.sh` privado** admite `--through=0024`. Esa copia no está en Git: **la actualiza el coordinador.**
-- [ ] **Tamaño de producción** (solo lectura, en la consola de Neon): `SELECT count(*) FROM tickets;` y
-  `SELECT count(*) FROM "ticketSlaOutcomes";`. Si `tickets` supera la mitad de lo ensayado (40.000), repetir el
-  ensayo con `DAYBOOK_REHEARSAL_TICKETS` en el doble de esa cifra.
+- [ ] **Tamaño de producción** (solo lectura, en la consola de Neon), antes de aplicar:
+  - `SELECT count(*) FROM tickets;` y `SELECT count(*) FROM "ticketSlaOutcomes";`. Si `tickets` supera la mitad de lo
+    ensayado (40.000), repetir el ensayo con `DAYBOOK_REHEARSAL_TICKETS` en el doble de esa cifra.
+  - **El total de todas las tablas públicas** (revisión op-0024, m-1):
+
+    ```sql
+    SELECT sum(n_live_tup) FROM pg_stat_user_tables WHERE schemaname = 'public';
+    ```
+
+    Compararlo con las **~133.000 filas** del ensayo (40.000 tickets, 80.000 mensajes y los resultados de SLA, unas
+    3,3 filas por ticket). Mientras dura el bloqueo, el operador calcula dos veces la huella de **todas** las tablas
+    públicas, no solo de `tickets`. Por eso la pausa crece con este total. Si supera la mitad (~66.000), repetir el
+    ensayo con `DAYBOOK_REHEARSAL_TICKETS` = (el doble de ese total) / 3,3, redondeado hacia arriba. `n_live_tup` es
+    una estimación de las estadísticas: si da 0 o NULL, o parece muy baja, sumar `count(*)` de las tablas más grandes.
 
 ## Paso 1. Ensayo local desde 0023, con 40.000 tickets
 
@@ -98,8 +111,16 @@ El script comprueba:
 Si falla con `evolution_constraint_definition_mismatch` o `evolution_added_column_schema_mismatch`, el script imprime lo
 que muestra PostgreSQL. **No aplicar en producción hasta corregir el catálogo del operador en un PR revisado.**
 
-**Decisión:** con `PASS`, comunicar a la persona responsable `blockedMs` y `readBlockedMs`. Son el tiempo que la app
-quedará en pausa. Si alguno supera los 10 s, elegir una hora de muy bajo uso o preguntar antes de seguir.
+**Decisión:** con `PASS`, comunicar a la persona responsable `blockedMs` y `readBlockedMs`. Son una **estimación** de
+la pausa de la app medida en el ensayo, **no la pausa exacta** de producción. La pausa real puede ser mayor por dos
+razones:
+- durante el bloqueo, el operador calcula dos veces la huella de todas las tablas públicas, así que crece con el total
+  de filas de producción (ver «Tamaño de producción»);
+- cada consulta viaja por la red hasta Neon, y en el ensayo era local.
+
+Si alguno supera los 10 s, o si el total de producción supera lo ensayado, elegir una hora de muy bajo uso o preguntar
+antes de seguir. El tope lo ponen `statement_timeout` (45 s) y `transaction_timeout` (180 s): si se alcanzan, la
+ventana se revierte entera y no cambia nada.
 
 Que el código de `main` funciona contra el esquema migrado lo demuestra el CI del PR: los trabajos de base y de
 recuperación migran desde cero hasta 0024 y corren las pruebas de `main`.
@@ -207,24 +228,85 @@ Con el despliegue de F2 ya en producción:
 
 - [ ] **Ingreso:** `/login` responde 200, y se entra con una cuenta de administración y con la cuenta de cliente de
   prueba.
-- [ ] **`/api/workspace` y la vista de un ticket como cliente:** ninguna de las dos respuestas incluye
-  `requesterTier` ni `prioritySource`. Se puede revisar en el navegador, en Herramientas de desarrollo › Red, o con la
-  sesión de la cuenta de cliente de prueba. `TICKET` es el número de un ticket propio de esa cuenta:
+- [ ] **Cómo se pasa la cookie de sesión (revisión op-0024, I-1).** curl la envía con `-H @"$HOME/.cookie-…-0024"`,
+  que lee las cabeceras desde un archivo y exige curl 7.55 o posterior. Con `-b <archivo>`, curl espera el formato
+  Netscape o líneas `Set-Cookie:`, e ignora una línea `nombre=valor`: la petición saldría sin sesión. El archivo tiene
+  permisos 600 y **una sola línea**:
 
-  ```sh
-  # La cookie va en un archivo con permisos 600 (no en -H, que la deja visible en ps).
-  install -m 600 /dev/null ~/.cookie-cliente-0024   # pegar dentro la cookie de la cuenta de prueba
-  TICKET=123   # un ticket de la cuenta de cliente de prueba
-  ws=$(curl -s -o ~/ws-0024.json -w '%{http_code}' -b ~/.cookie-cliente-0024 https://daybook-ticket.vercel.app/api/workspace)
-  tk=$(curl -s -o ~/tk-0024.json -w '%{http_code}' -b ~/.cookie-cliente-0024 "https://daybook-ticket.vercel.app/api/tickets/$TICKET/conversation")
-  test "$ws" = 200 && grep -q '"viewer"' ~/ws-0024.json && echo "workspace válido"
-  test "$tk" = 200 && grep -q '"ticket"' ~/tk-0024.json && grep -q '"messages"' ~/tk-0024.json && echo "ticket válido"
-  grep -c -E '"(requesterTier|prioritySource)"' ~/ws-0024.json ~/tk-0024.json   # Debe imprimir 0 en ambos.
-  rm -f ~/.cookie-cliente-0024 ~/ws-0024.json ~/tk-0024.json
+  ```text
+  Cookie: __Secure-daybook.session_token=<valor>
   ```
 
-  El conteo solo vale si antes se imprimieron «workspace válido» y «ticket válido». La cookie vive solo en ese archivo
-  temporal; no se guarda ni se comparte.
+  Para obtener el valor sin exponerlo:
+  1. En una ventana privada del navegador, entrar con la cuenta de prueba.
+  2. Abrir Herramientas de desarrollo › Aplicación › Cookies (en Firefox, Almacenamiento › Cookies) ›
+     `https://daybook-ticket.vercel.app`, y copiar solo el **valor** de `__Secure-daybook.session_token`. La cookie es
+     HttpOnly, así que no se lee desde la consola de JavaScript; solo desde ese panel.
+  3. Escribir el archivo en bash, como se muestra abajo. El valor no pasa por la línea de comandos, el historial ni
+     `ps`: `read -rs` lo lee sin mostrarlo, y `printf` es interno de la shell, así que no crea un proceso.
+  4. No pegar el valor en ningún otro lugar, ni en un chat ni en un ticket. Al terminar, borrar el archivo y **cerrar
+     sesión** en esa ventana, para que la sesión deje de valer en el servidor.
+
+  Las dos sesiones de abajo se usan **una después de otra**. Las ventanas privadas de un mismo navegador comparten las
+  cookies, así que entrar con la segunda cuenta reemplazaría la primera.
+
+  ```sh
+  curl --version | head -1   # Debe ser 7.55 o posterior.
+  # Crea ~/.cookie-<cuenta>-0024 en 600, con una sola línea «Cookie: …». Uso: cookie_0024 cliente | cookie_0024 agente
+  cookie_0024() {
+    install -m 600 /dev/null "$HOME/.cookie-$1-0024"
+    ( IFS= read -rs -p "Valor de __Secure-daybook.session_token ($1): " valor; echo
+      printf 'Cookie: __Secure-daybook.session_token=%s\n' "$valor" > "$HOME/.cookie-$1-0024" )
+    stat -c '%a' "$HOME/.cookie-$1-0024"   # 600
+    wc -l < "$HOME/.cookie-$1-0024"        # 1
+    grep -c '^Cookie: __Secure-daybook\.session_token=..*$' "$HOME/.cookie-$1-0024"   # 1, sin mostrar el valor
+  }
+  TICKET=123   # un ticket propio de la cuenta de cliente de prueba, en Servicios Daybook
+  ```
+
+- [ ] **`/api/workspace` y la vista de un ticket como cliente:** ninguna de las dos respuestas incluye
+  `requesterTier` ni `prioritySource`. Las respuestas se guardan en un directorio temporal con permisos 700, que se
+  borra al terminar el bloque, aunque algo falle (revisión op-0024, m-2):
+
+  ```sh
+  cookie_0024 cliente
+  ( out=$(mktemp -d) && chmod 700 "$out" && trap 'rm -rf "$out"' EXIT
+    ws=$(curl -s -o "$out/ws.json" -w '%{http_code}' -H @"$HOME/.cookie-cliente-0024" \
+      https://daybook-ticket.vercel.app/api/workspace)
+    tk=$(curl -s -o "$out/tk.json" -w '%{http_code}' -H @"$HOME/.cookie-cliente-0024" \
+      "https://daybook-ticket.vercel.app/api/tickets/$TICKET/conversation")
+    test "$ws" = 200 && grep -q '"viewer"' "$out/ws.json" && echo "workspace válido"
+    test "$tk" = 200 && grep -q '"ticket"' "$out/tk.json" && grep -q '"messages"' "$out/tk.json" && echo "ticket válido"
+    grep -c -E '"(requesterTier|prioritySource)"' "$out/ws.json" "$out/tk.json"   # Debe imprimir 0 en ambos.
+  )
+  rm -f ~/.cookie-cliente-0024   # y cerrar sesión en el navegador
+  ```
+
+  El conteo solo vale si antes se imprimieron «workspace válido» y «ticket válido».
+- [ ] **Lo mismo con una sesión de agente (revisión op-0024, m-3):** un agente nunca recibe la categoría, ni
+  `requesterTier` en los tickets ni `userTier` en las personas. Sí recibe `prioritySource`, y eso sirve de control
+  positivo: confirma que la respuesta es la de F2 y que la sesión es del equipo. Se usa la cuenta de agente de prueba de
+  Servicios Daybook, con rol de agente y no de administración (una sesión de administración sí recibe `requesterTier`
+  y haría fallar el conteo). Se usa el mismo `TICKET`, porque un agente ve todos los tickets de su espacio:
+
+  ```sh
+  cookie_0024 agente
+  ( out=$(mktemp -d) && chmod 700 "$out" && trap 'rm -rf "$out"' EXIT
+    ws=$(curl -s -o "$out/ws.json" -w '%{http_code}' -H @"$HOME/.cookie-agente-0024" \
+      https://daybook-ticket.vercel.app/api/workspace)
+    tk=$(curl -s -o "$out/tk.json" -w '%{http_code}' -H @"$HOME/.cookie-agente-0024" \
+      "https://daybook-ticket.vercel.app/api/tickets/$TICKET/conversation")
+    test "$ws" = 200 && grep -q -E '"viewer":\{[^{}]*"role":"agent"' "$out/ws.json" && echo "workspace de agente válido"
+    test "$tk" = 200 && grep -q '"ticket"' "$out/tk.json" && grep -q '"prioritySource"' "$out/tk.json" \
+      && echo "ticket de agente válido"
+    grep -c -E '"(requesterTier|userTier)"' "$out/ws.json" "$out/tk.json"   # Debe imprimir 0 en ambos.
+  )
+  rm -f ~/.cookie-agente-0024   # y cerrar sesión en el navegador
+  unset -f cookie_0024
+  ```
+
+  El conteo solo vale si antes se imprimieron «workspace de agente válido» y «ticket de agente válido». Si no aparece
+  la primera línea, la cookie no es de un agente: revisar la cuenta antes de sacar conclusiones.
 - [ ] **Ticket de prueba:** como administración, **en el espacio de Servicios Daybook** (del dueño, nunca en el de un
   cliente), crear un ticket con el asunto «Prueba 0024 — no atender». Comprobar que se crea, que muestra su prioridad
   y su origen («Por categoría» o «Manual»), y después resolverlo.

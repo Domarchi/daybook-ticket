@@ -186,16 +186,29 @@ Con el despliegue de F1 ya en producción:
 - [ ] **`/api/workspace` como cliente:** la respuesta no incluye `userTier` en ningún lugar. Se puede revisar en el
   navegador, en Herramientas de desarrollo › Red, o con la sesión de la cuenta de cliente de prueba:
 
+  > **Corregido después de la ventana (F2 r3, revisión op-0024 I-1).** Esta ventana ya se ejecutó. El bloque original
+  > usaba `-b <archivo>` con la cookie pegada como `nombre=valor`, y curl ignora ese formato: la petición salía sin
+  > sesión, falla que es segura porque no imprimía «respuesta válida». Se corrige aquí porque este bloque se copia.
+  > La forma de obtener la cookie sin exponerla está en [VENTANA_0024.md](VENTANA_0024.md#paso-7-después-del-merge-de-f2-prueba-de-humo).
+
+  La cookie se envía con `-H @archivo`, lo que exige curl 7.55 o posterior. El archivo tiene permisos 600 y una sola
+  línea, `Cookie: __Secure-daybook.session_token=<valor>`. El valor se lee con `read -rs`, así que no queda en la línea de
+  comandos, en el historial ni en `ps`. La respuesta va en un `mktemp -d` con permisos 700, que se borra al terminar.
+
   ```sh
-  # La cookie va en un archivo con permisos 600 (no en -H, que la deja visible en ps).
-  install -m 600 /dev/null ~/.cookie-cliente-0023   # pegar dentro la cookie de la cuenta de prueba
-  code=$(curl -s -o ~/ws-0023.json -w '%{http_code}' -b ~/.cookie-cliente-0023 https://daybook-ticket.vercel.app/api/workspace)
-  test "$code" = 200 && grep -q '"viewer"' ~/ws-0023.json && echo "respuesta válida"
-  grep -c '"userTier"' ~/ws-0023.json   # Debe imprimir 0; solo vale si antes imprimió «respuesta válida».
-  rm -f ~/.cookie-cliente-0023 ~/ws-0023.json
+  install -m 600 /dev/null ~/.cookie-cliente-0023
+  ( IFS= read -rs -p 'Valor de __Secure-daybook.session_token: ' valor; echo
+    printf 'Cookie: __Secure-daybook.session_token=%s\n' "$valor" > ~/.cookie-cliente-0023 )
+  ( out=$(mktemp -d) && chmod 700 "$out" && trap 'rm -rf "$out"' EXIT
+    code=$(curl -s -o "$out/ws.json" -w '%{http_code}' -H @"$HOME/.cookie-cliente-0023" \
+      https://daybook-ticket.vercel.app/api/workspace)
+    test "$code" = 200 && grep -q '"viewer"' "$out/ws.json" && echo "respuesta válida"
+    grep -c '"userTier"' "$out/ws.json"   # Debe imprimir 0; solo vale si antes imprimió «respuesta válida».
+  )
+  rm -f ~/.cookie-cliente-0023   # y cerrar sesión en el navegador
   ```
 
-  `COOKIE_CLIENTE` vive solo en la terminal del responsable; no se guarda ni se comparte.
+  La cookie vive solo en ese archivo temporal; no se guarda ni se comparte.
 - [ ] **Crear un área:** como administración, en el espacio de Servicios Daybook (del dueño, nunca en el de un
   cliente), crear «Área de prueba 0023» y comprobar que aparece.
   Después, archivarla. No hay borrado de áreas, así que queda archivada.
