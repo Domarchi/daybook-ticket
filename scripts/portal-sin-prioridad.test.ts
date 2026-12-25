@@ -6,7 +6,8 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { createTicketSchema } from '../lib/server';
 import { calculateTicketDueAt, createLegacyServicePolicySnapshot } from '../lib/sla-policy';
-import { creationPriority, DEFAULT_TICKET_PRIORITY } from '../lib/ticket-priority';
+import { creationPriority, DEFAULT_TICKET_PRIORITY, NO_REQUESTER_SNAPSHOT } from '../lib/ticket-priority';
+import { lockRequesterSnapshot, lockTicketRequester } from '../lib/ticket-requester';
 
 const read = (path: string) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -55,14 +56,80 @@ test('la ruta de creación guarda y calcula el SLA con la prioridad final, no co
     route,
     /const \{ priority, prioritySource \} = creationPriority\(fresh\.role, data\.priority, snapshot\.requesterTier\);/,
   );
-  assert.match(
-    route,
-    /const snapshot = await lockRequesterSnapshot\(tx, access\.ownerId, requester\.requesterMemberId\);/,
-  );
+  assert.match(route, /const snapshot = locked\.snapshot;/);
   assert.match(route, /const dueAt = resolutionDeadline\(now, priority, policy\);/);
   // Un valor propio del arreglo del INSERT (una línea sola), no el argumento de creationPriority.
   assert.doesNotMatch(route, /^\s*data\.priority,\s*$/m, 'la prioridad pedida no llega al INSERT');
   assert.doesNotMatch(route, /resolutionDeadline\(now, data\.priority/);
+});
+
+test('m-7: el alta lee al solicitante una sola vez, con FOR SHARE, y de esa lectura saca la cuenta y la instantánea', async () => {
+  const route = await read('app/api/tickets/route.ts');
+  assert.equal(route.match(/lockTicketRequester\(/g)?.length, 1, 'una sola lectura del solicitante');
+  assert.match(
+    route,
+    /const locked = await lockTicketRequester\(\s*tx,\s*access\.ownerId,\s*client \? fresh\.member\.id : data\.requesterMemberId,?\s*\);/,
+  );
+  assert.doesNotMatch(route, /lockRequesterSnapshot\(/);
+  assert.doesNotMatch(route, /FROM members WHERE id=\$1 AND \\"ownerId\\"=\$2 AND role='client'/);
+  // The rules of the old read stay: only a client account of this workspace, not revoked.
+  assert.match(route, /!row \|\| row\.role !== 'client' \|\| row\.status === 'revoked'/);
+});
+
+test('m-7: lockTicketRequester hace una consulta por id y ownerId con FOR SHARE OF m, y ninguna sin solicitante', async () => {
+  const calls: { sql: string; values: unknown[] }[] = [];
+  const row = {
+    id: 'member-1',
+    name: 'Fernanda',
+    email: 'fernanda@example.test',
+    customerCompanyId: 'company-1',
+    isTest: false,
+    role: 'client',
+    status: 'active',
+    userTier: 'high',
+    jobTitle: ' Jefa de finanzas ',
+    areaId: 'area-1',
+    areaName: 'Finanzas',
+  };
+  const tx = {
+    async query(sql: string, values: unknown[]) {
+      calls.push({ sql, values });
+      return { rows: [row] };
+    },
+  };
+  const locked = await lockTicketRequester(tx as never, 'owner-a', 'member-1');
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].sql, /WHERE m\.id=\$1 AND m\."ownerId"=\$2 FOR SHARE OF m/);
+  assert.match(calls[0].sql, /LEFT JOIN "memberAreas" a ON a\.id=m\."areaId" AND a\."ownerId"=m\."ownerId"/);
+  assert.deepEqual(calls[0].values, ['member-1', 'owner-a']);
+  assert.deepEqual(locked.member, {
+    id: 'member-1',
+    name: 'Fernanda',
+    email: 'fernanda@example.test',
+    customerCompanyId: 'company-1',
+    isTest: false,
+    role: 'client',
+    status: 'active',
+  });
+  assert.deepEqual(locked.snapshot, {
+    requesterTier: 'high',
+    requesterJobTitle: 'Jefa de finanzas',
+    requesterAreaId: 'area-1',
+    requesterAreaName: 'Finanzas',
+  });
+  // The snapshot is the same one lockRequesterSnapshot gives (the PATCH and the inbound mail use it).
+  assert.deepEqual(await lockRequesterSnapshot(tx as never, 'owner-a', 'member-1'), locked.snapshot);
+  // A staff row is returned (the route refuses it) but has no snapshot; no requester reads nothing.
+  row.role = 'agent';
+  const staff = await lockTicketRequester(tx as never, 'owner-a', 'member-1');
+  assert.equal(staff.member?.role, 'agent');
+  assert.deepEqual(staff.snapshot, NO_REQUESTER_SNAPSHOT);
+  calls.length = 0;
+  assert.deepEqual(await lockTicketRequester(tx as never, 'owner-a', undefined), {
+    member: null,
+    snapshot: NO_REQUESTER_SNAPSHOT,
+  });
+  assert.equal(calls.length, 0);
 });
 
 test('el portal ya no pide prioridad ni explica «Urgente», y Departamento sigue', async () => {

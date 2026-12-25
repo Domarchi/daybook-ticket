@@ -9,7 +9,7 @@ import { getSettingsInTransaction } from '@/lib/settings-transaction';
 import { getEffectiveServicePolicy } from '@/lib/service-policies';
 import { resolutionDeadline } from '@/lib/ticket-sla';
 import { creationPriority } from '@/lib/ticket-priority';
-import { lockRequesterSnapshot } from '@/lib/ticket-requester';
+import { lockTicketRequester, type TicketRequesterAccount } from '@/lib/ticket-requester';
 import { chooseAutomaticAssignee } from '@/lib/automatic-assignment';
 import { requireAccess } from '@/lib/access';
 import { notificationStatements, drainOutboxBestEffort } from '@/lib/mail';
@@ -26,6 +26,12 @@ import { linkReadyAttachments } from '@/lib/attachments';
 import { after } from 'next/server';
 import { processPushOutboxBestEffort } from '@/lib/push';
 import { consumeRateLimit, RATE_RULES } from '@/lib/rate-limit';
+/** The account the team names as requester: a client of this workspace (the read is by ownerId), not revoked. */
+function enabledClient(row: TicketRequesterAccount | null): TicketRequesterAccount {
+  if (!row || row.role !== 'client' || row.status === 'revoked')
+    throw new ApiError(400, 'Selecciona una cuenta de cliente habilitada.');
+  return row;
+}
 export async function POST(request: Request) {
   return handle(async () => {
     const access = await requireAccess(request);
@@ -50,6 +56,11 @@ export async function POST(request: Request) {
             (data.requesterMemberId && data.requesterMemberId !== fresh.member.id))
         )
           throw new ApiError(403, 'Solo puedes crear tickets para tu propia cuenta.');
+        // F2: the requester (the client themself, or the account the team names) is read ONCE, locked FOR SHARE in this
+        // workspace, so the category the priority is derived from cannot change before this ticket commits; the
+        // account checked below and the snapshot saved on the ticket come from that same read (F2 r2, m-7). A client's
+        // own row is already locked by lockAccess, so this lock adds no wait.
+        const locked = await lockTicketRequester(tx, access.ownerId, client ? fresh.member.id : data.requesterMemberId);
         let requesterIsTest = client && Boolean(fresh.member.isTest);
         let requester = {
           requesterMemberId: client ? fresh.member.id : (null as string | null),
@@ -58,18 +69,13 @@ export async function POST(request: Request) {
           customerCompanyId: client ? fresh.member.customerCompanyId : (null as string | null),
         };
         if (!client && data.requesterMemberId) {
-          // F2: FOR SHARE, so the category the priority is derived from cannot change before this ticket commits.
-          const { rows } = await tx.query(
-            "SELECT * FROM members WHERE id=$1 AND \"ownerId\"=$2 AND role='client' AND status<>'revoked' FOR SHARE",
-            [data.requesterMemberId, access.ownerId],
-          );
-          if (!rows[0]) throw new ApiError(400, 'Selecciona una cuenta de cliente habilitada.');
-          requesterIsTest = Boolean(rows[0].isTest);
+          const row = enabledClient(locked.member);
+          requesterIsTest = Boolean(row.isTest);
           requester = {
-            requesterMemberId: rows[0].id,
-            requesterName: rows[0].name,
-            requesterEmail: rows[0].email,
-            customerCompanyId: rows[0].customerCompanyId,
+            requesterMemberId: row.id,
+            requesterName: row.name,
+            requesterEmail: row.email,
+            customerCompanyId: row.customerCompanyId,
           };
         }
         if (!requester.requesterName || !requester.requesterEmail)
@@ -112,9 +118,9 @@ export async function POST(request: Request) {
           requester.customerCompanyId,
           settings.slaHours,
         );
-        // F2: the priority comes from the requester's category, read from their locked row in this workspace. A client
-        // never chooses it; the team may (manual). The SLA (and the policy snapshot) follows the saved value.
-        const snapshot = await lockRequesterSnapshot(tx, access.ownerId, requester.requesterMemberId);
+        // F2: the priority comes from the requester's category, read from their locked row in this workspace (above). A
+        // client never chooses it; the team may (manual). The SLA (and the policy snapshot) follows the saved value.
+        const snapshot = locked.snapshot;
         const { priority, prioritySource } = creationPriority(fresh.role, data.priority, snapshot.requesterTier);
         const dueAt = resolutionDeadline(now, priority, policy);
         const { rows } = await tx.query(

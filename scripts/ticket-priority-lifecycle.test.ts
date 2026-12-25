@@ -182,12 +182,18 @@ test('the database checks cover the F2 cases the coordinator runs', () => {
     [...order].sort((a, b) => a - b),
   );
   const route = readFileSync('app/api/tickets/route.ts', 'utf8');
+  // F2 r2 (m-7): the requester is read once (lockTicketRequester), before the company's policy it decides.
   const routeOrder = [
+    'getSettingsInTransaction(',
+    'lockTicketRequester(',
     'getEffectiveServicePolicy(',
-    'lockRequesterSnapshot(',
     'creationPriority(',
     'resolutionDeadline(',
   ].map(call => route.indexOf(call));
+  assert.ok(
+    routeOrder.every(index => index > 0),
+    'la ruta llama todas las funciones de la cadena',
+  );
   assert.deepEqual(
     routeOrder,
     [...routeOrder].sort((a, b) => a - b),
