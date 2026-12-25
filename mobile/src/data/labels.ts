@@ -19,6 +19,27 @@ export const STAGE_DESCRIPTIONS = {
 } as const;
 export const TRACK_STAGES = ['requested', 'in_progress', 'ready', 'delivered'] as const;
 
+export const PRIORITY_LABELS = { low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente' } as const;
+
+/**
+ * F2: the team's choice that sends no priority, so the server derives it from the requester's category (the web's
+ * `<option value="">` in app/desk-parts/ticket-form.tsx).
+ */
+export const PRIORITY_BY_REQUESTER = 'Según el solicitante';
+
+/**
+ * The hint under the priority of the team's form: the web's `creationPriorityHint` (lib/ticket-priority.ts) for a
+ * person who does not see categories. The app never keeps one (memberSchema drops "userTier"), so owners and admins
+ * read it too; the category is never named on the phone.
+ */
+export function creationPriorityHint(input: { requester: object | null; chosen?: string | null }): string {
+  const chosen = input.chosen;
+  if (chosen && Object.keys(PRIORITY_LABELS).includes(chosen))
+    return `Elegida a mano: nacerá con prioridad ${PRIORITY_LABELS[chosen as keyof typeof PRIORITY_LABELS]}, marcada como «Manual».`;
+  if (!input.requester) return `Sin cuenta vinculada: nacerá con prioridad ${PRIORITY_LABELS.normal}.`;
+  return 'Se calcula con la categoría del solicitante al crear el ticket.';
+}
+
 export const REQUIREMENTS = [
   { id: 'equipment', label: 'Equipos' },
   { id: 'user_accounts', label: 'Cuentas de usuarios' },

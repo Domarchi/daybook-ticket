@@ -9,7 +9,6 @@ import type { Ticket } from './schemas';
 const CLIENT_TONES = { received: 'warning', in_review: 'info', resolved: 'success', closed: 'neutral' } as const;
 const STAFF_TONES = { unassigned: 'warning', in_progress: 'info', resolved: 'success', closed: 'neutral' } as const;
 
-export const PRIORITY_LABELS = { low: 'Baja', normal: 'Normal', high: 'Alta', urgent: 'Urgente' } as const;
 export const PRIORITY_TONES: Record<Ticket['priority'], BadgeTone> = {
   low: 'neutral',
   normal: 'neutral',

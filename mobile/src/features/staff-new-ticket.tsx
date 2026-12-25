@@ -6,8 +6,10 @@ import { z } from 'zod';
 
 import { useAttachments } from '@/attachments/use-attachments';
 import {
+  PRIORITY_BY_REQUESTER,
   PRIORITY_LABELS,
   REQUIREMENTS,
+  creationPriorityHint,
   equipmentSchema,
   ticketSchema,
   useLoad,
@@ -77,7 +79,8 @@ export function StaffNewTicket({ data }: { data: WorkspaceData }) {
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [department, setDepartment] = useState(departments[0] ?? '');
-  const [priority, setPriority] = useState<Ticket['priority']>('normal');
+  // F2: null is «Según el solicitante»: no priority is sent and the server derives it from the requester's category.
+  const [priority, setPriority] = useState<Ticket['priority'] | null>(null);
   const [assignee, setAssignee] = useState<string>(AUTO);
   const [touched, setTouched] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -128,7 +131,8 @@ export function StaffNewTicket({ data }: { data: WorkspaceData }) {
       body: body.trim(),
       bodyFormat: 'plain' as const,
       department,
-      priority,
+      // Only a priority picked by hand is sent; the server then marks it «Manual».
+      ...(priority ? { priority } : {}),
       ...(requester
         ? { requesterMemberId: requester.id }
         : { requesterName: name.trim(), requesterEmail: email.trim() }),
@@ -348,6 +352,7 @@ export function StaffNewTicket({ data }: { data: WorkspaceData }) {
             </ChipGroup>
           ) : null}
           <ChipGroup label="Prioridad">
+            <Chip label={PRIORITY_BY_REQUESTER} selected={priority === null} onPress={() => setPriority(null)} />
             {PRIORITIES.map(item => (
               <Chip
                 key={item}
@@ -357,6 +362,12 @@ export function StaffNewTicket({ data }: { data: WorkspaceData }) {
               />
             ))}
           </ChipGroup>
+          {requester || other || priority ? (
+            // Announced when it changes (the requester or the choice), as the web's role="status".
+            <Txt variant="meta" color="textMuted" accessibilityLiveRegion="polite">
+              {creationPriorityHint({ requester, chosen: priority })}
+            </Txt>
+          ) : null}
           <ChipGroup label="Responsable">
             <Chip label="Automático" selected={assignee === AUTO} onPress={() => setAssignee(AUTO)} />
             <Chip label="Sin asignar" selected={assignee === ''} onPress={() => setAssignee('')} />
