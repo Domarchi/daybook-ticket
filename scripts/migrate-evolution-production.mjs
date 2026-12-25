@@ -102,6 +102,11 @@ export const REVIEWED_EVOLUTION_MIGRATIONS = Object.freeze([
     when: 1793912016000,
     hash: 'c632734d597b2c4535e0c787453aa0f16185b11d62231c5154fcbfcb15ef189c',
   }),
+  Object.freeze({
+    tag: '0024_ticket_priority_source',
+    when: 1793912017000,
+    hash: '2f03d27c3f26fb0f815fec58e36eced462f3992d95a6265eb7b56eae1e155b4a',
+  }),
 ]);
 export const EVOLUTION_PINNED_MIGRATIONS = Object.freeze([
   ...RELIABILITY_PINNED_MIGRATIONS,
@@ -119,7 +124,7 @@ export function evolutionConfirmTarget(through) {
 }
 function targetIndex(through) {
   guard(
-    typeof through === 'string' && /^(000[7-9]|001[0-9]|002[0-3])$/.test(through),
+    typeof through === 'string' && /^(000[7-9]|001[0-9]|002[0-4])$/.test(through),
     'explicit_evolution_prefix_required',
   );
   return Number(through);
@@ -388,6 +393,78 @@ export const MEMBER_ATTRIBUTES_CATALOG = Object.freeze({
     ].map(item => Object.freeze(item)),
   ),
 });
+/**
+ * 0024 (F2, priority source and requester snapshot): only ALTER TABLE on tickets and ticketSlaOutcomes, and only these
+ * seven `ADD COLUMN` and three `ADD CONSTRAINT … CHECK … NOT VALID`, each with its reviewed text (`statement`, compared
+ * token by token: another type, default, nullability, inline REFERENCES or CHECK list is another statement). No table,
+ * index or foreign key. `definition` is pg_get_constraintdef(oid,true) on PostgreSQL 17 and the columns are what
+ * format_type and pg_get_expr report; both are verified right after migrating and in every later audit. The CHECKs
+ * stay NOT VALID (every existing row holds by construction: 'default' and NULL); validating them later needs its own
+ * reviewed migration and a change here.
+ */
+const PRIORITIES = "ARRAY['low'::text, 'normal'::text, 'high'::text, 'urgent'::text]";
+export const TICKET_PRIORITY_SOURCE_CATALOG = Object.freeze({
+  createdTables: Object.freeze([]),
+  /** While 0024 applies, no constraint or index outside this catalog may appear on these tables. */
+  guardedTables: Object.freeze(['tickets', 'ticketSlaOutcomes']),
+  columns: Object.freeze(
+    [
+      {
+        table: 'tickets',
+        column_name: 'prioritySource',
+        statement: `ADD COLUMN "prioritySource" text NOT NULL DEFAULT 'default'`,
+        data_type: 'text',
+        not_null: true,
+        column_default: "'default'::text",
+      },
+      ...['requesterTier', 'requesterJobTitle', 'requesterAreaId', 'requesterAreaName'].map(name => ({
+        table: 'tickets',
+        column_name: name,
+        statement: `ADD COLUMN "${name}" text`,
+        data_type: 'text',
+        not_null: false,
+        column_default: null,
+      })),
+      ...['initialPriority', 'finalPriority'].map(name => ({
+        table: 'ticketSlaOutcomes',
+        column_name: name,
+        statement: `ADD COLUMN "${name}" text`,
+        data_type: 'text',
+        not_null: false,
+        column_default: null,
+      })),
+    ].map(item => Object.freeze(item)),
+  ),
+  constraints: Object.freeze(
+    [
+      {
+        table: 'tickets',
+        name: 'tickets_priority_source',
+        type: 'c',
+        validated: false,
+        statement: `ADD CONSTRAINT tickets_priority_source CHECK ("prioritySource" IN ('default','tier','manual')) NOT VALID`,
+        definition: `CHECK ("prioritySource" = ANY (ARRAY['default'::text, 'tier'::text, 'manual'::text])) NOT VALID`,
+      },
+      {
+        table: 'tickets',
+        name: 'tickets_requester_tier',
+        type: 'c',
+        validated: false,
+        statement: `ADD CONSTRAINT tickets_requester_tier CHECK ("requesterTier" IN ('low','normal','high')) NOT VALID`,
+        definition: `CHECK ("requesterTier" = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text])) NOT VALID`,
+      },
+      {
+        table: 'ticketSlaOutcomes',
+        name: 'ticket_sla_outcomes_priorities',
+        type: 'c',
+        validated: false,
+        statement: `ADD CONSTRAINT ticket_sla_outcomes_priorities CHECK ("initialPriority" IN ('low','normal','high','urgent') AND "finalPriority" IN ('low','normal','high','urgent')) NOT VALID`,
+        definition: `CHECK (("initialPriority" = ANY (${PRIORITIES})) AND ("finalPriority" = ANY (${PRIORITIES}))) NOT VALID`,
+      },
+    ].map(item => Object.freeze(item)),
+  ),
+  indexes: Object.freeze([]),
+});
 function columnDefinition(input) {
   const name = identifier(input[0]),
     kind = input[1]?.value;
@@ -444,6 +521,8 @@ const SAFE_DEFAULTS = {
   workspaceProfiles: { state: 'draft', mailEnabled: false, inboundEnabled: false },
   /** 0023: every existing person keeps the normal category. */
   members: { userTier: 'normal' },
+  /** 0024: every existing ticket keeps the plain default priority source (no derivation, no manual mark). */
+  tickets: { prioritySource: 'default' },
 };
 function safeDefaults(table, columns) {
   for (const [name, value] of Object.entries(SAFE_DEFAULTS[table] || {})) {
@@ -453,20 +532,54 @@ function safeDefaults(table, columns) {
   }
 }
 
+/**
+ * 0024: one part of `ALTER TABLE tickets|"ticketSlaOutcomes"`. Only a reviewed column (exact text, once) or a reviewed
+ * CHECK NOT VALID (exact text, on its table, once). Anything else (VALIDATE, ALTER COLUMN, another table) is refused.
+ */
+function reviewedTicketAlteration(catalog, table, part, plan) {
+  if (word(part[0], 'add') && word(part[1], 'column')) {
+    const reviewed = catalog.columns.find(
+      item => item.table === table && canonical(item.statement) === canonical(part),
+    );
+    guard(
+      reviewed && !plan.additions.some(item => item.table === table && item.column_name === reviewed.column_name),
+      'unexpected_evolution_column',
+    );
+    const definition = columnDefinition(part.slice(2));
+    guard(
+      ['column_name', 'data_type', 'not_null', 'column_default'].every(key => definition[key] === reviewed[key]),
+      'unexpected_evolution_column',
+    );
+    guard(!definition.not_null || definition.column_default !== null, 'unsafe_nonnullable_evolution_addition');
+    safeDefaults(table, [definition]);
+    plan.additions.push({ table, ...definition });
+    return;
+  }
+  guard(word(part[0], 'add') && word(part[1], 'constraint'), 'unsupported_evolution_ddl');
+  const reviewed = catalog.constraints.find(
+    item => item.table === table && item.statement && canonical(item.statement) === canonical(part),
+  );
+  guard(
+    reviewed && !plan.constraints.some(item => item.table === table && item.name === reviewed.name),
+    'unexpected_ticket_constraint',
+  );
+  plan.constraints.push({ table, name: reviewed.name });
+}
+
 /** Reviewed hash validation is also mandatory. This additional grammar rejects data writes and destructive DDL. */
 export function analyzeEvolutionSql(index, sql) {
   guard(
-    Number.isInteger(index) && index >= 7 && index <= 23 && typeof sql === 'string' && !sql.includes('\0'),
+    Number.isInteger(index) && index >= 7 && index <= 24 && typeof sql === 'string' && !sql.includes('\0'),
     'invalid_evolution_sql',
   );
-  const catalog = index === 23 ? MEMBER_ATTRIBUTES_CATALOG : null;
+  const catalog = index === 23 ? MEMBER_ATTRIBUTES_CATALOG : index === 24 ? TICKET_PRIORITY_SOURCE_CATALOG : null;
   const plan = {
     tables: [],
     additions: [],
     indexes: [],
-    /** Constraints added with ALTER TABLE … ADD CONSTRAINT outside the reviewed replacements (only 0023). */
+    /** Constraints added with ALTER TABLE … ADD CONSTRAINT outside the reviewed replacements (0023 and 0024). */
     constraints: [],
-    /** The exact catalog the migration must leave (only 0023). */
+    /** The exact catalog the migration must leave (0023 and 0024). */
     catalog,
     replacesPushEndpoint: false,
     replacesAttachmentKind: false,
@@ -518,7 +631,8 @@ export function analyzeEvolutionSql(index, sql) {
       }
       const parts = groups(statement.slice(3));
       for (const part of parts) {
-        if (word(part[0], 'add') && word(part[1], 'column')) {
+        if (catalog?.columns) reviewedTicketAlteration(catalog, table, part, plan);
+        else if (word(part[0], 'add') && word(part[1], 'column')) {
           const definition = columnDefinition(part.slice(2));
           guard(!definition.not_null || definition.column_default !== null, 'unsafe_nonnullable_evolution_addition');
           safeDefaults(table, [definition]);
@@ -643,9 +757,20 @@ function completeReviewedCatalog(plan) {
       same(
         plan.constraints.map(item => item.name),
         plan.catalog.constraints.filter(item => item.statement).map(item => item.name),
-      ),
+      ) &&
+      (!plan.catalog.columns ||
+        same(
+          plan.additions.map(item => `${item.table}.${item.column_name}`),
+          plan.catalog.columns.map(item => `${item.table}.${item.column_name}`),
+        )),
     'reviewed_catalog_mismatch',
   );
+}
+/** The grammar of one whole reviewed file: each statement admitted and, for 0023 and 0024, the complete catalog. */
+export function analyzeReviewedEvolutionFile(index, sql) {
+  const plan = analyzeEvolutionSql(index, sql);
+  if (plan.catalog) completeReviewedCatalog(plan);
+  return plan;
 }
 function checkedArtifacts(source, through) {
   const index = targetIndex(through);
@@ -696,8 +821,7 @@ function checkedArtifacts(source, through) {
     );
     const content = Buffer.from(file.content);
     guard(sha256(content) === pinned.hash, 'migration_source_hash_mismatch');
-    const plan = i < 7 ? undefined : analyzeEvolutionSql(i, content.toString('utf8'));
-    if (plan?.catalog) completeReviewedCatalog(plan);
+    const plan = i < 7 ? undefined : analyzeReviewedEvolutionFile(i, content.toString('utf8'));
     return { ...pinned, content, ...(plan ? { plan } : {}) };
   });
   return {
@@ -844,7 +968,7 @@ function verifyConstraints(before, after, pending) {
 const constraintKey = row => `${row.table_name}:${row.constraint_name}`;
 const reviewedCatalogs = files => files.map(file => file.plan.catalog).filter(Boolean);
 /**
- * 0023 applied (right after migrating, and in every later audit or write mode): each reviewed constraint and index
+ * 0023 and 0024 applied (right after migrating, and in every later audit or write mode): each reviewed constraint and index
  * exists with its exact definition, NOT VALID ones are still not validated, and a table the migration created has
  * exactly its reviewed constraints and indexes. PostgreSQL 18 also lists NOT NULL as constraints (contype n): those are
  * columns, already checked as such.
@@ -888,7 +1012,22 @@ function verifyReviewedCatalog(constraintRows, indexRows, files) {
     }
   }
 }
-/** 0023 pending: none of its reviewed names exists yet (a hand-made object would make the journal lie). */
+/**
+ * 0024 applied (right after migrating, and in every later audit or write mode): each reviewed column exists with the
+ * literal type, nullability and default of the catalog, not only what the pinned file parses to.
+ */
+function verifyReviewedColumns(tables, files) {
+  for (const catalog of reviewedCatalogs(files))
+    for (const expected of catalog.columns ?? [])
+      guard(
+        checkColumn(
+          tables.get(expected.table)?.find(item => item.column_name === expected.column_name),
+          expected,
+        ),
+        'evolution_added_column_schema_mismatch',
+      );
+}
+/** 0023 and 0024 pending: none of their reviewed names exists yet (a hand-made object would make the journal lie). */
 function verifyPendingCatalog(constraintRows, indexRows, pending) {
   for (const catalog of reviewedCatalogs(pending))
     guard(
@@ -898,7 +1037,7 @@ function verifyPendingCatalog(constraintRows, indexRows, pending) {
       'partial_evolution_schema_without_journal',
     );
 }
-/** 0023 just applied: on its guarded tables, every new constraint or index is one of the reviewed catalog. */
+/** 0023 or 0024 just applied: on its guarded tables, every new constraint or index is one of the reviewed catalog. */
 function verifyOnlyReviewedObjects(before, after, beforeIndexes, afterIndexes, pending) {
   for (const catalog of reviewedCatalogs(pending)) {
     const existing = new Set(before.map(constraintKey)),
@@ -1140,6 +1279,7 @@ export async function runEvolutionMigrationOperator(client, { mode = 'audit', th
       );
     verifyAppliedIndexes(beforeIndexes, source, count);
     verifyReviewedCatalog(beforeConstraints, beforeIndexes, source.files.slice(7, count));
+    verifyReviewedColumns(beforeColumns, source.files.slice(7, count));
     verifyPendingCatalog(beforeConstraints, beforeIndexes, source.files.slice(Math.max(7, count)));
     const before = await fingerprints(client, beforeColumns),
       pending = source.files.slice(Math.max(7, count));
@@ -1192,6 +1332,7 @@ export async function runEvolutionMigrationOperator(client, { mode = 'audit', th
     verifyIndexes(beforeIndexes, afterIndexes, pending);
     verifyConstraints(beforeConstraints, afterConstraints, pending);
     verifyReviewedCatalog(afterConstraints, afterIndexes, pending);
+    verifyReviewedColumns(afterColumns, pending);
     verifyOnlyReviewedObjects(beforeConstraints, afterConstraints, beforeIndexes, afterIndexes, pending);
     guard(
       JSON.stringify(await fingerprints(client, beforeColumns)) === JSON.stringify(before),

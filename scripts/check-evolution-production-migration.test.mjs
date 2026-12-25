@@ -9,6 +9,8 @@ import {
   EVOLUTION_PINNED_MIGRATIONS,
   REVIEWED_EVOLUTION_MIGRATIONS,
   MEMBER_ATTRIBUTES_CATALOG,
+  TICKET_PRIORITY_SOURCE_CATALOG,
+  analyzeReviewedEvolutionFile,
   evolutionConfirmTarget,
   validateEvolutionCliArguments,
   validateEvolutionProductionTargets,
@@ -48,8 +50,8 @@ const column = (table, name, position, type = 'text', notNull = true, defaultVal
   generated: '',
   collation: type === 'text' ? '100' : '0',
 });
-/** Every reviewed artifact, 0000 to 0023, already checked against its pinned hash. */
-const latest = await loadEvolutionMigrationArtifacts('0023');
+/** Every reviewed artifact, 0000 to 0024, already checked against its pinned hash. */
+const latest = await loadEvolutionMigrationArtifacts('0024');
 const constraintRow = item => ({
   table_name: item.table,
   constraint_name: item.name,
@@ -89,12 +91,20 @@ function evolve(state, applied) {
       );
       for (const row of table.rows) row[field.column_name] = field.defaultValue;
     }
-    for (const index of file.plan.indexes.filter(index => index.name !== 'push_subscription_endpoint'))
+    const catalog = file.plan.catalog;
+    for (const index of file.plan.indexes.filter(
+      index => index.name !== 'push_subscription_endpoint' && !catalog?.indexes.some(item => item.name === index.name),
+    ))
       state.indexes.push({
         indexname: index.name,
         tablename: index.table,
         indexdef: `CREATE INDEX ${index.name} ON public.${index.table} USING btree (id)`,
       });
+    // 0023 and on: an applied migration left its whole reviewed catalog, exactly as PostgreSQL reports it.
+    if (catalog) {
+      state.constraints.push(...catalog.constraints.map(constraintRow));
+      state.indexes.push(...catalog.indexes.map(indexRow));
+    }
   }
   // The three reviewed replacements (0009, 0013, 0018), as they stand after being applied.
   state.indexes[0].indexdef =
@@ -223,8 +233,15 @@ class FixtureClient {
         ),
       },
     };
+    // 0004 created ticketSlaOutcomes (before this operator); 0024 is the first reviewed evolution that changes it.
+    if (options.withOutcomes ?? options.applied >= 24)
+      this.state.tables.ticketSlaOutcomes = fixture(
+        'ticketSlaOutcomes',
+        ['id', 'ticketId', 'resolvedAt'],
+        [{ id: 'fictional-outcome', ticketId: '6', resolvedAt: '2026-11-05T16:00:00.000Z' }],
+      );
     if (options.applied) evolve(this.state, options.applied);
-    this.options.journalAfter ??= options.applied ? 24 : 8;
+    this.options.journalAfter ??= options.applied ? Math.max(24, options.applied + 1) : 8;
     this.initial = clone(this.state);
   }
   /** The reviewed file a statement handed over by the migrator comes from (0007 for the base fixture). */
@@ -460,13 +477,17 @@ test('evolution requires a single explicit reviewed prefix, exact confirmation a
     mode: 'audit',
     through: '0023',
   });
+  assert.deepEqual(validateEvolutionCliArguments(['--audit', '--through=0024'], {}), {
+    mode: 'audit',
+    through: '0024',
+  });
   for (const args of [
     [],
     ['--audit'],
     ['--apply', '--audit'],
     ['--apply', '--through=0007', 'secret'],
     ['--audit', '--through=0006'],
-    ['--audit', '--through=0024'],
+    ['--audit', '--through=0025'],
     ['--audit', '--through=7'],
     ['--audit', '--through=0007,0009'],
     ['--audit', '--through=0007;SELECT 1'],
@@ -1368,12 +1389,11 @@ const memberConstraint = (state, name) =>
   state.constraints.find(row => row.table_name === 'members' && row.constraint_name === name);
 
 test('0023 is pinned to its reviewed hash and journal date, after 0022', async t => {
-  assert.equal(latest.files.length, 24);
   const last = latest.files[23];
   assert.equal(last.tag, '0023_member_attributes');
   assert.equal(last.when, 1793912016000);
-  assert.equal(hash(last.content), REVIEWED_EVOLUTION_MIGRATIONS.at(-1).hash);
-  assert.equal(REVIEWED_EVOLUTION_MIGRATIONS.at(-1).tag, '0023_member_attributes');
+  assert.equal(hash(last.content), REVIEWED_EVOLUTION_MIGRATIONS[16].hash);
+  assert.equal(REVIEWED_EVOLUTION_MIGRATIONS[16].tag, '0023_member_attributes');
   // One changed byte, or one more statement, in 0023 stops before any database query.
   for (const change of [
     content => Buffer.from(content.toString('utf8').replace("'high'", "'vip'")),
@@ -1896,6 +1916,616 @@ test('0023 partial schema: a reviewed constraint or index name that already exis
       change(client.state);
       const before = clone(client.state);
       await rejects0023(client, { mode }, 'partial_evolution_schema_without_journal');
+      assert.equal(
+        client.queries.some(({ sql }) => /^\s*(CREATE|ALTER|INSERT|SAVEPOINT)\b/i.test(sql)),
+        false,
+      );
+      assert.deepEqual(client.state, before);
+    }
+  }
+});
+
+test('every mode sets lock_timeout=3s right after BEGIN, the migrator runs inside that one transaction, nothing resets it', async () => {
+  for (const [applied, target] of [
+    [undefined, through],
+    [24, '0024'],
+  ])
+    for (const mode of ['audit', 'dry-run', 'apply']) {
+      const client = new FixtureClient(applied ? { applied } : {});
+      await runEvolutionMigrationOperator(client, { mode, through: target });
+      const sqls = client.queries.map(({ sql }) => sql.trim()),
+        label = `${mode} --through=${target}`;
+      // BEGIN, then the timeouts, before any catalog read, advisory lock, LOCK TABLE or DDL.
+      assert.match(sqls[0], /^BEGIN ISOLATION LEVEL /, label);
+      assert.match(
+        sqls[1],
+        /^SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='45s'; SET LOCAL idle_in_transaction_session_timeout='60s';/,
+        label,
+      );
+      // No other statement changes or resets a timeout, and SET LOCAL ends with the transaction (no session SET).
+      assert.equal(
+        sqls.slice(2).some(sql => /lock_timeout|statement_timeout|\bRESET\b|^SET (?!LOCAL )/i.test(sql)),
+        false,
+        label,
+      );
+      // One outer transaction: the migrator's BEGIN/COMMIT become a savepoint, so its DDL inherits the lock_timeout.
+      assert.equal(sqls.filter(sql => /^(BEGIN|START TRANSACTION)\b/i.test(sql)).length, 1, label);
+      assert.equal(sqls.filter(sql => /^(COMMIT|ROLLBACK)$/.test(sql)).length, 1, label);
+      const ddl = sqls.findIndex(sql =>
+        /^(?:--[^\n]*\n\s*)*(ALTER|CREATE) (TABLE|UNIQUE INDEX|INDEX) (?!IF NOT EXISTS)/.test(sql),
+      );
+      if (mode === 'audit') assert.equal(ddl, -1, label);
+      else {
+        assert.ok(ddl > sqls.findIndex(sql => sql.startsWith('LOCK TABLE public.')), label);
+        assert.ok(
+          sqls.slice(1, ddl).every(sql => !/^(COMMIT|ROLLBACK)$/.test(sql)),
+          label,
+        );
+      }
+    }
+});
+
+const sql0024 = latest.files[24].content.toString('utf8');
+const rejects0024 = async (client, options, code) => {
+  await assert.rejects(
+    runEvolutionMigrationOperator(client, { through: '0024', ...options }),
+    error => error.operatorCode === code,
+    code,
+  );
+};
+/** A database where 0024 has just been applied through the operator, on the fixture. */
+async function applied0024() {
+  const client = new FixtureClient({ applied: 24 });
+  assert.equal((await runEvolutionMigrationOperator(client, { mode: 'apply', through: '0024' })).migration, 'applied');
+  return client;
+}
+const ticketConstraint = (state, name) =>
+  state.constraints.find(
+    row => ['tickets', 'ticketSlaOutcomes'].includes(row.table_name) && row.constraint_name === name,
+  );
+const ticketColumn = (state, table, name) => state.tables[table].columns.find(row => row.column_name === name);
+/** As pg_get_constraintdef(oid, true) shows them on PostgreSQL 17 (the AND keeps its operands in parentheses). */
+const PRIORITY_DEFINITIONS = {
+  tickets_priority_source: `CHECK ("prioritySource" = ANY (ARRAY['default'::text, 'tier'::text, 'manual'::text])) NOT VALID`,
+  tickets_requester_tier: `CHECK ("requesterTier" = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text])) NOT VALID`,
+  ticket_sla_outcomes_priorities: `CHECK (("initialPriority" = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text, 'urgent'::text])) AND ("finalPriority" = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text, 'urgent'::text]))) NOT VALID`,
+};
+const statement0024 = {
+  ticketColumns: `ALTER TABLE tickets ADD COLUMN "prioritySource" text NOT NULL DEFAULT 'default', ADD COLUMN "requesterTier" text, ADD COLUMN "requesterJobTitle" text, ADD COLUMN "requesterAreaId" text, ADD COLUMN "requesterAreaName" text;`,
+  source: `ALTER TABLE tickets ADD CONSTRAINT tickets_priority_source CHECK ("prioritySource" IN ('default','tier','manual')) NOT VALID;`,
+  tier: `ALTER TABLE tickets ADD CONSTRAINT tickets_requester_tier CHECK ("requesterTier" IN ('low','normal','high')) NOT VALID;`,
+  outcomeColumns: 'ALTER TABLE "ticketSlaOutcomes" ADD COLUMN "initialPriority" text, ADD COLUMN "finalPriority" text;',
+  priorities: `ALTER TABLE "ticketSlaOutcomes" ADD CONSTRAINT ticket_sla_outcomes_priorities CHECK ("initialPriority" IN ('low','normal','high','urgent') AND "finalPriority" IN ('low','normal','high','urgent')) NOT VALID;`,
+};
+
+test('0024 is pinned to its reviewed hash and journal date, after 0023: one changed byte stops before any query', async t => {
+  assert.equal(latest.files.length, 25);
+  const last = latest.files[24];
+  assert.deepEqual([last.tag, last.when], ['0024_ticket_priority_source', 1793912017000]);
+  assert.equal(hash(last.content), '2f03d27c3f26fb0f815fec58e36eced462f3992d95a6265eb7b56eae1e155b4a');
+  assert.deepEqual(REVIEWED_EVOLUTION_MIGRATIONS.at(-1), {
+    tag: '0024_ticket_priority_source',
+    when: 1793912017000,
+    hash: '2f03d27c3f26fb0f815fec58e36eced462f3992d95a6265eb7b56eae1e155b4a',
+  });
+  for (const change of [
+    content => Buffer.from(content.toString('utf8').replace("'manual'", "'forced'")),
+    content => Buffer.concat([content, Buffer.from('\n')]),
+    content => Buffer.from(content.toString('utf8').replace(' NOT VALID;', ';')),
+  ]) {
+    const directory = await artifactFolder(
+      t,
+      artifacts => {
+        artifacts.files[24].content = change(artifacts.files[24].content);
+      },
+      () => loadEvolutionMigrationArtifacts('0024'),
+    );
+    await assert.rejects(
+      loadEvolutionMigrationArtifacts('0024', directory),
+      error => error.operatorCode === 'migration_source_hash_mismatch',
+    );
+  }
+  // Tampered in memory, even with a hash field that matches the tampered bytes: the pin decides, before any query.
+  for (const rehash of [false, true]) {
+    const tampered = await loadEvolutionMigrationArtifacts('0024'),
+      untouched = new FixtureClient({ applied: 24 });
+    tampered.files[24].content = Buffer.from(sql0024.replace("'urgent')) NOT VALID;", "'urgent'));"));
+    if (rehash) tampered.files[24].hash = hash(tampered.files[24].content);
+    await assert.rejects(
+      runEvolutionMigrationOperator(untouched, { mode: 'apply', through: '0024', artifacts: tampered }),
+      error => error.operatorCode === 'migration_source_hash_mismatch',
+    );
+    assert.equal(untouched.queries.length, 0);
+  }
+  // 0023 alone is still a valid target and does not read 0024.
+  assert.equal((await loadEvolutionMigrationArtifacts('0023')).files.length, 24);
+});
+
+test('0024 grammar: five ticket columns, two outcome columns and exactly three NOT VALID CHECKs, nothing else', () => {
+  const plan = analyzeEvolutionSql(24, sql0024),
+    nullable = table => column_name => ({
+      table,
+      column_name,
+      data_type: 'text',
+      not_null: false,
+      column_default: null,
+      defaultValue: null,
+    });
+  assert.deepEqual(plan.tables, []);
+  assert.deepEqual(plan.indexes, []);
+  assert.deepEqual(plan.additions, [
+    {
+      table: 'tickets',
+      column_name: 'prioritySource',
+      data_type: 'text',
+      not_null: true,
+      column_default: "'default'::text",
+      defaultValue: 'default',
+    },
+    ...['requesterTier', 'requesterJobTitle', 'requesterAreaId', 'requesterAreaName'].map(nullable('tickets')),
+    ...['initialPriority', 'finalPriority'].map(nullable('ticketSlaOutcomes')),
+  ]);
+  assert.deepEqual(plan.constraints, [
+    { table: 'tickets', name: 'tickets_priority_source' },
+    { table: 'tickets', name: 'tickets_requester_tier' },
+    { table: 'ticketSlaOutcomes', name: 'ticket_sla_outcomes_priorities' },
+  ]);
+  assert.equal(plan.catalog, TICKET_PRIORITY_SOURCE_CATALOG);
+  assert.equal(plan.replacesPushEndpoint || plan.replacesAttachmentKind || plan.replacesAuditAction, false);
+  // The whole file creates the whole catalog.
+  assert.equal(analyzeReviewedEvolutionFile(24, sql0024).catalog, TICKET_PRIORITY_SOURCE_CATALOG);
+  // The reviewed catalog, literally: three NOT VALID CHECKs, seven columns, no index, no new table.
+  const catalog = TICKET_PRIORITY_SOURCE_CATALOG;
+  assert.deepEqual(
+    catalog.constraints.map(item => [item.table, item.name, item.type, item.validated, item.definition]),
+    [
+      ['tickets', 'tickets_priority_source', 'c', false, PRIORITY_DEFINITIONS.tickets_priority_source],
+      ['tickets', 'tickets_requester_tier', 'c', false, PRIORITY_DEFINITIONS.tickets_requester_tier],
+      [
+        'ticketSlaOutcomes',
+        'ticket_sla_outcomes_priorities',
+        'c',
+        false,
+        PRIORITY_DEFINITIONS.ticket_sla_outcomes_priorities,
+      ],
+    ],
+  );
+  assert.deepEqual(
+    catalog.columns.map(item => [item.table, item.column_name, item.data_type, item.not_null, item.column_default]),
+    [
+      ['tickets', 'prioritySource', 'text', true, "'default'::text"],
+      ['tickets', 'requesterTier', 'text', false, null],
+      ['tickets', 'requesterJobTitle', 'text', false, null],
+      ['tickets', 'requesterAreaId', 'text', false, null],
+      ['tickets', 'requesterAreaName', 'text', false, null],
+      ['ticketSlaOutcomes', 'initialPriority', 'text', false, null],
+      ['ticketSlaOutcomes', 'finalPriority', 'text', false, null],
+    ],
+  );
+  assert.deepEqual([catalog.createdTables, catalog.indexes], [[], []]);
+  assert.deepEqual(catalog.guardedTables, ['tickets', 'ticketSlaOutcomes']);
+  for (const value of [catalog, catalog.columns, catalog.constraints, catalog.columns[0], catalog.constraints[2]])
+    assert.ok(Object.isFrozen(value));
+});
+
+test('0024 grammar refuses another CHECK list, a CHECK without NOT VALID, VALIDATE, an FK, another column type or default', () => {
+  const { ticketColumns, source, tier, outcomeColumns, priorities } = statement0024;
+  for (const statement of Object.values(statement0024)) assert.ok(sql0024.includes(statement), statement);
+  const cases = [
+    // A CHECK with another list of values, or OR instead of AND.
+    [sql0024.replace(source, source.replace("'manual')", "'manual','forced')")), 'unexpected_ticket_constraint'],
+    [
+      sql0024.replace(source, source.replace("('default','tier','manual')", "('tier','manual')")),
+      'unexpected_ticket_constraint',
+    ],
+    [sql0024.replace(tier, tier.replace("'high')", "'high','vip')")), 'unexpected_ticket_constraint'],
+    [
+      sql0024.replace(priorities, priorities.replace("'high','urgent') AND", "'high') AND")),
+      'unexpected_ticket_constraint',
+    ],
+    [sql0024.replace(priorities, priorities.replace(' AND ', ' OR ')), 'unexpected_ticket_constraint'],
+    // A CHECK without NOT VALID (it would scan the large tables under ACCESS EXCLUSIVE).
+    [sql0024.replace(source, source.replace(' NOT VALID;', ';')), 'unexpected_ticket_constraint'],
+    [sql0024.replace(tier, tier.replace(' NOT VALID;', ';')), 'unexpected_ticket_constraint'],
+    [sql0024.replace(priorities, priorities.replace(' NOT VALID;', ';')), 'unexpected_ticket_constraint'],
+    // Another name, another table, the same constraint twice.
+    [sql0024.replace(tier, tier.replace('tickets_requester_tier', 'tickets_tier')), 'unexpected_ticket_constraint'],
+    [
+      `${sql0024}\n${tier.replace('ALTER TABLE tickets', 'ALTER TABLE "ticketSlaOutcomes"')}`,
+      'unexpected_ticket_constraint',
+    ],
+    [`${sql0024}\n${tier.replace('ALTER TABLE tickets', 'ALTER TABLE members')}`, 'unexpected_ticket_constraint'],
+    [`${sql0024}\n${source}`, 'unexpected_ticket_constraint'],
+    // A foreign key: as a constraint, or inline in the column definition.
+    [
+      `${sql0024}\nALTER TABLE tickets ADD CONSTRAINT tickets_requester_area FOREIGN KEY ("requesterAreaId") REFERENCES "memberAreas" (id) NOT VALID;`,
+      'unexpected_ticket_constraint',
+    ],
+    [
+      sql0024.replace(
+        'ADD COLUMN "requesterAreaId" text,',
+        'ADD COLUMN "requesterAreaId" text REFERENCES "memberAreas" (id),',
+      ),
+      'unexpected_evolution_column',
+    ],
+    // An unexpected VALIDATE.
+    [`${sql0024}\nALTER TABLE tickets VALIDATE CONSTRAINT tickets_priority_source;`, 'unsupported_evolution_ddl'],
+    [
+      `${sql0024}\nALTER TABLE "ticketSlaOutcomes" VALIDATE CONSTRAINT ticket_sla_outcomes_priorities;`,
+      'unsupported_evolution_ddl',
+    ],
+    // A column with another type, another default, another nullability; another column; a column elsewhere; twice.
+    [
+      sql0024.replace('ADD COLUMN "requesterAreaId" text,', 'ADD COLUMN "requesterAreaId" integer,'),
+      'unexpected_evolution_column',
+    ],
+    [
+      sql0024.replace('ADD COLUMN "finalPriority" text;', 'ADD COLUMN "finalPriority" boolean;'),
+      'unexpected_evolution_column',
+    ],
+    [sql0024.replace("DEFAULT 'default'", "DEFAULT 'tier'"), 'unexpected_evolution_column'],
+    [sql0024.replace("NOT NULL DEFAULT 'default'", "DEFAULT 'default'"), 'unexpected_evolution_column'],
+    [
+      sql0024.replace('ADD COLUMN "requesterTier" text,', `ADD COLUMN "requesterTier" text DEFAULT 'normal',`),
+      'unexpected_evolution_column',
+    ],
+    [
+      sql0024.replace(
+        'ADD COLUMN "initialPriority" text,',
+        `ADD COLUMN "initialPriority" text NOT NULL DEFAULT 'normal',`,
+      ),
+      'unexpected_evolution_column',
+    ],
+    [
+      sql0024.replace(
+        'ADD COLUMN "requesterAreaName" text;',
+        'ADD COLUMN "requesterAreaName" text, ADD COLUMN "requesterPhone" text;',
+      ),
+      'unexpected_evolution_column',
+    ],
+    [`${sql0024}\nALTER TABLE members ADD COLUMN "ticketTier" text;`, 'unexpected_evolution_column'],
+    [sql0024.replace(outcomeColumns, `${outcomeColumns}\n${outcomeColumns}`), 'unexpected_evolution_column'],
+    // An index, a table, ALTER COLUMN, DROP or data.
+    [
+      `${sql0024}\nCREATE INDEX tickets_priority_source_idx ON tickets ("prioritySource");`,
+      'unexpected_evolution_index',
+    ],
+    [`${sql0024}\nCREATE TABLE "ticketPriorities" (id text PRIMARY KEY);`, 'unsupported_evolution_ddl'],
+    [`${sql0024}\nALTER TABLE tickets ALTER COLUMN "prioritySource" SET DEFAULT 'tier';`, 'unsupported_evolution_ddl'],
+    [`${sql0024}\nALTER TABLE tickets DROP CONSTRAINT tickets_priority_source;`, 'destructive_evolution_ddl'],
+    [`${sql0024}\nUPDATE tickets SET "prioritySource" = 'tier';`, 'unsupported_evolution_ddl'],
+  ];
+  for (const [statement, code] of cases)
+    assert.throws(
+      () => analyzeEvolutionSql(24, statement),
+      error => error.operatorCode === code,
+      `${code}: ${statement.slice(-200)}`,
+    );
+  // Each statement alone is reviewed grammar, but the file must create the whole catalog.
+  for (const partial of [
+    sql0024.replace(ticketColumns, ticketColumns.replace(', ADD COLUMN "requesterAreaName" text;', ';')),
+    sql0024.replace(tier, ''),
+    sql0024.replace(priorities, ''),
+  ]) {
+    assert.equal(analyzeEvolutionSql(24, partial).catalog, TICKET_PRIORITY_SOURCE_CATALOG);
+    assert.throws(
+      () => analyzeReviewedEvolutionFile(24, partial),
+      error => error.operatorCode === 'reviewed_catalog_mismatch',
+    );
+  }
+  // Only 0024 may add these constraints; 0024 is not valid under another index, and there is no index 25 yet.
+  for (const index of [9, 18, 22, 23, 25])
+    assert.throws(() => analyzeEvolutionSql(index, sql0024), MigrationOperatorError);
+  assert.throws(() => analyzeEvolutionSql(24, latest.files[23].content.toString('utf8')), MigrationOperatorError);
+});
+
+test('0024 from 0023: audit shows it pending, dry-run leaves nothing, apply adds exactly the reviewed catalog', async () => {
+  const client = new FixtureClient({ applied: 24 });
+  const audit = await runEvolutionMigrationOperator(client, { through: '0024' });
+  assert.deepEqual([audit.migration, audit.pendingMigrations], ['pending', ['0024_ticket_priority_source']]);
+  const dry = await runEvolutionMigrationOperator(client, { mode: 'dry-run', through: '0024' });
+  assert.equal(dry.migration, 'would_apply');
+  assert.deepEqual(client.state, client.initial);
+  const report = await runEvolutionMigrationOperator(client, { mode: 'apply', through: '0024' });
+  assert.deepEqual(
+    [report.migration, report.committed, report.appliedMigrations],
+    ['applied', true, ['0024_ticket_priority_source']],
+  );
+  // No backfill: every existing ticket is 'default' without snapshots, every existing outcome without priorities.
+  assert.deepEqual(report.newState, [
+    { subject: 'ticketSlaOutcomes.finalPriority', invalid: '0' },
+    { subject: 'ticketSlaOutcomes.initialPriority', invalid: '0' },
+    { subject: 'tickets.prioritySource', invalid: '0' },
+    { subject: 'tickets.requesterAreaId', invalid: '0' },
+    { subject: 'tickets.requesterAreaName', invalid: '0' },
+    { subject: 'tickets.requesterJobTitle', invalid: '0' },
+    { subject: 'tickets.requesterTier', invalid: '0' },
+  ]);
+  assert.equal(client.state.journal.length, 25);
+  assert.equal(client.state.tables.tickets.rows[0].prioritySource, 'default');
+  assert.equal(client.state.tables.tickets.rows[0].requesterTier, null);
+  assert.equal(client.state.tables.ticketSlaOutcomes.rows[0].initialPriority, null);
+  for (const [name, definition] of Object.entries(PRIORITY_DEFINITIONS)) {
+    const row = ticketConstraint(client.state, name);
+    assert.deepEqual([row.validated, row.definition], [false, definition]);
+  }
+  // The post-apply audit verifies the catalog again, without DDL or commit.
+  client.queries = [];
+  assert.equal(
+    (await runEvolutionMigrationOperator(client, { through: '0024' })).migration,
+    'already_applied_no_changes',
+  );
+  assert.equal(
+    client.queries.some(({ sql }) => /^\s*(CREATE|ALTER|INSERT|UPDATE|DELETE|SAVEPOINT|COMMIT|LOCK)\b/i.test(sql)),
+    false,
+  );
+  // PostgreSQL 18 lists NOT NULL as constraints (contype n): they are columns, already checked as such.
+  client.state.constraints.push({
+    ...constraintRow(TICKET_PRIORITY_SOURCE_CATALOG.constraints[0]),
+    constraint_name: 'tickets_prioritySource_not_null',
+    type: 'n',
+    definition: 'NOT NULL "prioritySource"',
+  });
+  assert.equal(
+    (await runEvolutionMigrationOperator(client, { through: '0024' })).migration,
+    'already_applied_no_changes',
+  );
+  // 0023 as the target refuses a database that already has 0024.
+  await assert.rejects(
+    runEvolutionMigrationOperator(client, { through: '0023' }),
+    error => error.operatorCode === 'unexpected_database_journal_length',
+  );
+});
+
+test('0023 and 0024 together (--through=0024): one transaction; a lock timeout in the last statement leaves nothing', async () => {
+  const options = { applied: 23, withOutcomes: true, journalAfter: 25 };
+  const client = new FixtureClient(options);
+  assert.deepEqual((await runEvolutionMigrationOperator(client, { through: '0024' })).pendingMigrations, [
+    '0023_member_attributes',
+    '0024_ticket_priority_source',
+  ]);
+  const report = await runEvolutionMigrationOperator(client, { mode: 'apply', through: '0024' });
+  assert.deepEqual(report.appliedMigrations, ['0023_member_attributes', '0024_ticket_priority_source']);
+  assert.equal(client.commits, 1);
+  for (const fail of [
+    // The tickets columns and CHECKs already ran: the outcome constraint waits on a reader and times out.
+    sql => /ADD CONSTRAINT ticket_sla_outcomes_priorities/.test(sql),
+    sql => /ALTER TABLE "ticketSlaOutcomes" ADD COLUMN/.test(sql),
+    sql => /ALTER TABLE tickets ADD COLUMN "prioritySource"/.test(sql),
+  ]) {
+    const failing = new FixtureClient({ ...options, fail });
+    await assert.rejects(
+      runEvolutionMigrationOperator(failing, { mode: 'apply', through: '0024' }),
+      error => evolutionFailureReport(error).code === '55P03',
+    );
+    assert.equal(failing.commits, 0);
+    assert.deepEqual(failing.state, failing.initial);
+    assert.equal(failing.state.journal.length, 23);
+    assert.equal(ticketColumn(failing.state, 'tickets', 'prioritySource'), undefined);
+    assert.equal(failing.state.tables.memberAreas, undefined);
+  }
+});
+
+test('post-apply audit detects a missing, validated or changed 0024 CHECK, a column with another type or default, a changed hash', async () => {
+  const validate = name => state => {
+    const row = ticketConstraint(state, name);
+    row.validated = true;
+    row.definition = row.definition.replace(' NOT VALID', '');
+  };
+  const drop = name => state => state.constraints.splice(state.constraints.indexOf(ticketConstraint(state, name)), 1);
+  const cases = [
+    // The constraint is absent after applying.
+    [drop('tickets_priority_source'), 'evolution_constraint_missing'],
+    [drop('tickets_requester_tier'), 'evolution_constraint_missing'],
+    [drop('ticket_sla_outcomes_priorities'), 'evolution_constraint_missing'],
+    // VALIDATE CONSTRAINT by hand, or the same CHECK added again without NOT VALID: convalidated becomes true.
+    [validate('tickets_priority_source'), 'unexpected_evolution_constraint_validation'],
+    [validate('ticket_sla_outcomes_priorities'), 'unexpected_evolution_constraint_validation'],
+    [
+      state => {
+        ticketConstraint(state, 'tickets_requester_tier').definition =
+          PRIORITY_DEFINITIONS.tickets_requester_tier.replace(' NOT VALID', '');
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    // A CHECK with another list, OR instead of AND, deferrable or of another type.
+    [
+      state => {
+        ticketConstraint(state, 'tickets_priority_source').definition =
+          `CHECK ("prioritySource" = ANY (ARRAY['default'::text, 'tier'::text, 'manual'::text, 'forced'::text])) NOT VALID`;
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    [
+      state => {
+        const row = ticketConstraint(state, 'ticket_sla_outcomes_priorities');
+        row.definition = row.definition.replace(' AND ', ' OR ');
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    [
+      state => {
+        ticketConstraint(state, 'tickets_requester_tier').deferrable = true;
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    [
+      state => {
+        ticketConstraint(state, 'tickets_requester_tier').type = 'f';
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    // A column with another default, another type or nullability, or missing.
+    [
+      state => {
+        ticketColumn(state, 'tickets', 'prioritySource').column_default = "'tier'::text";
+      },
+      'evolution_added_column_schema_mismatch',
+    ],
+    [
+      state => {
+        ticketColumn(state, 'tickets', 'requesterTier').column_default = "'normal'::text";
+      },
+      'evolution_added_column_schema_mismatch',
+    ],
+    [
+      state => {
+        ticketColumn(state, 'tickets', 'requesterJobTitle').data_type = 'character varying';
+      },
+      'evolution_added_column_schema_mismatch',
+    ],
+    [
+      state => {
+        ticketColumn(state, 'ticketSlaOutcomes', 'finalPriority').data_type = 'integer';
+      },
+      'evolution_added_column_schema_mismatch',
+    ],
+    [
+      state => {
+        ticketColumn(state, 'ticketSlaOutcomes', 'initialPriority').not_null = true;
+      },
+      'evolution_added_column_schema_mismatch',
+    ],
+    [
+      state => {
+        state.tables.tickets.columns = state.tables.tickets.columns.filter(
+          row => row.column_name !== 'requesterAreaName',
+        );
+      },
+      'evolution_added_column_schema_mismatch',
+    ],
+  ];
+  for (const [change, code] of cases) {
+    const client = await applied0024();
+    change(client.state);
+    await rejects0024(client, {}, code);
+    // The write modes run the same checks before doing anything.
+    client.queries = [];
+    await rejects0024(client, { mode: 'dry-run' }, code);
+    assert.equal(client.commits, 1);
+  }
+  // A changed file after applying: the audit stops before any query.
+  const client = await applied0024(),
+    tampered = await loadEvolutionMigrationArtifacts('0024');
+  tampered.files[24].content = Buffer.from(sql0024.replace("'manual'", "'forced'"));
+  client.queries = [];
+  await assert.rejects(
+    runEvolutionMigrationOperator(client, { through: '0024', artifacts: tampered }),
+    error => error.operatorCode === 'migration_source_hash_mismatch',
+  );
+  assert.equal(client.queries.length, 0);
+});
+
+test('0024 apply: an added FK or index, a VALIDATE, a changed CHECK, column or default, or a backfill aborts before commit', async () => {
+  const fk = (table, column) => state => {
+    state.constraints.push({
+      table_name: table,
+      constraint_name: `${table}_extra_fk`,
+      type: 'f',
+      validated: false,
+      deferrable: false,
+      deferred: false,
+      definition: `FOREIGN KEY ("${column}") REFERENCES "memberAreas"(id) NOT VALID`,
+    });
+  };
+  const cases = [
+    [fk('tickets', 'requesterAreaId'), 'unexpected_evolution_constraint'],
+    [fk('ticketSlaOutcomes', 'ticketId'), 'unexpected_evolution_constraint'],
+    [
+      state => {
+        state.constraints.push({
+          ...ticketConstraint(state, 'tickets_requester_tier'),
+          constraint_name: 'tickets_extra',
+        });
+      },
+      'unexpected_evolution_constraint',
+    ],
+    [
+      state => {
+        state.indexes.push({
+          indexname: 'tickets_priority_source_idx',
+          tablename: 'tickets',
+          indexdef: 'CREATE INDEX tickets_priority_source_idx ON public.tickets USING btree ("prioritySource")',
+        });
+      },
+      'unexpected_evolution_index',
+    ],
+    [
+      state => {
+        state.constraints.splice(state.constraints.indexOf(ticketConstraint(state, 'tickets_requester_tier')), 1);
+      },
+      'evolution_constraint_missing',
+    ],
+    [
+      state => {
+        const row = ticketConstraint(state, 'tickets_priority_source');
+        row.validated = true;
+        row.definition = row.definition.replace(' NOT VALID', '');
+      },
+      'unexpected_evolution_constraint_validation',
+    ],
+    [
+      state => {
+        ticketConstraint(state, 'ticket_sla_outcomes_priorities').definition =
+          `CHECK ("initialPriority" = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text, 'urgent'::text])) NOT VALID`;
+      },
+      'evolution_constraint_definition_mismatch',
+    ],
+    [
+      state => {
+        ticketColumn(state, 'tickets', 'prioritySource').column_default = "'manual'::text";
+      },
+      'evolution_added_column_schema_mismatch',
+    ],
+    [
+      state => {
+        ticketColumn(state, 'tickets', 'requesterAreaId').data_type = 'integer';
+      },
+      'evolution_added_column_schema_mismatch',
+    ],
+    [
+      state => {
+        state.tables.tickets.rows[0].prioritySource = 'tier';
+      },
+      'unexpected_evolution_backfill',
+    ],
+    [
+      state => {
+        state.tables.ticketSlaOutcomes.rows[0].finalPriority = 'high';
+      },
+      'unexpected_evolution_backfill',
+    ],
+  ];
+  for (const [afterMigration, code] of cases) {
+    const client = new FixtureClient({ applied: 24, afterMigration });
+    await rejects0024(client, { mode: 'apply' }, code);
+    assert.equal(client.commits, 0);
+    assert.deepEqual(client.state, client.initial);
+  }
+});
+
+test('0024 partial schema: a reviewed CHECK or column that already exists stops before migrating', async () => {
+  for (const change of [
+    state => {
+      state.constraints.push(constraintRow(TICKET_PRIORITY_SOURCE_CATALOG.constraints[0]));
+    },
+    state => {
+      state.constraints.push({ ...constraintRow(TICKET_PRIORITY_SOURCE_CATALOG.constraints[2]), validated: true });
+    },
+    state => {
+      state.tables.tickets.columns.push(column('tickets', 'prioritySource', state.tables.tickets.columns.length + 1));
+    },
+    state => {
+      state.tables.ticketSlaOutcomes.columns.push(
+        column('ticketSlaOutcomes', 'finalPriority', state.tables.ticketSlaOutcomes.columns.length + 1, 'text', false),
+      );
+    },
+  ]) {
+    for (const mode of ['audit', 'dry-run', 'apply']) {
+      const client = new FixtureClient({ applied: 24 });
+      change(client.state);
+      const before = clone(client.state);
+      await rejects0024(client, { mode }, 'partial_evolution_schema_without_journal');
       assert.equal(
         client.queries.some(({ sql }) => /^\s*(CREATE|ALTER|INSERT|SAVEPOINT)\b/i.test(sql)),
         false,

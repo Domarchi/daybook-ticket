@@ -169,6 +169,13 @@
       "when": 1793912016000,
       "tag": "0023_member_attributes",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1793912017000,
+      "tag": "0024_ticket_priority_source",
+      "breakpoints": true
     }
   ]
 }

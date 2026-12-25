@@ -43,6 +43,8 @@ export const DATABASE_CHECKS = [
   'check-tenant-isolation-database.mjs',
   // Creates and drops its own database daybook_ticket on the same disposable server: the release operator for 0023.
   'check-evolution-0023-database.mjs',
+  // Same, for 0024 (short version: 3,000 tickets; the local rehearsal seeds 40,000).
+  'check-evolution-0024-database.mjs',
 ];
 
 /** True when the script runs against the disposable CI database (and that database is verified). */
