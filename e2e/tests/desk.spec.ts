@@ -3122,7 +3122,7 @@ test.describe('the support desk', () => {
     }
   });
 
-  test('F2: a user with category Alta creates from the portal, the team sees «Por categoría», an agent lowers it to Normal and it reads «Manual»', async ({
+  test('F2: a user with category Alta creates from the portal, the owner and an agent create for her from the form, the team sees «Por categoría», an agent lowers it to Normal and it reads «Manual»', async ({
     page,
     browser,
   }, testInfo) => {
@@ -3138,7 +3138,33 @@ test.describe('the support desk', () => {
       now = new Date().toISOString();
     const capture = (target: Page, name: string, fullPage = false) =>
       target.screenshot({ path: testInfo.outputPath(name), fullPage });
+    const SUBJECT_OWNER = 'Revisar accesos de cierre (owner)',
+      SUBJECT_AGENT = 'Revisar accesos de cierre (agente)';
+    const isTicketPost = (response: { request(): { method(): string }; url(): string }) =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/api/tickets');
+    /** Every key of a JSON answer, at any depth (I-4: requesterTier must not appear at any level for an agent). */
+    const keysDeep = (value: unknown): string[] =>
+      Array.isArray(value)
+        ? value.flatMap(keysDeep)
+        : value !== null && typeof value === 'object'
+          ? Object.entries(value).flatMap(([key, item]) => [key, ...keysDeep(item)])
+          : [];
     const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
+    /** The saved ticket and what operations kept of its creation (I-2: never the requester snapshot). */
+    const savedWithOperation = async (ticketId: number) =>
+      (
+        await pool.query<{
+          priority: string;
+          prioritySource: string;
+          requesterTier: string | null;
+          resultJson: string;
+        }>(
+          `SELECT t.priority,t."prioritySource",t."requesterTier",o."resultJson" FROM tickets t
+             JOIN operations o ON o."operationId"=t."creationKey" AND o."ownerId"=t."ownerId" WHERE t.id=$1`,
+          [ticketId],
+        )
+      ).rows[0];
+    const SNAPSHOT_KEYS = ['requesterTier', 'requesterJobTitle', 'requesterAreaId', 'requesterAreaName'];
     const saved = async () =>
       (
         await pool.query<{
@@ -3257,7 +3283,28 @@ test.describe('the support desk', () => {
       await expect(ownerChoice).toHaveAccessibleDescription(
         'Nacerá con prioridad Alta, por la categoría Alta del solicitante.',
       );
-      await ownerForm.getByRole('button', { name: 'Cancelar' }).click();
+      // I-4: the owner really creates it with «Según el solicitante»: high by category, and the 201 MAY carry the
+      // category (the administration's).
+      await ownerForm.getByLabel('Asunto').fill(SUBJECT_OWNER);
+      await ownerForm.getByLabel('Descripción').fill('Pedir al equipo que revise los permisos del cierre.');
+      const ownerAnswered = page.waitForResponse(isTicketPost);
+      await ownerForm.getByRole('button', { name: 'Crear ticket' }).click();
+      const ownerCreated = await ownerAnswered;
+      expect(ownerCreated.status()).toBe(201);
+      const ownerBody = await ownerCreated.json();
+      expect(ownerBody.ticket).toMatchObject({
+        priority: 'high',
+        prioritySource: 'tier',
+        requesterTier: 'high',
+        requesterJobTitle: JOB,
+        requesterAreaName: AREA,
+      });
+      await expect(page.getByRole('heading', { name: SUBJECT_OWNER, level: 1 })).toBeVisible();
+      await expect(page.getByRole('combobox', { name: 'Prioridad', exact: true })).toHaveValue('high');
+      await expect(page.locator(`#priority-origin-${ownerBody.ticket.id}`)).toHaveText('Por categoría');
+      const ownerSaved = await savedWithOperation(ownerBody.ticket.id);
+      expect(ownerSaved).toMatchObject({ priority: 'high', prioritySource: 'tier', requesterTier: 'high' });
+      for (const key of SNAPSHOT_KEYS) expect(ownerSaved.resultJson).not.toContain(key);
 
       // An agent, in their own browser.
       const owner = (
@@ -3292,7 +3339,32 @@ test.describe('the support desk', () => {
         'Se calcula con la categoría del solicitante al crear el ticket.',
       );
       await expect(agentForm).not.toContainText('categoría Alta');
-      await agentForm.getByRole('button', { name: 'Cancelar' }).click();
+      // I-4: the agent really creates it with «Según el solicitante»: high by category, «Por categoría», and no
+      // requesterTier at any level of the 201.
+      await agentForm.getByLabel('Asunto').fill(SUBJECT_AGENT);
+      await agentForm.getByLabel('Descripción').fill('Pedir al equipo que revise los permisos del cierre.');
+      const agentAnswered = agent.waitForResponse(isTicketPost);
+      await agentForm.getByRole('button', { name: 'Crear ticket' }).click();
+      const agentCreated = await agentAnswered;
+      expect(agentCreated.status()).toBe(201);
+      const agentBody = await agentCreated.json();
+      const agentKeys = keysDeep(agentBody);
+      expect(agentKeys).not.toContain('requesterTier');
+      // Positive control: the walk does see the team's keys.
+      expect(agentKeys).toEqual(expect.arrayContaining(['ticket', 'priority', 'prioritySource', 'requesterJobTitle']));
+      expect(agentBody.ticket).toMatchObject({
+        priority: 'high',
+        prioritySource: 'tier',
+        requesterJobTitle: JOB,
+        requesterAreaName: AREA,
+      });
+      await expect(agent.getByRole('heading', { name: SUBJECT_AGENT, level: 1 })).toBeVisible();
+      await expect(agent.getByRole('combobox', { name: 'Prioridad', exact: true })).toHaveValue('high');
+      await expect(agent.locator(`#priority-origin-${agentBody.ticket.id}`)).toHaveText('Por categoría');
+      // Saved with the category; operations keeps none of the snapshot.
+      const agentSaved = await savedWithOperation(agentBody.ticket.id);
+      expect(agentSaved).toMatchObject({ priority: 'high', prioritySource: 'tier', requesterTier: 'high' });
+      for (const key of SNAPSHOT_KEYS) expect(agentSaved.resultJson).not.toContain(key);
 
       // The agent sees «Por categoría» too, the job title and area, never the category.
       await agent.goto(`/?ticket=${id}`);

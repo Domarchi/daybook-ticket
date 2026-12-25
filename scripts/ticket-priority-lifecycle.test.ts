@@ -153,6 +153,7 @@ test('the database checks cover the F2 cases the coordinator runs', () => {
     'portal-high-with-company-policy',
     'client-urgent-in-the-post-changes-nothing',
     'staff-omits-or-chooses',
+    'staff-creation-answer-and-stored-operation',
     'isolation-at-creation',
     'client-patch-is-403',
     'agent-lowers-it',
@@ -162,42 +163,6 @@ test('the database checks cover the F2 cases the coordinator runs', () => {
     'isolation-between-a-and-b',
   ])
     assert.match(priority, new RegExp(`check\\('${name}'`), name);
-  // The creation chain is the route's, in its order, with its library functions.
-  const chain = priority.slice(priority.indexOf('async function createLikeTheRoute'));
-  const order = [
-    'acquireTicketWorkLock(',
-    'lockAccess(',
-    'getSettingsInTransaction(',
-    'getEffectiveServicePolicy(',
-    'lockRequesterSnapshot(',
-    'creationPriority(',
-    'resolutionDeadline(',
-  ].map(call => chain.indexOf(call));
-  assert.ok(
-    order.every(index => index > 0),
-    'createLikeTheRoute llama todas las funciones de la ruta',
-  );
-  assert.deepEqual(
-    order,
-    [...order].sort((a, b) => a - b),
-  );
-  const route = readFileSync('app/api/tickets/route.ts', 'utf8');
-  // F2 r2 (m-7): the requester is read once (lockTicketRequester), before the company's policy it decides.
-  const routeOrder = [
-    'getSettingsInTransaction(',
-    'lockTicketRequester(',
-    'getEffectiveServicePolicy(',
-    'creationPriority(',
-    'resolutionDeadline(',
-  ].map(call => route.indexOf(call));
-  assert.ok(
-    routeOrder.every(index => index > 0),
-    'la ruta llama todas las funciones de la cadena',
-  );
-  assert.deepEqual(
-    routeOrder,
-    [...routeOrder].sort((a, b) => a - b),
-  );
   // E-mail: a sender with category Alta is born high by category; a reopening reply keeps the priority in force.
   const inbound = read('check-inbound-email-database.mjs');
   assert.match(inbound, /"userTier"=\\?'high/);
@@ -217,4 +182,130 @@ test('the database checks cover the F2 cases the coordinator runs', () => {
   assert.match(recovery, /const prePriority = withoutPriorityColumns\(structuredClone\(recovered\)\)/);
   assert.match(recovery, /const preAreas = withoutPriorityColumns\(structuredClone\(recovered\)\)/);
   assert.match(recovery, /Backup tables reference tables outside the backup format/);
+});
+
+/** Code without layout: one space for any run of whitespace, none after `(`, no trailing comma nor space before `)`. */
+const canon = (text: string) =>
+  text
+    .replace(/\s+/g, ' ')
+    .replace(/\(\s/g, '(')
+    .replace(/,?\s\)/g, ')');
+/** The text of a top-level function, from its opening line to the first line that is only `}`, without layout. */
+function functionBody(source: string, opening: string): string {
+  const start = source.indexOf(opening);
+  assert.ok(start >= 0, `falta ${opening}`);
+  const end = source.indexOf('\n}\n', start);
+  return canon(source.slice(start, end < 0 ? undefined : end));
+}
+/** The module each imported name comes from, without the alias or extension: '@/lib/x' and '../lib/x.ts' are 'lib/x'. */
+function importsOf(source: string): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const [, names, from] of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'([^']+)'/g))
+    for (const name of names.split(',').map(item => item.replace(/^\s*type\s+/, '').trim()))
+      if (name)
+        found.set(
+          name,
+          from
+            .replace(/^@\//, '')
+            .replace(/^\.\.\//, '')
+            .replace(/\.ts$/, ''),
+        );
+  return found;
+}
+
+test('I-4: createLikeTheRoute (the database check) runs the same functions as the route, with the same calls, in the same order', () => {
+  const routeSource = readFileSync('app/api/tickets/route.ts', 'utf8');
+  const checkSource = readFileSync('scripts/check-ticket-priority-database.mjs', 'utf8');
+  const route = functionBody(routeSource, 'export async function POST(');
+  const check = functionBody(checkSource, 'async function createLikeTheRoute(');
+  // The same library functions, from the same modules.
+  const SHARED = [
+    'createTicketSchema',
+    'runOperation',
+    'getSettingsInTransaction',
+    'lockTicketRequester',
+    'getEffectiveServicePolicy',
+    'creationPriority',
+    'resolutionDeadline',
+    'presentTicketResult',
+    'storedTicketResult',
+  ];
+  const routeImports = importsOf(routeSource),
+    checkImports = importsOf(checkSource);
+  for (const name of SHARED) {
+    assert.ok(routeImports.has(name), `la ruta no importa ${name}`);
+    assert.equal(checkImports.get(name), routeImports.get(name), `${name} viene de otro módulo`);
+  }
+  // The calls that decide the requester, the policy, the priority and the deadline, written the same in both
+  // (whitespace aside): a change in the route that the check does not copy fails here.
+  const CALLS = [
+    "runOperation(access, data.operationId, 'ticket', data, async (tx, fresh) => {",
+    'const settings = await getSettingsInTransaction(tx, access.ownerId);',
+    "const client = fresh.role === 'client';",
+    'const locked = await lockTicketRequester(tx, access.ownerId, client ? fresh.member.id : data.requesterMemberId);',
+    'requesterMemberId: client ? fresh.member.id : ',
+    'requesterName: client ? fresh.member.name : data.requesterName || ',
+    'requesterEmail: client ? fresh.member.email : data.requesterEmail || ',
+    'customerCompanyId: client ? fresh.member.customerCompanyId : ',
+    'if (!client && data.requesterMemberId) {',
+    'requesterMemberId: row.id, requesterName: row.name, requesterEmail: row.email, customerCompanyId: row.customerCompanyId',
+    'const policy = await getEffectiveServicePolicy(tx, access.ownerId, requester.customerCompanyId, settings.slaHours);',
+    'const snapshot = locked.snapshot;',
+    'const { priority, prioritySource } = creationPriority(fresh.role, data.priority, snapshot.requesterTier);',
+    'const now = new Date().toISOString();',
+    'const dueAt = resolutionDeadline(now, priority, policy);',
+    'presentTicketResult,',
+    'storedTicketResult);',
+  ];
+  for (const call of CALLS) {
+    assert.ok(route.includes(canon(call)), `la ruta ya no tiene: ${call}`);
+    assert.ok(check.includes(canon(call)), `createLikeTheRoute no copia: ${call}`);
+  }
+  // Both return the inserted row; the account the team names is refused by the same rule (in the route, its helper).
+  assert.match(route, /const ticket = rows\[0\];.* return \{ ticket \};/);
+  assert.match(check, /return \{ ticket: rows\[0\] \};/);
+  const RULE =
+    "if (!row || row.role !== 'client' || row.status === 'revoked') throw new ApiError(400, 'Selecciona una cuenta de cliente habilitada.');";
+  assert.ok(canon(routeSource).includes(RULE), 'la regla de la cuenta cambió en la ruta');
+  assert.ok(route.includes('const row = enabledClient(locked.member);'));
+  assert.ok(check.includes(`const row = locked.member; ${RULE}`), 'createLikeTheRoute no copia la regla de la cuenta');
+  // In the same order (first occurrence of each step).
+  const STEPS = [
+    'runOperation(',
+    'getSettingsInTransaction(',
+    'lockTicketRequester(',
+    'getEffectiveServicePolicy(',
+    'creationPriority(',
+    'resolutionDeadline(',
+    'INSERT INTO tickets',
+    'presentTicketResult,',
+    'storedTicketResult)',
+  ];
+  for (const [name, body] of [
+    ['route', route],
+    ['createLikeTheRoute', check],
+  ] as const) {
+    const order = STEPS.map(step => body.indexOf(step));
+    assert.ok(
+      order.every(index => index > 0),
+      `${name}: falta un paso (${STEPS.filter((_, i) => order[i] <= 0)})`,
+    );
+    assert.deepEqual(
+      order,
+      [...order].sort((a, b) => a - b),
+      `${name}: los pasos cambiaron de orden`,
+    );
+  }
+  // The F2 columns the INSERT writes, from the same values.
+  for (const body of [route, check]) {
+    assert.match(body, /"prioritySource","requesterTier","requesterJobTitle","requesterAreaId","requesterAreaName"/);
+    assert.match(
+      body,
+      /prioritySource, snapshot\.requesterTier, snapshot\.requesterJobTitle, snapshot\.requesterAreaId, snapshot\.requesterAreaName,/,
+    );
+    assert.match(
+      body,
+      /data\.operationId, data\.subject, requester\.requesterName, requester\.requesterEmail, requester\.requesterMemberId, requester\.customerCompanyId,/,
+    );
+  }
 });

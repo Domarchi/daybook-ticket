@@ -5,11 +5,11 @@
  * Only on the disposable CI database (DAYBOOK_DATABASE_CI=1): changing a category writes the append-only security
  * audit, like check-tenant-isolation-database.mjs.
  *
- * The creation runs the chain of app/api/tickets/route.ts with the same library functions, locks and order (ticket work
- * lock → lockAccess → settings → service policy of the company → lockRequesterSnapshot → creationPriority →
- * resolutionDeadline) and writes the columns the route writes. The route itself needs a signed session and the HTTP
- * harness of F0b (see scripts/tenant-isolation-manifest.ts); its own answer is covered by the e2e (desk.spec.ts «F2:»).
- * The changes after the creation are the real ones: patchTicket, updateMember.
+ * The creation runs the chain of app/api/tickets/route.ts through runOperation, with the same library functions,
+ * locks and order (createLikeTheRoute, below), writes the F2 columns the route writes, answers with
+ * presentTicketResult and stores storedTicketResult in operations. The route itself needs a signed session and
+ * next/server's after(); its own 201 answer is covered by the e2e (desk.spec.ts «F2:», the portal, the owner and an
+ * agent). The changes after the creation are the real ones: patchTicket, updateMember.
  *
  *   node --import tsx scripts/check-ticket-priority-database.mjs
  */
@@ -17,13 +17,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { getDatabase, getPool } from '../db/index.ts';
-import { lockAccess, patchTicket } from '../lib/ticket-mutations.ts';
-import { acquireTicketWorkLock } from '../lib/work-lock.ts';
+import { patchTicket, presentTicketResult, runOperation, storedTicketResult } from '../lib/ticket-mutations.ts';
+import { ApiError, createTicketSchema } from '../lib/server.ts';
 import { getSettingsInTransaction } from '../lib/settings-transaction.ts';
 import { getEffectiveServicePolicy } from '../lib/service-policies.ts';
 import { resolutionDeadline } from '../lib/ticket-sla.ts';
 import { creationPriority } from '../lib/ticket-priority.ts';
-import { lockRequesterSnapshot } from '../lib/ticket-requester.ts';
+import { lockRequesterSnapshot, lockTicketRequester } from '../lib/ticket-requester.ts';
 import { updateMember } from '../lib/members.ts';
 import { calculateTicketDueAt, readServicePolicySnapshot } from '../lib/sla-policy.ts';
 import { databaseCheckCi } from './database-check-target.mjs';
@@ -150,41 +150,113 @@ async function seed(s) {
   );
 }
 
-/** The creation chain of app/api/tickets/route.ts, in its order, with its library functions and locks. */
-async function createLikeTheRoute(actor, { requesterMemberId = null, priority, companyId = null } = {}) {
-  return database.transaction(async tx => {
-    await acquireTicketWorkLock(tx, actor.ownerId);
-    const fresh = await lockAccess(tx, actor);
-    const settings = await getSettingsInTransaction(tx, actor.ownerId);
-    const client = fresh.role === 'client';
-    const requester = client ? fresh.member.id : requesterMemberId;
-    const company = client ? fresh.member.customerCompanyId : companyId;
-    const policy = await getEffectiveServicePolicy(tx, actor.ownerId, company, settings.slaHours);
-    const snapshot = await lockRequesterSnapshot(tx, actor.ownerId, requester);
-    const derived = creationPriority(fresh.role, priority, snapshot.requesterTier);
-    const at = new Date().toISOString();
-    const { rows } = await tx.query(
-      `INSERT INTO tickets ("ownerId","creationKey",subject,"requesterName","requesterEmail","requesterMemberId","customerCompanyId",department,status,priority,"createdAt","updatedAt","dueAt","slaPolicySnapshot","slaStartedAt","prioritySource","requesterTier","requesterJobTitle","requesterAreaId","requesterAreaName")
-       VALUES ($1,$2,'QA prioridad','QA solicitante','qa-solicitante@example.test',$3,$4,'Soporte','open',$5,$6,$6,$7,$8,$6,$9,$10,$11,$12,$13) RETURNING *`,
-      [
-        actor.ownerId,
-        randomUUID(),
-        requester,
-        company,
-        derived.priority,
-        at,
-        resolutionDeadline(at, derived.priority, policy),
-        JSON.stringify(policy),
-        derived.prioritySource,
-        snapshot.requesterTier,
-        snapshot.requesterJobTitle,
-        snapshot.requesterAreaId,
-        snapshot.requesterAreaName,
-      ],
-    );
-    return rows[0];
+/**
+ * The creation of app/api/tickets/route.ts (POST), with its library functions, its locks, its order and its operation:
+ * createTicketSchema → runOperation (ticket work lock → lockAccess → the operations row) → settings →
+ * lockTicketRequester (the one read of the requester, F2 r2 m-7) → the policy of the requester's company →
+ * creationPriority → resolutionDeadline → INSERT, answered by presentTicketResult and stored by storedTicketResult.
+ * The calls are written as in the route (same names: access, data, fresh, requester, locked, snapshot), and
+ * scripts/ticket-priority-lifecycle.test.ts compares them with the route's text. The route itself needs a signed
+ * session and next/server's after(), so it cannot run here. Returns the inserted row, the answer and the operation.
+ */
+async function createLikeTheRoute(access, { requesterMemberId, priority, operationId = randomUUID() } = {}) {
+  const data = createTicketSchema.parse({
+    operationId,
+    subject: 'QA prioridad',
+    department: 'Soporte',
+    body: 'QA prioridad',
+    ...(requesterMemberId
+      ? { requesterMemberId }
+      : { requesterName: 'QA solicitante', requesterEmail: 'qa-solicitante@example.test' }),
+    ...(priority ? { priority } : {}),
   });
+  let inserted = null;
+  const answer = await runOperation(
+    access,
+    data.operationId,
+    'ticket',
+    data,
+    async (tx, fresh) => {
+      const settings = await getSettingsInTransaction(tx, access.ownerId);
+      const client = fresh.role === 'client';
+      const locked = await lockTicketRequester(tx, access.ownerId, client ? fresh.member.id : data.requesterMemberId);
+      let requester = {
+        requesterMemberId: client ? fresh.member.id : null,
+        requesterName: client ? fresh.member.name : data.requesterName || '',
+        requesterEmail: client ? fresh.member.email : data.requesterEmail || '',
+        customerCompanyId: client ? fresh.member.customerCompanyId : null,
+      };
+      if (!client && data.requesterMemberId) {
+        const row = locked.member;
+        if (!row || row.role !== 'client' || row.status === 'revoked')
+          throw new ApiError(400, 'Selecciona una cuenta de cliente habilitada.');
+        requester = {
+          requesterMemberId: row.id,
+          requesterName: row.name,
+          requesterEmail: row.email,
+          customerCompanyId: row.customerCompanyId,
+        };
+      }
+      const policy = await getEffectiveServicePolicy(
+        tx,
+        access.ownerId,
+        requester.customerCompanyId,
+        settings.slaHours,
+      );
+      const snapshot = locked.snapshot;
+      const { priority, prioritySource } = creationPriority(fresh.role, data.priority, snapshot.requesterTier);
+      const now = new Date().toISOString();
+      const dueAt = resolutionDeadline(now, priority, policy);
+      const { rows } = await tx.query(
+        `INSERT INTO tickets ("ownerId","creationKey",subject,"requesterName","requesterEmail","requesterMemberId","customerCompanyId",department,status,priority,"createdAt","updatedAt","dueAt","slaPolicySnapshot","slaStartedAt","prioritySource","requesterTier","requesterJobTitle","requesterAreaId","requesterAreaName")
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'open',$9,$10,$10,$11,$12,$10,$13,$14,$15,$16,$17) RETURNING *`,
+        [
+          access.ownerId,
+          data.operationId,
+          data.subject,
+          requester.requesterName,
+          requester.requesterEmail,
+          requester.requesterMemberId,
+          requester.customerCompanyId,
+          data.department,
+          priority,
+          now,
+          dueAt,
+          JSON.stringify(policy),
+          prioritySource,
+          snapshot.requesterTier,
+          snapshot.requesterJobTitle,
+          snapshot.requesterAreaId,
+          snapshot.requesterAreaName,
+        ],
+      );
+      inserted = rows[0];
+      return { ticket: rows[0] };
+    },
+    presentTicketResult,
+    storedTicketResult,
+  );
+  return { ticket: inserted, answer, operationId: data.operationId };
 }
+/** The inserted row of a creation (createLikeTheRoute), for the checks that look at what was saved. */
+const create = async (actor, options) => (await createLikeTheRoute(actor, options)).ticket;
+const storedOperation = async (s, operationId) =>
+  (
+    await pool.query('SELECT "resultJson" FROM operations WHERE "operationId"=$1 AND "ownerId"=$2', [
+      operationId,
+      s.ownerId,
+    ])
+  ).rows[0]?.resultJson;
+function hasKeyDeep(value, key) {
+  const walk = node =>
+    Array.isArray(node)
+      ? node.some(walk)
+      : node !== null &&
+        typeof node === 'object' &&
+        Object.entries(node).some(([name, item]) => name === key || walk(item));
+  return walk(JSON.parse(JSON.stringify(value ?? null)));
+}
+const SNAPSHOT_KEYS = ['requesterTier', 'requesterJobTitle', 'requesterAreaId', 'requesterAreaName'];
 
 const row = async (s, id) =>
   (
@@ -243,12 +315,12 @@ async function check(name, work) {
 try {
   await seed(A);
   await seed(B);
-  const ticketB = await createLikeTheRoute(B.actors.high);
+  const ticketB = await create(B.actors.high);
 
   // ---- Creation ----
   let fromPortal;
   await check('portal-high-with-company-policy', async () => {
-    fromPortal = await createLikeTheRoute(A.actors.high);
+    fromPortal = await create(A.actors.high);
     assert.deepEqual(
       {
         priority: fromPortal.priority,
@@ -275,28 +347,26 @@ try {
   });
 
   await check('client-urgent-in-the-post-changes-nothing', async () => {
-    const forged = await createLikeTheRoute(A.actors.high, { priority: 'urgent' });
+    const forged = await create(A.actors.high, { priority: 'urgent' });
     assert.deepEqual([forged.priority, forged.prioritySource], ['high', 'tier']);
     assert.equal(Date.parse(forged.dueAt) - Date.parse(forged.slaStartedAt), 5 * 3600000);
-    const low = await createLikeTheRoute(A.actors.low, { priority: 'urgent' });
+    const low = await create(A.actors.low, { priority: 'urgent' });
     assert.deepEqual([low.priority, low.prioritySource, low.requesterTier], ['low', 'tier', 'low']);
   });
 
   await check('staff-omits-or-chooses', async () => {
-    const omitted = await createLikeTheRoute(A.actors.agent, {
+    const omitted = await create(A.actors.agent, {
       requesterMemberId: A.actors.high.member.id,
-      companyId: A.companies[0],
     });
     assert.deepEqual([omitted.priority, omitted.prioritySource], ['high', 'tier']);
-    const chosen = await createLikeTheRoute(A.actors.agent, {
+    const chosen = await create(A.actors.agent, {
       requesterMemberId: A.actors.high.member.id,
-      companyId: A.companies[0],
       priority: 'low',
     });
     assert.deepEqual([chosen.priority, chosen.prioritySource, chosen.requesterTier], ['low', 'manual', 'high']);
     assert.equal(Date.parse(chosen.dueAt) - Date.parse(chosen.slaStartedAt), 40 * 3600000);
     // Without an account: normal by default, no snapshot, the default policy of the workspace (24 hours).
-    const none = await createLikeTheRoute(A.actors.admin);
+    const none = await create(A.actors.admin);
     assert.deepEqual(
       [none.priority, none.prioritySource, none.requesterTier, none.requesterJobTitle, none.requesterAreaName],
       ['normal', 'default', null, null, null],
@@ -304,14 +374,77 @@ try {
     assert.equal(Date.parse(none.dueAt) - Date.parse(none.slaStartedAt), 24 * 3600000);
   });
 
-  await check('isolation-at-creation', async () => {
-    // B's client named from A: read by A's "ownerId", it is nobody (normal, default, no snapshot of B).
-    const foreign = await createLikeTheRoute(A.actors.admin, { requesterMemberId: B.actors.high.member.id });
+  await check('staff-creation-answer-and-stored-operation', async () => {
+    // F2 r2 (I-4): an agent creates for the user with category Alta with «Según el solicitante» (no priority): high
+    // by category; the answer carries the source and the job title, never the category, at any depth.
+    const byAgent = await createLikeTheRoute(A.actors.agent, { requesterMemberId: A.actors.high.member.id });
+    assert.deepEqual([byAgent.ticket.priority, byAgent.ticket.prioritySource], ['high', 'tier']);
+    assert.equal(byAgent.ticket.requesterTier, 'high', 'saved with the category');
+    assert.equal(hasKeyDeep(byAgent.answer, 'requesterTier'), false, 'the agent gets no category');
     assert.deepEqual(
-      [foreign.priority, foreign.prioritySource, foreign.requesterTier, foreign.requesterJobTitle],
-      ['normal', 'default', null, null],
+      [byAgent.answer.ticket.priority, byAgent.answer.ticket.prioritySource, byAgent.answer.ticket.requesterJobTitle],
+      ['high', 'tier', `${A.marker} cargo`],
     );
-    assert.ok(!JSON.stringify(foreign).includes(B.marker));
+    for (const key of ['ownerId', 'creationKey', 'slaPolicySnapshot'])
+      assert.equal(hasKeyDeep(byAgent.answer, key), false, key);
+    // Owner and admin do get the category in their answer (the administration's).
+    for (const key of ['owner', 'admin']) {
+      const created = await createLikeTheRoute(A.actors[key], { requesterMemberId: A.actors.high.member.id });
+      assert.deepEqual(
+        [created.answer.ticket.priority, created.answer.ticket.prioritySource, created.answer.ticket.requesterTier],
+        ['high', 'tier', 'high'],
+        key,
+      );
+      // I-2: operations keeps none of the snapshot; the replay answers the same as the first time, from tickets.
+      const stored = await storedOperation(A, created.operationId);
+      for (const name of SNAPSHOT_KEYS) assert.equal(hasKeyDeep(JSON.parse(stored), name), false, `${key}: ${name}`);
+      assert.ok(!stored.includes(`${A.marker} cargo`) && !stored.includes(A.area), `${key}: job title or area`);
+      const replay = await createLikeTheRoute(A.actors[key], {
+        requesterMemberId: A.actors.high.member.id,
+        operationId: created.operationId,
+      });
+      assert.equal(replay.ticket, null, `${key}: no second insert`);
+      assert.deepEqual(replay.answer, created.answer, `${key}: the replay answers the same`);
+    }
+    const agentStored = await storedOperation(A, byAgent.operationId);
+    for (const name of SNAPSHOT_KEYS) assert.equal(hasKeyDeep(JSON.parse(agentStored), name), false, `agent: ${name}`);
+    const agentReplay = await createLikeTheRoute(A.actors.agent, {
+      requesterMemberId: A.actors.high.member.id,
+      operationId: byAgent.operationId,
+    });
+    assert.deepEqual(agentReplay.answer, byAgent.answer);
+    // The client's own creation (portal): none of the F2 columns in the answer, high by category, nothing in operations.
+    const byClient = await createLikeTheRoute(A.actors.high);
+    for (const name of ['prioritySource', ...SNAPSHOT_KEYS])
+      assert.equal(hasKeyDeep(byClient.answer, name), false, `client: ${name}`);
+    assert.equal(byClient.answer.ticket.priority, 'high');
+    const clientStored = await storedOperation(A, byClient.operationId);
+    for (const name of SNAPSHOT_KEYS)
+      assert.equal(hasKeyDeep(JSON.parse(clientStored), name), false, `client: ${name}`);
+  });
+
+  await check('isolation-at-creation', async () => {
+    // B's client named from A, as the route reads it (by A's "ownerId"): nobody, so 400, and nothing is written in A
+    // (neither the ticket nor the operation).
+    const before = (await pool.query('SELECT count(*)::int AS n FROM tickets WHERE "ownerId"=$1', [A.ownerId])).rows[0]
+      .n;
+    const operationId = randomUUID();
+    await assert.rejects(
+      createLikeTheRoute(A.actors.admin, { requesterMemberId: B.actors.high.member.id, operationId }),
+      deniedWith(400),
+    );
+    assert.equal(
+      (await pool.query('SELECT count(*)::int AS n FROM tickets WHERE "ownerId"=$1', [A.ownerId])).rows[0].n,
+      before,
+    );
+    assert.equal(await storedOperation(A, operationId), undefined);
+    // The read itself, by A's "ownerId": no account and no snapshot of B.
+    await database.transaction(async tx =>
+      assert.deepEqual(await lockTicketRequester(tx, A.ownerId, B.actors.high.member.id), {
+        member: null,
+        snapshot: { requesterTier: null, requesterJobTitle: null, requesterAreaId: null, requesterAreaName: null },
+      }),
+    );
     await database.transaction(async tx =>
       assert.deepEqual(await lockRequesterSnapshot(tx, A.ownerId, B.actors.high.member.id), {
         requesterTier: null,
@@ -375,7 +508,7 @@ try {
     await patchTicket(A.actors.agent, fromPortal.id, { status: 'resolved' });
     assert.deepEqual(await outcomes(A, fromPortal.id), [{ initialPriority: 'high', finalPriority: 'normal' }]);
     // A ticket whose priority never changed: the same on both sides.
-    const untouched = await createLikeTheRoute(A.actors.high);
+    const untouched = await create(A.actors.high);
     await patchTicket(A.actors.admin, untouched.id, { status: 'resolved' });
     assert.deepEqual(await outcomes(A, untouched.id), [{ initialPriority: 'high', finalPriority: 'high' }]);
     // Reopened, it keeps the priority in force (normal, manual) with the deadline of «normal».
@@ -391,9 +524,8 @@ try {
 
   await check('requester-change-rederives-only-tier', async () => {
     // By category: the new requester (Baja) brings low, by category, with a `priority` event of the actor.
-    const byTier = await createLikeTheRoute(A.actors.agent, {
+    const byTier = await create(A.actors.agent, {
       requesterMemberId: A.actors.high.member.id,
-      companyId: A.companies[0],
     });
     await patchTicket(A.actors.agent, byTier.id, { requesterMemberId: A.actors.low.member.id });
     const rederived = await row(A, byTier.id);
@@ -406,9 +538,8 @@ try {
       { actorMemberId: A.actors.agent.member.id, beforeValue: 'high', afterValue: 'low' },
     ]);
     // Manual: the snapshot follows the new requester; the priority and its source stay.
-    const manual = await createLikeTheRoute(A.actors.agent, {
+    const manual = await create(A.actors.agent, {
       requesterMemberId: A.actors.low.member.id,
-      companyId: A.companies[0],
       priority: 'urgent',
     });
     await patchTicket(A.actors.agent, manual.id, { requesterMemberId: A.actors.high.member.id });
@@ -422,7 +553,7 @@ try {
 
   await check('isolation-between-a-and-b', async () => {
     // B's client as the requester of A's ticket: 400, and nothing moves.
-    const target = await createLikeTheRoute(A.actors.high);
+    const target = await create(A.actors.high);
     const before = await row(A, target.id);
     await assert.rejects(
       patchTicket(A.actors.admin, target.id, { requesterMemberId: B.actors.high.member.id }),
@@ -454,6 +585,8 @@ try {
     'ticketEvents',
     'messages',
     'tickets',
+    // The operations rows of createLikeTheRoute (runOperation), before the members they reference.
+    'operations',
     'servicePolicies',
     'members',
     'memberAreas',

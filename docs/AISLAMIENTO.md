@@ -137,7 +137,7 @@ La migración 0024 agrega a `tickets` el origen de la prioridad (`prioritySource
   - **Aislamiento.** Un solicitante de B en un ticket de A es 400, un ticket de B es 404 y B queda intacto.
   - **Otros checks.** El correo entrante y el borrado se prueban en sus propios checks.
 - **Métrica.** `loweredPriority` («Prioridad bajada») es una columna más de los totales del balance mensual. Solo llega al alcance de equipo (admin y owner) y es null para una persona. El canario la compara por valor exacto: A siembra una bajada y B otra, atribuida al agente y a la empresa de A.
-- **Lo que no se prueba en la base.** El POST de tickets necesita sesión firmada y el arnés HTTP de F0c. Su respuesta se cubre con la e2e «F2:» y con `scripts/mobile-ticket-priority-confidentiality.test.ts`.
+- **Lo que no se prueba en la base.** El POST de tickets necesita una sesión firmada y el `after()` de Next, así que el check no puede llamarlo. `createLikeTheRoute` recorre su cadena por `runOperation`, con `presentTicketResult` y `storedTicketResult`. `scripts/ticket-priority-lifecycle.test.ts` compara sus importaciones, sus llamadas y su orden con el texto de la ruta (F2 r2, I-4). La respuesta 201 real se cubre en la e2e «F2:»: el portal; el owner, que crea para la usuaria Alta con «Según el solicitante» y sí recibe `requesterTier`; y un agente, que hace lo mismo y en cuya respuesta no aparece `requesterTier` en ningún nivel. También la cubre `scripts/mobile-ticket-priority-confidentiality.test.ts`.
 
 ## Cómo agregar un caso al manifiesto
 
