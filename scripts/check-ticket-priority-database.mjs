@@ -40,6 +40,8 @@ const run = randomUUID(),
   now = new Date().toISOString();
 /** The company policy of A's first company: hours no default has, so its deadline is unmistakable. */
 const COMPANY_HOURS = { urgent: 2, high: 5, normal: 13, low: 40 };
+/** F2 r2 (m-5): the policy of A's second company (A2), different in every hour from A1's and from the defaults. */
+const SECOND_COMPANY_HOURS = { urgent: 3, high: 7, normal: 17, low: 50 };
 
 function scope(label) {
   const ownerId = randomUUID(),
@@ -83,6 +85,8 @@ function scope(label) {
       high: actor('high', 'client', companies[0]),
       // Category Baja, in the same company.
       low: actor('low', 'client', companies[0]),
+      // F2 r2 (m-5): category Alta too, in the second company, with a policy of its own.
+      other: actor('other', 'client', companies[1]),
     },
   };
 }
@@ -136,18 +140,26 @@ async function seed(s) {
     s.actors.low.member.id,
     s.ownerId,
   ]);
-  // A policy of its own for the first company (scopeKey = the company id), as an administrator would save it.
-  await pool.query(
-    'INSERT INTO "servicePolicies"(id,"ownerId","scopeKey","customerCompanyId","calendarJson","slaHoursJson",version,"createdAt","updatedAt") VALUES($1,$2,$3,$3,$4,$5,1,$6,$6)',
-    [
-      randomUUID(),
-      s.ownerId,
-      s.companies[0],
-      JSON.stringify({ mode: 'always', timeZone: 'America/Santiago', week: [], holidays: [] }),
-      JSON.stringify(COMPANY_HOURS),
-      now,
-    ],
-  );
+  await pool.query('UPDATE members SET "userTier"=\'high\' WHERE id=$1 AND "ownerId"=$2', [
+    s.actors.other.member.id,
+    s.ownerId,
+  ]);
+  // A policy of its own for each company (scopeKey = the company id), as an administrator would save them.
+  for (const [company, hours] of [
+    [s.companies[0], COMPANY_HOURS],
+    [s.companies[1], SECOND_COMPANY_HOURS],
+  ])
+    await pool.query(
+      'INSERT INTO "servicePolicies"(id,"ownerId","scopeKey","customerCompanyId","calendarJson","slaHoursJson",version,"createdAt","updatedAt") VALUES($1,$2,$3,$3,$4,$5,1,$6,$6)',
+      [
+        randomUUID(),
+        s.ownerId,
+        company,
+        JSON.stringify({ mode: 'always', timeZone: 'America/Santiago', week: [], holidays: [] }),
+        JSON.stringify(hours),
+        now,
+      ],
+    );
 }
 
 /**
@@ -344,6 +356,41 @@ try {
     assert.deepEqual(policy.slaHours, COMPANY_HOURS);
     assert.equal(new Date(fromPortal.dueAt).toISOString(), deadline(fromPortal, 'high'));
     assert.equal(Date.parse(fromPortal.dueAt) - Date.parse(fromPortal.slaStartedAt), 5 * 3600000);
+  });
+
+  await check('company-a1-requester-does-not-change-a2-policy', async () => {
+    // Spec L179 (F2 r2, m-5): the requester of A1 brings A1's rules; it never moves A2's, nor the policies themselves.
+    const policies = async () =>
+      (
+        await pool.query(
+          'SELECT id,"scopeKey","slaHoursJson",version,"updatedAt" FROM "servicePolicies" WHERE "ownerId"=$1 ORDER BY "scopeKey"',
+          [A.ownerId],
+        )
+      ).rows;
+    const before = await policies();
+    assert.equal(before.length, 2, 'one policy per company of A');
+    const hoursOf = ticket => readServicePolicySnapshot(ticket.slaPolicySnapshot).slaHours;
+    const spanOf = ticket => Date.parse(ticket.dueAt) - Date.parse(ticket.slaStartedAt);
+    // A1's user (Alta): A1's hours, 5 h for high; then A2's user (Alta too): A2's hours, 7 h, not A1's.
+    const fromA1 = await create(A.actors.high);
+    const fromA2 = await create(A.actors.other);
+    assert.deepEqual([fromA1.customerCompanyId, fromA2.customerCompanyId], A.companies);
+    assert.deepEqual(hoursOf(fromA1), COMPANY_HOURS);
+    assert.deepEqual(hoursOf(fromA2), SECOND_COMPANY_HOURS);
+    assert.deepEqual([spanOf(fromA1), spanOf(fromA2)], [5 * 3600000, 7 * 3600000]);
+    // The team creating for each of them: the company comes from the requester's own row, never from the one before.
+    const staffA2 = await create(A.actors.agent, { requesterMemberId: A.actors.other.member.id });
+    const staffA1 = await create(A.actors.agent, { requesterMemberId: A.actors.high.member.id });
+    assert.deepEqual([staffA2.customerCompanyId, staffA1.customerCompanyId], [A.companies[1], A.companies[0]]);
+    assert.deepEqual([hoursOf(staffA2), hoursOf(staffA1)], [SECOND_COMPANY_HOURS, COMPANY_HOURS]);
+    assert.deepEqual([spanOf(staffA2), spanOf(staffA1)], [7 * 3600000, 5 * 3600000]);
+    // Lowering A1's ticket recomputes it with A1's frozen policy (13 h for normal); A2's ticket does not move.
+    const a2Before = await row(A, fromA2.id);
+    await patchTicket(A.actors.agent, fromA1.id, { priority: 'normal' });
+    assert.equal(spanOf(await row(A, fromA1.id)), 13 * 3600000);
+    assert.deepEqual(await row(A, fromA2.id), a2Before);
+    // Nothing of the above wrote a policy.
+    assert.deepEqual(await policies(), before);
   });
 
   await check('client-urgent-in-the-post-changes-nothing', async () => {

@@ -151,6 +151,7 @@ test('the database checks cover the F2 cases the coordinator runs', () => {
   assert.match(priority, /assert\.ok\(databaseCi,/);
   for (const name of [
     'portal-high-with-company-policy',
+    'company-a1-requester-does-not-change-a2-policy',
     'client-urgent-in-the-post-changes-nothing',
     'staff-omits-or-chooses',
     'staff-creation-answer-and-stored-operation',
