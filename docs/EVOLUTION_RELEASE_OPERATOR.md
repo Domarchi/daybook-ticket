@@ -1,10 +1,10 @@
 # Operador de publicación y reversión de la evolución
 
-El operador `scripts/migrate-evolution-production.mjs` migra únicamente un prefijo explícito, contiguo y revisado de 0007 a 0023. No publica una aplicación, activa funciones, crea pilotos, exige MFA, cambia planes ni envía correo o push. No carga archivos de entorno. Las credenciales deben existir previamente como `DATABASE_URL` y `DIRECT_DATABASE_URL` en el entorno privado del proceso autorizado; nunca se pasan como argumentos ni se muestran en los informes.
+El operador `scripts/migrate-evolution-production.mjs` migra únicamente un prefijo explícito, contiguo y revisado de 0007 a 0024. No publica una aplicación, activa funciones, crea pilotos, exige MFA, cambia planes ni envía correo o push. No carga archivos de entorno. Las credenciales deben existir previamente como `DATABASE_URL` y `DIRECT_DATABASE_URL` en el entorno privado del proceso autorizado; nunca se pasan como argumentos ni se muestran en los informes.
 
 ## Estado revisado de esta entrega
 
-`REVIEWED_EVOLUTION_MIGRATIONS` contiene las migraciones `0007_collaboration` a `0023_member_attributes`, con sus fechas de diario (`1793912000000` para 0007, +1000 por índice hasta `1793912016000` para 0023) y sus SHA-256 fijados en `scripts/migrate-evolution-production.mjs`. Los archivos 0000 hasta el prefijo solicitado con `--through` se comprueban contra esas constantes antes de consultar la base. Los hashes y fechas 0000–0006 reutilizan el operador de fiabilidad ya revisado, que sigue siendo el único que aplica 0006: este operador exige 0000–0006 ya aplicadas.
+`REVIEWED_EVOLUTION_MIGRATIONS` contiene las migraciones `0007_collaboration` a `0024_ticket_priority_source`, con sus fechas de diario (`1793912000000` para 0007, +1000 por índice hasta `1793912017000` para 0024) y sus SHA-256 fijados en `scripts/migrate-evolution-production.mjs`. Los archivos 0000 hasta el prefijo solicitado con `--through` se comprueban contra esas constantes antes de consultar la base. Los hashes y fechas 0000–0006 reutilizan el operador de fiabilidad ya revisado, que sigue siendo el único que aplica 0006: este operador exige 0000–0006 ya aplicadas.
 
 Un objetivo superior falla con `evolution_prefix_not_reviewed` antes de crear una conexión. Cada entrega posterior debe añadir su propia constante revisada a continuación de la anterior, después de integrar y probar su SQL en QA. No se calculan constantes nuevas automáticamente a partir de los archivos locales. La fecha de 0007 es `1793912000000`; las siguientes aumentan exactamente 1000 por índice. Una migración registrada en la base es inmutable: no se corrige su archivo ni su fecha. Una corrección necesita otra migración y revisión.
 
@@ -333,4 +333,158 @@ mano.
 
 **En la ventana:** [VENTANA_0023.md](VENTANA_0023.md). El coordinador actualiza el envoltorio privado `prod-run.sh`
 para que admita `--through=0023`. Esa copia no está en Git.
+
+## 0024: origen de la prioridad y foto del solicitante (F2)
+
+0024 (`0024_ticket_priority_source`, fecha `1793912017000`, SHA-256
+`2f03d27c3f26fb0f815fec58e36eced462f3992d95a6265eb7b56eae1e155b4a`) es el archivo de la rama de F2 (commit `1f1619c`),
+byte a byte, aprobado y congelado en la revisión de F2 (r1). Llega a `main` en su propio PR de infraestructura,
+**antes** que el código de F2 (PR #165). Es aditiva:
+
+- **Cinco columnas en `tickets`:**
+  - `prioritySource`, `text NOT NULL DEFAULT 'default'`;
+  - `requesterTier`, `requesterJobTitle`, `requesterAreaId` y `requesterAreaName`, `text` nulas (la foto del
+    solicitante al crear el ticket).
+- **Dos columnas en `ticketSlaOutcomes`:** `initialPriority` y `finalPriority`, `text` nulas.
+- **Tres CHECK `NOT VALID`:**
+  - `tickets_priority_source`: `default`, `tier` o `manual`;
+  - `tickets_requester_tier`: `low`, `normal` o `high` (o NULL);
+  - `ticket_sla_outcomes_priorities`: las dos prioridades en `low`, `normal`, `high` o `urgent`, con `AND`. Una NULL no
+    deja pasar un valor inválido en la otra (`NULL AND false` es `false`).
+- **Nada más:** ni tablas, ni índices, ni FK. `requesterAreaId` es una foto histórica; no bloquea ni lee `memberAreas`.
+- **Sin reescritura ni barrido:** las columnas tienen un valor por defecto constante o son NULL, y `NOT VALID` no lee
+  las filas existentes, que cumplen por construcción (`'default'` y NULL). El ensayo lo mide: el `relfilenode` de
+  `tickets` y de `ticketSlaOutcomes` no cambia.
+
+**Bloqueos.** No hay reescritura, pero la ventana sí pausa a la app:
+
+- **Escrituras:** el operador bloquea todas las tablas públicas en `SHARE ROW EXCLUSIVE` desde el inicio hasta el
+  `COMMIT`. Cualquier escritura espera ese tiempo. El ensayo lo mide como `blockedMs`, con un escritor concurrente
+  sobre `tickets`.
+- **Lecturas de `tickets` y `ticketSlaOutcomes`:** cada `ALTER TABLE` toma `ACCESS EXCLUSIVE` y lo conserva hasta el
+  `COMMIT`, incluida la verificación posterior (huellas de todas las tablas). El ensayo lo mide como `readBlockedMs`,
+  con un lector concurrente.
+- **`lock_timeout` de 3 s:** una lectura larga sobre `tickets` o `ticketSlaOutcomes` (el balance mensual o un
+  respaldo, por ejemplo) hace fallar la ventana entera con `55P03` y no cambia nada. Mientras espera, ese intento
+  fallido también pausa las escrituras y las lecturas de la tabla en espera hasta 3 s (`failedAttempt` en el ensayo).
+
+**`lock_timeout` en todos los caminos (confirmado).** `runEvolutionMigrationOperator` ejecuta, justo después del
+`BEGIN` y antes de cualquier lectura de catálogo, bloqueo consultivo, `LOCK TABLE` o DDL:
+`SET LOCAL lock_timeout='3s'; SET LOCAL statement_timeout='45s'; SET LOCAL idle_in_transaction_session_timeout='60s'`,
+y `transaction_timeout='180s'` en PostgreSQL 17. Vale para `--audit`, `--dry-run` y `--apply`. El migrador corre
+dentro de esa misma transacción (su `BEGIN`/`COMMIT` se convierte en un savepoint), así que sus `ALTER TABLE` heredan
+el límite. Ninguna sentencia posterior lo cambia ni lo restablece. No hizo falta cambiar el operador. Lo fijan:
+
+- una prueba sin base, para los tres modos, con 0007 y con 0024;
+- el ensayo real, con `55P03` tras unos 3 s en `--audit` (detrás de un `ACCESS EXCLUSIVE`), en `--apply` (detrás de
+  un lector de `tickets`, y detrás de un lector de `ticketSlaOutcomes`) y en `--dry-run`.
+
+**Gramática, solo en el índice 24** (`analyzeEvolutionSql`, catálogo `TICKET_PRIORITY_SOURCE_CATALOG`):
+
+- Solo `ALTER TABLE` sobre `tickets` y `"ticketSlaOutcomes"`.
+- `ADD COLUMN` solo admite las siete columnas revisadas, cada una con su texto exacto y una sola vez. Falla con
+  `unexpected_evolution_column` otro tipo, otro valor por defecto, otra nulabilidad, un `REFERENCES` en línea, otra
+  columna o una columna en otra tabla.
+- `ADD CONSTRAINT` solo admite los tres CHECK revisados, cada uno en su tabla, con su texto exacto y una sola vez.
+  Falla con `unexpected_ticket_constraint` un CHECK con otra lista, con `OR`, sin `NOT VALID`, con otro nombre o en
+  otra tabla, y también una FK.
+- `VALIDATE CONSTRAINT`, `ALTER COLUMN` y cualquier otra subcláusula fallan con `unsupported_evolution_ddl`. `CREATE
+  INDEX` falla con `unexpected_evolution_index`; `CREATE TABLE`, escrituras de datos y `DROP` también se rechazan.
+- El archivo completo debe crear exactamente las siete columnas y los tres CHECK (`reviewed_catalog_mismatch`,
+  comprobado por `analyzeReviewedEvolutionFile`). Las mismas sentencias en otro índice se rechazan.
+
+**Catálogo revisado.** Las definiciones son las de PostgreSQL 17 (`pg_get_constraintdef(oid,true)`). Se comparan
+token por token, como en 0023:
+
+| Objeto | Definición | `convalidated` |
+| --- | --- | --- |
+| `tickets_priority_source` | `CHECK ("prioritySource" = ANY (ARRAY['default'::text, 'tier'::text, 'manual'::text])) NOT VALID` | `false` |
+| `tickets_requester_tier` | `CHECK ("requesterTier" = ANY (ARRAY['low'::text, 'normal'::text, 'high'::text])) NOT VALID` | `false` |
+| `ticket_sla_outcomes_priorities` | `CHECK (("initialPriority" = ANY (ARRAY['low'::text, …, 'urgent'::text])) AND ("finalPriority" = ANY (ARRAY['low'::text, …, 'urgent'::text]))) NOT VALID` | `false` |
+
+| Columna | Tipo | NOT NULL | Valor por defecto |
+| --- | --- | --- | --- |
+| `tickets.prioritySource` | `text` | sí | `'default'::text` |
+| `tickets.requesterTier`, `requesterJobTitle`, `requesterAreaId`, `requesterAreaName` | `text` | no | ninguno |
+| `ticketSlaOutcomes.initialPriority`, `finalPriority` | `text` | no | ninguno |
+
+La forma de la tercera definición (cada operando del `AND` entre paréntesis) sale de las reglas del deparser de
+PostgreSQL. La confirman el trabajo de base del CI y el ensayo. Si no coincide, el ensayo imprime lo que muestra
+PostgreSQL: **no aplicar en producción** hasta corregir el catálogo en un PR revisado.
+
+**Qué comprueba el operador:**
+
+- **Al aplicar** (después del migrador y antes del `COMMIT`):
+  - los tres CHECK existen (`evolution_constraint_missing`);
+  - siguen con `convalidated=false` (`unexpected_evolution_constraint_validation`);
+  - tienen su definición exacta, no son `DEFERRABLE` y son de tipo `c` (`evolution_constraint_definition_mismatch`);
+  - las siete columnas tienen el tipo, la nulabilidad y el valor por defecto del catálogo
+    (`evolution_added_column_schema_mismatch`);
+  - en `tickets` y `ticketSlaOutcomes` no aparece ninguna restricción (una FK, por ejemplo) ni ningún índice fuera del
+    catálogo (`unexpected_evolution_constraint`, `unexpected_evolution_index`).
+
+  Además siguen las comprobaciones de siempre: columnas originales intactas, ningún ticket con otro origen o con foto
+  del solicitante, ningún resultado de SLA con prioridades (`unexpected_evolution_backfill`) y huellas de todas las
+  tablas.
+- **En `--audit`, y en `--dry-run` y `--apply` sobre una base ya migrada:** los tres CHECK (existencia, definición y
+  `convalidated`) y las siete columnas. Así, un CHECK borrado, cambiado, validado o vuelto a crear sin `NOT VALID`, o
+  una columna con otro tipo o valor por defecto, impiden `already_applied_no_changes`. Igual que en 0023, una FK o un
+  índice agregados a mano después en `tickets` o `ticketSlaOutcomes` solo se detectan al aplicar, no en `--audit`.
+- **Antes de aplicar:** no existe ninguna de las columnas ni ninguno de los nombres del catálogo
+  (`partial_evolution_schema_without_journal`).
+- **Un byte distinto en el archivo** (`migration_source_hash_mismatch`) detiene el operador antes de consultar la base,
+  aunque el campo `hash` del artefacto se haya ajustado al archivo alterado.
+
+**Compatibilidad del código:**
+
+- **`main` sin F2 tolera el esquema migrado:**
+  - los `INSERT` de tickets nombran sus columnas, así que los tickets nuevos nacen con `'default'` y sin foto;
+  - las respuestas de tickets a clientes pasan por la lista permitida `ticketResponse` (`lib/server.ts:353-367`), que
+    no incluye las columnas nuevas;
+  - la respuesta del `PATCH` de tickets (solo personal) devuelve la fila de `RETURNING *` completa
+    (`lib/ticket-mutations.ts:373,410`). En el intervalo trae las claves nuevas con `'default'` y NULL, sin datos,
+    porque `main` nunca las escribe. F2 aplica la lista permitida también ahí;
+  - la exportación de negocio (solo administración) incluye las columnas nuevas, vacías.
+- **El código de F2 no tolera la falta de las columnas:** las escribe al crear tickets y las lee al calcular la
+  prioridad y el SLA. El orden es obligatorio: primero la migración, después el merge de F2
+  ([VENTANA_0024.md](VENTANA_0024.md)).
+- **Volver a `main` después de F2 tiene un límite de confidencialidad:** el `PATCH` de `main` devolvería al personal,
+  agentes incluidos, el `requesterTier` real que F2 ya escribió. Ver la reversión en la ventana.
+
+**Respaldos entre la migración y el merge de F2:**
+
+- **Respaldos de antes de la migración:** el código de `main` no puede restaurarlos en la base migrada, porque su
+  `ADDED_BACKUP_COLUMNS` no conoce las columnas nuevas de `tickets` ni de `ticketSlaOutcomes`. Falla con «Schema version
+  mismatch: tickets» antes de escribir nada.
+- **Respaldos hechos después de la migración:** traen las columnas nuevas, y `main` los restaura.
+- **Con F2:** se aceptan los dos tipos (el caso `pre-0024-backup-restores-with-defaults` de F2).
+- **Simulacro de recuperación:** 0024 no agrega FK, así que no necesita el ajuste que hizo falta para 0023.
+- **Conviene que este intervalo sea corto.**
+
+**Pruebas:**
+
+- `scripts/check-evolution-production-migration.test.mjs` (sin base) cubre:
+  - el hash fijado y el archivo alterado;
+  - la gramática positiva y negativa: CHECK con otra lista o sin `NOT VALID`, `VALIDATE`, FK, columna con otro tipo o
+    valor por defecto, índice, tabla y archivo incompleto;
+  - 0024 desde 0023, y 0023 + 0024 desde 0022, con un `55P03` en la última sentencia que no deja nada;
+  - la auditoría posterior frente a un CHECK ausente, validado o cambiado y a una columna cambiada;
+  - la aplicación frente a una FK, un índice, un `VALIDATE`, un CHECK o una columna cambiados y un relleno;
+  - el esquema parcial;
+  - `lock_timeout` en los tres modos.
+- `scripts/migration-0024-sql.test.ts` cubre el SQL, el diario y el hash (adaptada de la rama de F2).
+- `scripts/check-evolution-0024-database.mjs` (trabajo de base del CI con 3.000 tickets, y ensayo local con 40.000)
+  corre el operador real contra PostgreSQL:
+  - crea su propia base `daybook_ticket`, la migra a 0023 y carga tickets, dos mensajes por ticket y resultados de SLA;
+  - prueba el hash alterado y el `55P03` en los cuatro caminos, sin dejar nada;
+  - con un disparador de eventos, inyecta durante la aplicación una FK, un `VALIDATE`, otro valor por defecto, otro
+    tipo de columna y un índice, y comprueba que cada uno aborta antes del `COMMIT`;
+  - aplica con un escritor y un lector concurrentes y mide `blockedMs`, `readBlockedMs` y `applyMs`;
+  - comprueba el `relfilenode`, `convalidated=false`, la ausencia de relleno y las escrituras rechazadas (`23514`,
+    `23502`);
+  - comprueba que la auditoría detecta un `VALIDATE`, un CHECK ausente, con otra lista o sin `NOT VALID`, otro valor
+    por defecto, otro tipo y el archivo alterado.
+
+**En la ventana:** [VENTANA_0024.md](VENTANA_0024.md). El coordinador actualiza el envoltorio privado `prod-run.sh`
+para que admita `--through=0024`. Esa copia no está en Git.
 

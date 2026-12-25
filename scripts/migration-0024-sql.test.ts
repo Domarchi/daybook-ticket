@@ -1,12 +1,14 @@
 /**
  * Migración 0024 (F2: prioridad derivada de la categoría del usuario), sin base de datos. Viene antes que el código de
- * F2: aquí solo se comprueba el SQL, su registro en el diario y su hash. Las pruebas del código de F2 (respaldo,
- * exportación, borrado, derivación y confidencialidad) viajan con F2.
+ * F2: aquí solo se comprueba el SQL, su registro en el diario y su hash revisado. Las pruebas del código de F2 (respaldo,
+ * exportación, borrado, derivación y confidencialidad) viajan con F2. Adaptada de scripts/migration-0024-sql.test.ts de
+ * la rama F2 (1f1619c): el hash, además, debe ser el fijado en el operador de publicación.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { REVIEWED_EVOLUTION_MIGRATIONS } from './migrate-evolution-production.mjs';
 
 const TAG = '0024_ticket_priority_source';
 const bytes = readFileSync(`drizzle-postgres/${TAG}.sql`),
@@ -23,11 +25,13 @@ const statements = sql
   )
   .filter(Boolean);
 
-test('0024 is the reviewed file, byte for byte (its SHA-256 is pinned here until the release operator pins it)', () => {
-  assert.equal(
-    createHash('sha256').update(bytes).digest('hex'),
-    '2f03d27c3f26fb0f815fec58e36eced462f3992d95a6265eb7b56eae1e155b4a',
-  );
+test('0024 is the reviewed file, byte for byte: its SHA-256 is the one pinned in the release operator', () => {
+  const pinned = REVIEWED_EVOLUTION_MIGRATIONS.find(entry => entry.tag === TAG);
+  assert.ok(pinned);
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), pinned.hash);
+  // The approved file of the F2 branch (1f1619c), frozen in review (Strange, F2 r1).
+  assert.equal(pinned.hash, '2f03d27c3f26fb0f815fec58e36eced462f3992d95a6265eb7b56eae1e155b4a');
+  assert.equal(pinned.when, 1793912017000);
 });
 
 test('0024 is registered in the journal right after 0023, with the reviewed timestamp convention', () => {
