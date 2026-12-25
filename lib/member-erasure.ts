@@ -77,12 +77,25 @@ export async function eraseMemberInTransaction(
   // purged and goes into backups). The snapshot keys leave the stored creation of each of their tickets: found by
   // primary key (operationId = the ticket's creationKey) within this workspace, so it rewrites only their rows, never
   // the table. New creations no longer store them (lib/ticket-mutations.ts storedTicketResult). The name and the email
-  // in those rows predate F2 and are not touched here.
+  // in those rows predate F2 and are not touched here (a replay answers them from the live ticket).
   await tx.query(
     `UPDATE operations o SET "resultJson"=(o."resultJson"::jsonb #- '{ticket,requesterJobTitle}' #- '{ticket,requesterTier}' #- '{ticket,requesterAreaId}' #- '{ticket,requesterAreaName}')::text
       FROM tickets t WHERE t."ownerId"=$1 AND t."requesterMemberId"=$2
       AND o."operationId"=t."creationKey" AND o."ownerId"=$1 AND o.kind='ticket' AND o."resultJson"<>'null'
       AND (o."resultJson"::jsonb->'ticket') ?| ARRAY['requesterJobTitle','requesterTier','requesterAreaId','requesterAreaName']`,
+    [owner, member.id],
+  );
+  // F2 r4 (I-2b): survey answers stored before F2 r4 kept the full ticket row (SELECT *), with the snapshot, name and
+  // email of its requester. Only the requester answers the survey (lib/satisfaction.ts), so they are this person's
+  // operations: found by the index operations_scope (ownerId, memberId, kind), never a scan of the table. Each is
+  // reduced to what the new ones keep — { ticket: { id }, satisfaction } (lib/ticket-mutations.ts
+  // storedSatisfactionResult) — so a replay still locks the ticket by its id and re-checks the ACL. Only rows with a
+  // numeric id and something more than it are rewritten; a new, already clean or in-progress ('null') row is not.
+  await tx.query(
+    `UPDATE operations o SET "resultJson"=jsonb_build_object('ticket', jsonb_build_object('id', o."resultJson"::jsonb->'ticket'->'id'), 'satisfaction', o."resultJson"::jsonb->'satisfaction')::text
+      WHERE o."ownerId"=$1 AND o."memberId"=$2 AND o.kind='satisfaction' AND o."resultJson"<>'null'
+      AND jsonb_typeof(o."resultJson"::jsonb->'ticket'->'id')='number'
+      AND (o."resultJson"::jsonb->'ticket') - 'id' <> '{}'::jsonb`,
     [owner, member.id],
   );
   await tx.query(`UPDATE tickets SET assignee=$1, version=version+1 WHERE "ownerId"=$2 AND "assigneeMemberId"=$3`, [

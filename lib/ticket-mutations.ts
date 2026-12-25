@@ -86,7 +86,10 @@ export async function lockTicket(
  * `present` shapes what the caller answers from the stored result, with the role re-read in this transaction: a replay
  * answers with the actor's current role, not the one stored with the first answer (F2: the ticket projection). On a
  * replay it also receives the ticket row locked again in this transaction (`live`).
- * `store` is what operations."resultJson" keeps of the result (F2 r2, I-2: never the requester snapshot of a ticket).
+ * `store` is what operations."resultJson" keeps of the result, and every caller declares it (F2 r4, I-2b: never the
+ * row of a ticket or a member — the table is never purged and goes into backups). As a last net, whatever `store`
+ * returns is written without the PERSONAL_SNAPSHOT_KEYS, at any level; the answer of the first time is not touched.
+ * The reviewed stores and the routes that use them: scripts/operations-personal-data.test.ts.
  */
 export async function runOperation<T, R = T>(
   access: AccessContext,
@@ -94,9 +97,8 @@ export async function runOperation<T, R = T>(
   kind: string,
   payload: unknown,
   work: (tx: PoolClient, fresh: AccessContext) => Promise<T>,
-  present: (result: T, fresh: AccessContext, live?: Ticket & { ownerId: string }) => R = result =>
-    result as unknown as R,
-  store: (result: T) => unknown = result => result,
+  present: (result: T, fresh: AccessContext, live?: Ticket & { ownerId: string }) => R,
+  store: (result: T) => unknown,
 ): Promise<R> {
   const hash = operationHash(payload);
   return db().transaction(async tx => {
@@ -127,7 +129,7 @@ export async function runOperation<T, R = T>(
     }
     const result = await work(tx, fresh);
     await tx.query('UPDATE operations SET "resultJson"=$1 WHERE "operationId"=$2 AND "ownerId"=$3', [
-      JSON.stringify(store(result)),
+      JSON.stringify(store(result), withoutPersonalSnapshotKeys),
       id,
       access.ownerId,
     ]);
@@ -136,36 +138,78 @@ export async function runOperation<T, R = T>(
 }
 /** The requester snapshot of a ticket (migration 0024): personal data the erasure clears (lib/member-erasure.ts). */
 const REQUESTER_SNAPSHOT_KEYS = Object.keys(NO_REQUESTER_SNAPSHOT);
-function withoutRequesterSnapshot(row: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(row).filter(([key]) => !REQUESTER_SNAPSHOT_KEYS.includes(key)));
+/**
+ * F2 r4 (I-2b): the keys operations."resultJson" never keeps, at any level — the requester snapshot of a ticket and the
+ * category, job title and area of a member (migrations 0023/0024), all of them cleared by the erasure.
+ */
+export const PERSONAL_SNAPSHOT_KEYS: readonly string[] = Object.freeze([
+  ...REQUESTER_SNAPSHOT_KEYS,
+  'userTier',
+  'jobTitle',
+  'areaId',
+]);
+/** A JSON.stringify replacer that drops the PERSONAL_SNAPSHOT_KEYS at every level (runOperation's last net). */
+function withoutPersonalSnapshotKeys(key: string, value: unknown): unknown {
+  return PERSONAL_SNAPSHOT_KEYS.includes(key) ? undefined : value;
 }
-function requesterSnapshotIn(row: object): Record<string, unknown> {
+/** The columns of a replayed ticket taken from the row locked again (`live`), never from the stored copy. */
+const LIVE_TICKET_KEYS = [...REQUESTER_SNAPSHOT_KEYS, 'requesterName', 'requesterEmail'];
+function withoutKeys(row: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).filter(([key]) => !keys.includes(key)));
+}
+function onlyKeys(row: object, keys: readonly string[]): Record<string, unknown> {
   const source = row as Record<string, unknown>;
-  return Object.fromEntries(REQUESTER_SNAPSHOT_KEYS.filter(key => key in source).map(key => [key, source[key]]));
+  return Object.fromEntries(keys.filter(key => key in source).map(key => [key, source[key]]));
 }
 /**
  * F2 r2 (I-2): what operations."resultJson" keeps of a new ticket — the team's projection without the requester
  * snapshot (job title, area, category), nor the internal columns (ownerId, creationKey, the policy snapshot). The
- * table is never purged and goes into backups; the snapshot lives only in tickets, where the erasure clears it.
+ * table is never purged and goes into backups. It still keeps the requester's name and email (as before F2); a replay
+ * answers them from the live ticket, and the erasure does not rewrite them (docs/AISLAMIENTO.md, residual risk).
  */
 export function storedTicketResult(result: { ticket: Record<string, unknown> }): { ticket: Record<string, unknown> } {
   return {
-    ticket: withoutRequesterSnapshot(ticketResponseFor(result.ticket, 'agent') as unknown as Record<string, unknown>),
+    ticket: withoutKeys(ticketResponseFor(result.ticket, 'agent') as unknown as Record<string, unknown>, [
+      ...REQUESTER_SNAPSHOT_KEYS,
+    ]),
   };
+}
+/**
+ * F2 r4 (I-2b): what operations."resultJson" keeps of a survey answer — the ticket id, so a replay locks the current
+ * ticket and re-checks its ACL (runOperation), and the survey the route answers. Never the ticket row.
+ */
+export function storedSatisfactionResult<S>(result: { ticket: { id: number }; satisfaction: S }): {
+  ticket: { id: number };
+  satisfaction: S;
+} {
+  return JSON.parse(
+    JSON.stringify(
+      { ticket: { id: result.ticket.id }, satisfaction: result.satisfaction },
+      withoutPersonalSnapshotKeys,
+    ),
+  );
+}
+/**
+ * F2 r4: what operations."resultJson" keeps of a new message — the message the route answers (explicit columns, the
+ * quote and the mentions as id and name), which a replay answers as is. The snapshot keys are dropped at any level,
+ * should a future field bring a member or ticket row.
+ */
+export function storedMessageResult<M>(result: { message: M }): { message: M } {
+  return JSON.parse(JSON.stringify({ message: result.message }, withoutPersonalSnapshotKeys));
 }
 /**
  * F2: the answer to a ticket result (a new ticket, first time or replayed) for the role re-read in the transaction: a
  * client gets the base columns, an agent adds the priority source and the requester snapshot, owner and admin also the
  * requester category. A replay after a demotion answers with the new role, not the stored row.
- * F2 r2 (I-2): on a replay the snapshot comes from the ticket row locked again (`live`), never from the stored copy —
- * so a replay answers what the first answer did, and nothing of a person erased since then (nor of an old full row).
+ * F2 r2 (I-2): on a replay the snapshot comes from the ticket row locked again (`live`), never from the stored copy.
+ * F2 r4 (m-1): so do the requester's name and email — a replay answers nothing of a person erased since then.
  */
 export function presentTicketResult<T extends { ticket: Record<string, unknown> }>(
   saved: T,
   fresh: AccessContext,
   live?: object,
 ): { ticket: Ticket } {
-  const row = { ...withoutRequesterSnapshot(saved.ticket), ...requesterSnapshotIn(live ?? saved.ticket) };
+  const row = { ...withoutKeys(saved.ticket, LIVE_TICKET_KEYS), ...onlyKeys(live ?? saved.ticket, LIVE_TICKET_KEYS) };
   return { ticket: ticketResponseFor(row, fresh.role) };
 }
 export async function recordEvent(

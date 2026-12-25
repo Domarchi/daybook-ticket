@@ -16,6 +16,7 @@ import {
   publicReplyRecipients,
   recordEvent,
   staffNotificationRecipients,
+  storedMessageResult,
 } from '@/lib/ticket-mutations';
 import { linkReadyAttachments } from '@/lib/attachments';
 import { after } from 'next/server';
@@ -135,6 +136,9 @@ export async function POST(request: Request, context: RouteContext) {
           );
         return { message };
       },
+      result => result,
+      // F2 r4: what operations keeps of a message (lib/ticket-mutations.ts storedMessageResult).
+      storedMessageResult,
     );
     after(async () => {
       await Promise.allSettled([

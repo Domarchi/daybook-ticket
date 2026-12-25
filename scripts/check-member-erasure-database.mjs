@@ -190,10 +190,46 @@ try {
   const pedroJson = JSON.stringify({ ticket: pedroTicket });
   await insertOperation(pedroTicket.creationKey, pedro.memberId, pedroJson);
 
+  // F2 r4 (I-2b): survey answers as operations kept them before F2 r4 — the full ticket row (SELECT * of lockTicket) —
+  // for her and for Pedro, plus one of hers in the new format and one still in progress. Only the requester answers.
+  const insertSurvey = (memberId, resultJson) => {
+    const operationId = randomUUID();
+    return client
+      .query(
+        `INSERT INTO operations("operationId","ownerId","memberId",kind,"requestHash","resultJson","createdAt") VALUES($1,$2,$3,'satisfaction','qa-erase',$4,$5)`,
+        [operationId, main.ownerId, memberId, resultJson, now],
+      )
+      .then(() => operationId);
+  };
+  const survey = ticket => ({
+    id: randomUUID(),
+    ticketId: ticket,
+    resolvedAt: now,
+    score: 5,
+    comment: 'Muy buena atención',
+    submittedAt: now,
+    available: false,
+  });
+  const rosaSurvey = survey(ticketId),
+    rosaOldSurvey = await insertSurvey(rosa.memberId, JSON.stringify({ ticket: rosaTicket, satisfaction: rosaSurvey }));
+  assert.match(
+    (await one('SELECT "resultJson" FROM operations WHERE "operationId"=$1', [rosaOldSurvey])).resultJson,
+    /Jefa de finanzas/,
+    'positive control: the old survey row carries her job title',
+  );
+  const rosaNewSurveyJson = JSON.stringify({ ticket: { id: newFormat.id }, satisfaction: survey(newFormat.id) }),
+    rosaNewSurvey = await insertSurvey(rosa.memberId, rosaNewSurveyJson),
+    rosaSurveyInProgress = await insertSurvey(rosa.memberId, 'null');
+  const pedroSurveyJson = JSON.stringify({ ticket: pedroTicket, satisfaction: survey(pedroTicket.id) }),
+    pedroSurvey = await insertSurvey(pedro.memberId, pedroSurveyJson);
+
   // Limits: the owner and oneself cannot be erased; the confirmation is the route's job.
   await assert.rejects(eraseMemberInTransaction(client, main.access, main.access.member.id), /propietaria/);
 
-  const result = await eraseMemberInTransaction(client, main.access, rosa.memberId, now);
+  // The erasure runs over a recording client, so its cleanups of operations can be explained below (m-3).
+  const recorded = [];
+  const recording = { query: (sql, values) => (recorded.push({ sql, values }), client.query(sql, values)) };
+  const result = await eraseMemberInTransaction(recording, main.access, rosa.memberId, now);
   assert.equal(result.identityDeleted, true);
   assert.equal(result.tickets, 3, 'her three tickets');
   assert.equal(result.messages, 1);
@@ -291,6 +327,73 @@ try {
     (await one('SELECT "resultJson" FROM operations WHERE "operationId"=$1', [pedroTicket.creationKey])).resultJson,
     pedroJson,
   );
+
+  // F2 r4 (I-2b): her old survey row is reduced to { ticket: { id }, satisfaction } — what the new ones keep — so it no
+  // longer has her job title, area, category, name nor email; the replay still finds the ticket id.
+  const storedOf = async operationId =>
+    (await one('SELECT "resultJson" FROM operations WHERE "operationId"=$1', [operationId])).resultJson;
+  const oldSurvey = await storedOf(rosaOldSurvey);
+  assert.deepEqual(JSON.parse(oldSurvey), { ticket: { id: ticketId }, satisfaction: rosaSurvey });
+  for (const text of ['Jefa de finanzas', 'QA Finanzas', area, rosa.email, 'QA rosa', ...SNAPSHOT_KEYS])
+    assert.ok(!oldSurvey.includes(text), `her old survey row keeps ${text}`);
+  // The new-format row is not rewritten (byte for byte), the one in progress stays 'null', and Pedro's does not move.
+  assert.equal(await storedOf(rosaNewSurvey), rosaNewSurveyJson);
+  assert.equal(await storedOf(rosaSurveyInProgress), 'null');
+  assert.equal(await storedOf(pedroSurvey), pedroSurveyJson);
+  // None of her operations, of any kind, keeps her job title or a snapshot key.
+  const herOperations = await client.query(
+    `SELECT "operationId",kind,"resultJson" FROM operations WHERE "ownerId"=$1 AND "memberId"=$2`,
+    [main.ownerId, rosa.memberId],
+  );
+  assert.ok(herOperations.rows.length >= 4, 'her creations and surveys');
+  for (const row of herOperations.rows)
+    for (const text of ['Jefa de finanzas', ...SNAPSHOT_KEYS])
+      assert.ok(!row.resultJson.includes(text), `${row.kind} ${row.operationId} keeps ${text}`);
+
+  // m-3: the two cleanups of operations use indexes with a condition — never a sequential scan nor a full index scan of
+  // operations or tickets. Sequential scans are disabled only for the EXPLAIN: on these tiny tables the planner would
+  // prefer one even with a usable index; disabled, a Seq Scan in the plan means there is no index it can use.
+  const cleanups = recorded.filter(call => /^UPDATE operations\b/.test(call.sql));
+  assert.equal(cleanups.length, 2, 'the creations and the surveys');
+  const nodesOf = (node, found = []) => {
+    found.push(node);
+    for (const child of node.Plans ?? []) nodesOf(child, found);
+    return found;
+  };
+  await client.query('SET LOCAL enable_seqscan = off');
+  try {
+    for (const [label, { sql, values }] of [
+      ['creations', cleanups[0]],
+      ['surveys', cleanups[1]],
+    ]) {
+      const raw = (await client.query(`EXPLAIN (FORMAT JSON) ${sql}`, values)).rows[0]['QUERY PLAN'];
+      const nodes = nodesOf((typeof raw === 'string' ? JSON.parse(raw) : raw)[0].Plan);
+      const reads = nodes.filter(
+        node => node['Node Type'] !== 'ModifyTable' && ['operations', 'tickets'].includes(node['Relation Name']),
+      );
+      assert.ok(
+        reads.some(node => node['Relation Name'] === 'operations'),
+        `${label}: positive control, the plan reads operations`,
+      );
+      for (const node of reads) {
+        const where = `${label}: ${node['Node Type']} on ${node['Relation Name']}`;
+        if (node['Node Type'] === 'Bitmap Heap Scan') {
+          const bitmaps = nodesOf(node).filter(child => child['Node Type'] === 'Bitmap Index Scan');
+          assert.ok(bitmaps.length && bitmaps.every(child => child['Index Cond']), where);
+        } else {
+          assert.ok(['Index Scan', 'Index Only Scan'].includes(node['Node Type']), where);
+          assert.ok(node['Index Cond'], `${where} without an index condition (it would read the whole index)`);
+        }
+      }
+      if (label === 'surveys')
+        assert.ok(
+          nodes.some(node => node['Index Name'] === 'operations_scope'),
+          'surveys: found by operations_scope (ownerId, memberId, kind)',
+        );
+    }
+  } finally {
+    await client.query('RESET enable_seqscan');
+  }
   const message = await one('SELECT * FROM messages WHERE "ticketId"=$1', [ticketId]);
   assert.equal(message.author, ERASED_NAME);
   assert.equal(message.body, 'Mi notebook no enciende', 'what she wrote stays as the company record');
