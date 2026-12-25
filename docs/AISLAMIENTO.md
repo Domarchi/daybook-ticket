@@ -99,6 +99,19 @@ La migración 0023 agrega a `members` la categoría (`userTier`: low, normal o h
 - **Caso `member-attributes-import-and-requests` (m-9).** Se importan 20 usuarios con cargo, área y categoría, y la lista real de `/api/workspace` se filtra como el directorio: por área, «sin área», categoría y la combinación de ambas, y también por consulta propia. Las solicitudes de acceso aprobadas, por correo escrito o por formulario, precargan el cargo sin los espacios de los extremos.
 - **Canario.** `listWorkspaceMembers` y `listMemberAreas` se comparan por valor exacto. Para cada cliente y para el agente (m-5), ninguna de las lecturas del canario contiene la clave `userTier` en ningún nivel (`hasKeyDeep`).
 - **Confidencialidad de la categoría.** `publicMember` (el viewer, el contexto de acceso y toda respuesta que pueda llegar a un cliente o a un agente) nunca la lleva. `staffMember` la agrega solo en respuestas a la administración, owner o admin: `listWorkspaceMembers`, la invitación y el PATCH de members. Un agente recibe las personas sin la categoría, y su consulta ni siquiera la lee. El alta de ticket responde con `ticketResponse`, una lista permitida de `ticketColumns`. `scripts/mobile-member-confidentiality.test.ts` recorre las claves de esas respuestas.
+  - **Riesgo residual aceptado por el dueño el 25-dic (revisión F2 r1, I-1).** La clave `userTier` o `requesterTier`
+    no llega a un agente ni a un cliente, pero la categoría se puede **deducir** de lo que sí ven. Con F2, la prioridad
+    derivada sigue un mapa uno a uno: Baja, Normal o Alta.
+    - **Agente:** ve el origen junto a la prioridad. «Por categoría» con «Alta» equivale a que el solicitante tenga
+      categoría Alta.
+    - **Cliente:** ve la prioridad de sus tickets nuevos y su plazo. Si nace «Alta» sin que nadie la eligiera, eso
+      equivale a ver su propia categoría.
+    - **Decisión:** el dueño la aceptó el 25-dic. El cliente sigue viendo la prioridad de su ticket y el agente sigue
+      viendo el origen («Por categoría» o «Manual»). No se cambia el código.
+    - **Qué protege la regla:** la categoría no se nombra ni se entrega como dato a un agente ni a un cliente. No
+      promete que no se pueda deducir.
+    - **Si se quiere cerrar después:** quitar el origen de la vista del agente, con una decisión nueva. En el portal no
+      tiene arreglo mientras el cliente vea la prioridad.
 - **Hueco cerrado en F2.** El PATCH de tickets (`lib/ticket-mutations.ts`) respondía al personal con la fila de `RETURNING *`. Desde F2, `tickets` lleva una copia de la categoría (`requesterTier`), así que toda respuesta de ticket pasa por la lista permitida por rol (ver la sección F2).
 
 ### Volver al código anterior después de F1 (plan de reversión, m-3)
