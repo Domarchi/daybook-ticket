@@ -1020,6 +1020,7 @@ test('F2: the priority from the category, its projection by role and its checks 
     '`ticketResponseFor`',
     '`presentTicketResult`',
     '`storedTicketResult`',
+    '`ticketEvents` no se purga',
     '`lockRequesterSnapshot`',
     'FOR SHARE',
     '`getConversationPage`',

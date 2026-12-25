@@ -4,7 +4,8 @@
  * persona anonimiza la instantánea completa de sus tickets y la copia que guardaba operations (F2 r2, I-2).
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import test from 'node:test';
 import { ADDED_BACKUP_COLUMNS, compatibleBackupColumns } from '../lib/backup-format';
 import { BUSINESS_EXPORT_TABLES, businessExportColumns } from '../lib/business-export';
@@ -183,6 +184,35 @@ test('the database checks cover the F2 cases the coordinator runs', () => {
   assert.match(recovery, /const prePriority = withoutPriorityColumns\(structuredClone\(recovered\)\)/);
   assert.match(recovery, /const preAreas = withoutPriorityColumns\(structuredClone\(recovered\)\)/);
   assert.match(recovery, /Backup tables reference tables outside the backup format/);
+});
+
+/** Every .ts, .tsx and .mjs file under a directory (no node_modules). */
+function sourceFiles(directory: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap(entry =>
+    entry.name === 'node_modules'
+      ? []
+      : entry.isDirectory()
+        ? sourceFiles(join(directory, entry.name))
+        : /\.(ts|tsx|mjs)$/.test(entry.name)
+          ? [join(directory, entry.name)]
+          : [],
+  );
+}
+
+test('m-4: ticketEvents is never purged — initialPriority is read from its first priority event', () => {
+  // No code of the application deletes or truncates the ticket history (the erasure only renames the actor).
+  for (const file of ['app', 'lib', 'db'].flatMap(sourceFiles)) {
+    const source = readFileSync(file, 'utf8');
+    assert.doesNotMatch(source, /DELETE\s+FROM\s+"?ticketEvents"?|TRUNCATE[^;`'"]*ticketEvents/i, file);
+  }
+  const erasure = readFileSync('lib/member-erasure.ts', 'utf8');
+  assert.match(erasure, /UPDATE "ticketEvents" SET "actorName"=\$1 WHERE/);
+  // The dependency is where the frozen outcome is computed, and the rule is written down.
+  const mutations = readFileSync('lib/ticket-mutations.ts', 'utf8');
+  assert.match(mutations, /FROM "ticketEvents" WHERE "ownerId"=\$1 AND "ticketId"=\$2 AND action=\\?'priority\\?'/);
+  assert.match(mutations, /ticketEvents is never purged/);
+  const doc = readFileSync('docs/AISLAMIENTO.md', 'utf8');
+  assert.match(doc, /`ticketEvents` no se purga: `initialPriority` depende de él/);
 });
 
 /** Code without layout: one space for any run of whitespace, none after `(`, no trailing comma nor space before `)`. */

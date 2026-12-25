@@ -479,6 +479,8 @@ export async function patchTicketInTransaction(
  * F2: the priority a ticket was created with. Every priority change (manual, or re-derived when the requester changes)
  * records a `priority` event in its own transaction, so the value before the first one is the initial priority; with
  * none, the priority never changed. No extra column: ticketEvents already holds it, by ticket, in this workspace.
+ * Rule (F2 r2, m-4; docs/AISLAMIENTO.md): ticketEvents is never purged while its ticket exists — a purge would turn a
+ * lowered priority into the initial one and hide it from «Prioridad bajada».
  */
 async function initialPriorityOf(
   tx: PoolClient,
