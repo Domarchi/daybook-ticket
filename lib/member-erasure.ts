@@ -66,8 +66,11 @@ export async function eraseMemberInTransaction(
   );
   await tx.query('DELETE FROM invitations WHERE "memberId"=$1 AND "ownerId"=$2', [member.id, owner]);
 
+  // F2: the job title copied into their tickets (free text that can name the person) goes too. The category and the
+  // area of that snapshot stay: without name and email they do not identify anyone, and they explain the priority and
+  // the SLA the ticket had (areas are a shared catalog; the F3/F5 reports group by them).
   const tickets = await tx.query(
-    `UPDATE tickets SET "requesterName"=$1, "requesterEmail"=$2, "updatedAt"=$3, version=version+1 WHERE "ownerId"=$4 AND "requesterMemberId"=$5`,
+    `UPDATE tickets SET "requesterName"=$1, "requesterEmail"=$2, "requesterJobTitle"=NULL, "updatedAt"=$3, version=version+1 WHERE "ownerId"=$4 AND "requesterMemberId"=$5`,
     [ERASED_NAME, email, now, owner, member.id],
   );
   await tx.query(`UPDATE tickets SET assignee=$1, version=version+1 WHERE "ownerId"=$2 AND "assigneeMemberId"=$3`, [

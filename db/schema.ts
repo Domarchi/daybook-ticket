@@ -150,8 +150,27 @@ export const tickets = pgTable(
     requirement: text('requirement'),
     categorySource: text('categorySource'),
     categoryConfidence: text('categoryConfidence'),
+    /**
+     * 0024 (F2): where the priority came from — 'tier' (the requester's category, at creation), 'manual' (a person of
+     * the team chose it) or 'default' (no category to derive from, and every ticket created before 0024). Never sent to
+     * a client (lib/server.ts ticketColumnsFor).
+     */
+    prioritySource: text('prioritySource').notNull().default('default'),
+    /**
+     * 0024 (F2): the requester as they were when the ticket was created, so a later change of category, job title or
+     * area never rewrites the past. NULL before 0024 and without a requester account. The category reaches only owner
+     * and admin; job title and area, the whole team; none of them a client. requesterAreaId has no foreign key on
+     * purpose: it is a historical snapshot (areas are archived, not deleted) and the name is copied beside it.
+     */
+    requesterTier: text('requesterTier'),
+    requesterJobTitle: text('requesterJobTitle'),
+    requesterAreaId: text('requesterAreaId'),
+    requesterAreaName: text('requesterAreaName'),
   },
   t => [
+    // 0024: created NOT VALID (no scan of the existing rows, which hold by construction); enforced for every write.
+    check('tickets_priority_source', sql`${t.prioritySource} IN ('default','tier','manual')`),
+    check('tickets_requester_tier', sql`${t.requesterTier} IN ('low','normal','high')`),
     index('tickets_owner_updated').on(t.ownerId, t.updatedAt),
     index('tickets_owner_page').on(t.ownerId, t.updatedAt.desc(), t.id.desc()),
     index('tickets_requester').on(t.ownerId, t.requesterMemberId),
@@ -249,8 +268,19 @@ export const ticketSlaOutcomes = pgTable(
     resolvedAt: text('resolvedAt').notNull(),
     customerCompanyId: text('customerCompanyId').references(() => customerCompanies.id),
     policySnapshot: text('policySnapshot'),
+    /**
+     * 0024 (F2): the priority the ticket was created with and the one in force when it was resolved, so a priority
+     * lowered before resolving stays visible next to its «met» SLA. NULL in outcomes recorded before 0024.
+     */
+    initialPriority: text('initialPriority'),
+    finalPriority: text('finalPriority'),
   },
   t => [
+    // 0024: created NOT VALID; NULL passes, so earlier outcomes hold by construction.
+    check(
+      'ticket_sla_outcomes_priorities',
+      sql`${t.initialPriority} IN ('low','normal','high','urgent') AND ${t.finalPriority} IN ('low','normal','high','urgent')`,
+    ),
     index('ticket_sla_outcomes_period').on(t.ownerId, t.resolvedAt),
     index('ticket_sla_outcomes_ticket').on(t.ownerId, t.ticketId),
   ],
