@@ -15,7 +15,13 @@ import { requireStaff, type AccessContext } from '../lib/access';
 import { ApiError } from '../lib/server';
 import { getConversationPage, getElevatedTickets, getTicketPage } from '../lib/ticket-search';
 import { parseTicketSearch } from '../lib/ticket-search-query';
-import { operationHash, patchTicketInTransaction, presentTicketResult, runOperation } from '../lib/ticket-mutations';
+import {
+  operationHash,
+  patchTicketInTransaction,
+  presentTicketResult,
+  runOperation,
+  storedTicketResult,
+} from '../lib/ticket-mutations';
 import { conversationSchema, ticketPageSchema, ticketSchema } from '../mobile/src/data/schemas';
 
 const SECRET_KEYS = ['requesterTier', 'prioritySource', 'requesterJobTitle', 'requesterAreaId', 'requesterAreaName'];
@@ -190,62 +196,139 @@ test('the list and the detail as owner or admin carry the category; as a client,
   assert.equal(detail.ticket.priority, 'high');
 });
 
-test('the answer to a new ticket created by a client never carries the source nor the snapshot (first time and replay)', async () => {
-  const client = actor('client');
-  const payload = { operationId: 'op-1', subject: STORED.subject };
-  let stored = 'null';
-  const roles: Record<string, AccessContext['role']> = { 'member-client': 'client' };
-  const transaction = mock.method(Database.prototype, 'transaction', async (work: (tx: PoolClient) => unknown) => {
-    const { tx } = fakeTx((sql, values) => {
-      if (/FROM members WHERE id=\$1/.test(sql))
-        return [{ ...memberRow(roles[String(values[0])] ?? 'client'), id: values[0] }];
-      if (/SELECT \* FROM operations/.test(sql))
-        return [
-          {
-            ownerId: 'owner-a',
-            memberId: client.member.id,
-            kind: 'ticket',
-            requestHash: operationHash(payload),
-            resultJson: stored,
-          },
-        ];
-      if (/^UPDATE operations/.test(sql)) stored = String(values[0]);
-      if (/SELECT \* FROM tickets WHERE id=\$1/.test(sql)) return [{ ...STORED }];
-      return [];
+/**
+ * runOperation for a new ticket as app/api/tickets/route.ts calls it (presentTicketResult, storedTicketResult), over a
+ * fake transaction: `stored` is what operations."resultJson" holds, `live` the ticket row a replay locks (SELECT *).
+ */
+function ticketOperation(
+  role: AccessContext['role'],
+  options: { stored?: string; live?: Record<string, unknown> } = {},
+) {
+  const who = actor(role);
+  const payload = { operationId: `op-${role}`, subject: STORED.subject };
+  const state = { stored: options.stored ?? 'null', writes: 0 };
+  const run = async (work: () => Promise<{ ticket: Record<string, unknown> }>) => {
+    const transaction = mock.method(Database.prototype, 'transaction', async (inner: (tx: PoolClient) => unknown) => {
+      const { tx } = fakeTx((sql, values) => {
+        if (/FROM members WHERE id=\$1/.test(sql)) return [{ ...memberRow(role), id: values[0] }];
+        if (/SELECT \* FROM operations/.test(sql))
+          return [
+            {
+              ownerId: 'owner-a',
+              memberId: who.member.id,
+              kind: 'ticket',
+              requestHash: operationHash(payload),
+              resultJson: state.stored,
+            },
+          ];
+        if (/^UPDATE operations/.test(sql)) {
+          state.writes += 1;
+          state.stored = String(values[0]);
+        }
+        if (/SELECT \* FROM tickets WHERE id=\$1/.test(sql)) return [{ ...(options.live ?? STORED) }];
+        return [];
+      });
+      return inner(tx);
     });
-    return work(tx);
-  });
-  const saved = process.env.DATABASE_URL;
-  process.env.DATABASE_URL = 'postgresql://nobody:nothing@127.0.0.1:1/none';
-  try {
-    // The stored result is the inserted row (RETURNING *), as in app/api/tickets/route.ts.
-    const first = await runOperation(
-      client,
-      'op-1',
-      'ticket',
-      payload,
-      async () => ({ ticket: { ...STORED } }),
-      presentTicketResult,
-    );
-    const replay = await runOperation(
-      client,
-      'op-1',
-      'ticket',
-      payload,
-      async () => assert.fail('no second write'),
-      presentTicketResult,
-    );
-    for (const answer of [first, replay]) {
-      for (const key of SECRET_KEYS) assert.equal(hasKeyDeep(answer, key), false, key);
-      for (const key of ['ownerId', 'creationKey', 'slaPolicySnapshot', 'slaStartedAt'])
-        assert.equal(hasKeyDeep(answer, key), false, key);
-      assert.equal(answer.ticket.priority, 'high', 'the client sees the priority, without where it came from');
+    const saved = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = 'postgresql://nobody:nothing@127.0.0.1:1/none';
+    try {
+      return await runOperation(
+        who,
+        payload.operationId,
+        'ticket',
+        payload,
+        work,
+        presentTicketResult,
+        storedTicketResult,
+      );
+    } finally {
+      transaction.mock.restore();
+      if (saved === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = saved;
     }
-    assert.match(stored, /requesterTier/, 'the full row stays in the private operations table only');
-  } finally {
-    transaction.mock.restore();
-    if (saved === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = saved;
+  };
+  return { run, state };
+}
+const FIRST_WRITE = async () => ({ ticket: { ...STORED } });
+const NO_SECOND_WRITE = async (): Promise<{ ticket: Record<string, unknown> }> => assert.fail('no second write');
+
+test('the answer to a new ticket created by a client never carries the source nor the snapshot (first time and replay)', async () => {
+  const operation = ticketOperation('client');
+  // The work returns the inserted row (RETURNING *), as in app/api/tickets/route.ts.
+  const first = await operation.run(FIRST_WRITE);
+  const replay = await operation.run(NO_SECOND_WRITE);
+  for (const answer of [first, replay]) {
+    for (const key of SECRET_KEYS) assert.equal(hasKeyDeep(answer, key), false, key);
+    for (const key of ['ownerId', 'creationKey', 'slaPolicySnapshot', 'slaStartedAt'])
+      assert.equal(hasKeyDeep(answer, key), false, key);
+    assert.equal(answer.ticket.priority, 'high', 'the client sees the priority, without where it came from');
+  }
+  assert.equal(operation.state.writes, 1);
+});
+
+test('I-2: operations keeps the projected row, never the requester snapshot nor the internal columns', async () => {
+  for (const role of ['owner', 'admin', 'agent', 'client'] as const) {
+    const operation = ticketOperation(role);
+    await operation.run(FIRST_WRITE);
+    const stored = JSON.parse(operation.state.stored);
+    for (const key of [
+      'requesterTier',
+      'requesterJobTitle',
+      'requesterAreaId',
+      'requesterAreaName',
+      'ownerId',
+      'creationKey',
+      'slaPolicySnapshot',
+    ])
+      assert.equal(hasKeyDeep(stored, key), false, `${role}: operations keeps ${key}`);
+    for (const value of [STORED.requesterJobTitle, STORED.requesterAreaName, STORED.requesterAreaId])
+      assert.ok(!operation.state.stored.includes(value), `${role}: operations keeps ${value}`);
+    // What a replay needs that no requester snapshot is: the id (to lock the ticket again), the base columns, the
+    // source and the SLA start of the team's answer.
+    assert.deepEqual(Object.keys(stored), ['ticket']);
+    assert.equal(stored.ticket.id, STORED.id);
+    assert.equal(stored.ticket.prioritySource, 'tier');
+    assert.equal(stored.ticket.slaStartedAt, STORED.slaStartedAt);
+    assert.equal(stored.ticket.priority, 'high');
+  }
+});
+
+test('I-2: a replay answers each role exactly what its first answer was', async () => {
+  for (const role of ['owner', 'admin', 'agent', 'client'] as const) {
+    const operation = ticketOperation(role);
+    const first = await operation.run(FIRST_WRITE);
+    const replay = await operation.run(NO_SECOND_WRITE);
+    assert.deepEqual(replay, first, role);
+    assert.deepEqual(first, presentTicketResult({ ticket: { ...STORED } }, actor(role)), role);
+    assert.equal(operation.state.writes, 1, role);
+  }
+  // Positive control: owner and admin do get the category on the replay, from the locked ticket row.
+  const admin = ticketOperation('admin');
+  await admin.run(FIRST_WRITE);
+  assert.equal((await admin.run(NO_SECOND_WRITE)).ticket.requesterTier, 'high');
+});
+
+test('I-2: after an erasure, a replay of an operation stored before this change answers the erased ticket, not the old copy', async () => {
+  // The old format: the full row (RETURNING *) with the job title and the category.
+  const old = JSON.stringify({ ticket: { ...STORED } });
+  const erased = {
+    ...STORED,
+    requesterName: 'Persona eliminada',
+    requesterTier: null,
+    requesterJobTitle: null,
+    requesterAreaId: null,
+    requesterAreaName: null,
+  };
+  for (const role of ['owner', 'admin', 'agent'] as const) {
+    const replay = await ticketOperation(role, { stored: old, live: erased }).run(NO_SECOND_WRITE);
+    for (const key of ['requesterJobTitle', 'requesterAreaId', 'requesterAreaName'])
+      assert.equal((replay.ticket as Record<string, unknown>)[key], null, `${role}: ${key}`);
+    if (role !== 'agent') assert.equal(replay.ticket.requesterTier, null, `${role}: requesterTier`);
+    assert.ok(!JSON.stringify(replay).includes(STORED.requesterJobTitle), role);
+    // The priority and its source stay (the decision keeps them).
+    assert.equal(replay.ticket.priority, 'high');
+    assert.equal(replay.ticket.prioritySource, 'tier');
   }
 });
 

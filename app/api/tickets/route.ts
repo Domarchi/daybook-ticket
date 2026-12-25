@@ -16,6 +16,7 @@ import { notificationStatements, drainOutboxBestEffort } from '@/lib/mail';
 import {
   runOperation,
   presentTicketResult,
+  storedTicketResult,
   eligibleRecipients,
   recordEvent,
   recordAutomaticAssignmentEvent,
@@ -200,6 +201,8 @@ export async function POST(request: Request) {
       // F2: an allowlist by the role re-read in the transaction (lib/server.ts ticketKeysFor): a client gets the same
       // columns as any ticket read (never the source nor the requester snapshot), an agent never the category.
       presentTicketResult,
+      // F2 r2 (I-2): operations keeps the projected row without the requester snapshot; a replay reads it from tickets.
+      storedTicketResult,
     );
     after(async () => {
       await Promise.allSettled([

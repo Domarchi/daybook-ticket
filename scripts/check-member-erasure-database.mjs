@@ -144,19 +144,58 @@ try {
     [area, ticketId, main.ownerId],
   );
 
+  // F2 r2 (I-2): the creation of her ticket as operations kept it before this change — the full row (RETURNING *), with
+  // her job title, area and category — and a second ticket of hers stored in the new format (no snapshot), plus one
+  // still in progress ('null'). operationId is the ticket's creationKey, as in app/api/tickets/route.ts.
+  const rosaTicket = await one('SELECT * FROM tickets WHERE id=$1', [ticketId]);
+  const insertOperation = (operationId, memberId, resultJson) =>
+    client.query(
+      `INSERT INTO operations("operationId","ownerId","memberId",kind,"requestHash","resultJson","createdAt") VALUES($1,$2,$3,'ticket','qa-erase',$4,$5)`,
+      [operationId, main.ownerId, memberId, resultJson, now],
+    );
+  await insertOperation(rosaTicket.creationKey, rosa.memberId, JSON.stringify({ ticket: rosaTicket }));
+  assert.match(
+    (await one('SELECT "resultJson" FROM operations WHERE "operationId"=$1', [rosaTicket.creationKey])).resultJson,
+    /Jefa de finanzas/,
+    'positive control: the old row carries her job title',
+  );
+  const newFormat = await one(
+    `INSERT INTO tickets("ownerId","creationKey",subject,"requesterName","requesterEmail","requesterMemberId",department,status,priority,"createdAt","updatedAt","dueAt","prioritySource","requesterTier","requesterJobTitle","requesterAreaId","requesterAreaName")
+     VALUES($1,$2,'QA borrar 2','QA rosa',$3,$4,'Soporte','open','high',$5,$5,$5,'tier','high','Jefa de finanzas',$6,'QA Finanzas') RETURNING id,"creationKey"`,
+    [main.ownerId, randomUUID(), rosa.email, rosa.memberId, now, area],
+  );
+  const newFormatJson = JSON.stringify({
+    ticket: { id: newFormat.id, subject: 'QA borrar 2', prioritySource: 'tier' },
+  });
+  await insertOperation(newFormat.creationKey, main.access.member.id, newFormatJson);
+  const inProgress = await one(
+    `INSERT INTO tickets("ownerId","creationKey",subject,"requesterName","requesterEmail","requesterMemberId",department,status,priority,"createdAt","updatedAt","dueAt")
+     VALUES($1,$2,'QA borrar 3','QA rosa',$3,$4,'Soporte','open','normal',$5,$5,$5) RETURNING id,"creationKey"`,
+    [main.ownerId, randomUUID(), rosa.email, rosa.memberId, now],
+  );
+  await insertOperation(inProgress.creationKey, rosa.memberId, 'null');
+
   // Somebody else's data must not move.
   const pedro = await person(main, 'client', 'pedro');
   await client.query(
     'UPDATE members SET "userTier"=\'low\',"jobTitle"=\'Analista\',"areaId"=$1 WHERE id=$2 AND "ownerId"=$3',
     [area, pedro.memberId, main.ownerId],
   );
+  // Pedro's ticket, its snapshot and its stored creation (old format) stay as they are.
+  const pedroTicket = await one(
+    `INSERT INTO tickets("ownerId","creationKey",subject,"requesterName","requesterEmail","requesterMemberId",department,status,priority,"createdAt","updatedAt","dueAt","prioritySource","requesterTier","requesterJobTitle","requesterAreaId","requesterAreaName")
+     VALUES($1,$2,'QA pedro','QA pedro',$3,$4,'Soporte','open','low',$5,$5,$5,'tier','low','Analista',$6,'QA Finanzas') RETURNING *`,
+    [main.ownerId, randomUUID(), pedro.email, pedro.memberId, now, area],
+  );
+  const pedroJson = JSON.stringify({ ticket: pedroTicket });
+  await insertOperation(pedroTicket.creationKey, pedro.memberId, pedroJson);
 
   // Limits: the owner and oneself cannot be erased; the confirmation is the route's job.
   await assert.rejects(eraseMemberInTransaction(client, main.access, main.access.member.id), /propietaria/);
 
   const result = await eraseMemberInTransaction(client, main.access, rosa.memberId, now);
   assert.equal(result.identityDeleted, true);
-  assert.equal(result.tickets, 1);
+  assert.equal(result.tickets, 3, 'her three tickets');
   assert.equal(result.messages, 1);
 
   const member = await one('SELECT * FROM members WHERE id=$1', [rosa.memberId]);
@@ -179,25 +218,78 @@ try {
   assert.equal(ticket.requesterName, ERASED_NAME);
   assert.equal(ticket.requesterEmail, erasedEmail(rosa.memberId));
   assert.equal(ticket.subject, 'QA borrar', 'the ticket itself is kept');
-  // F2: her job title leaves the snapshot; the category and the area stay (they explain the priority and the SLA and,
-  // without name or e-mail, do not point at her); the priority and its source do not move.
+  // F2 r2 (I-2, spec §3 L72): the whole snapshot is anonymized — job title, area and category — in every ticket of
+  // hers; the priority and its source do not move.
+  const snapshotOf = row => ({
+    requesterJobTitle: row.requesterJobTitle,
+    requesterTier: row.requesterTier,
+    requesterAreaId: row.requesterAreaId,
+    requesterAreaName: row.requesterAreaName,
+    priority: row.priority,
+    prioritySource: row.prioritySource,
+  });
+  assert.deepEqual(snapshotOf(ticket), {
+    requesterJobTitle: null,
+    requesterTier: null,
+    requesterAreaId: null,
+    requesterAreaName: null,
+    priority: 'high',
+    prioritySource: 'tier',
+  });
+  assert.deepEqual(snapshotOf(await one('SELECT * FROM tickets WHERE id=$1', [newFormat.id])), {
+    requesterJobTitle: null,
+    requesterTier: null,
+    requesterAreaId: null,
+    requesterAreaName: null,
+    priority: 'high',
+    prioritySource: 'tier',
+  });
+  // Neither tickets nor operations keep her job title or her category anywhere.
+  const SNAPSHOT_KEYS = ['requesterJobTitle', 'requesterTier', 'requesterAreaId', 'requesterAreaName'];
+  const hers = await client.query(
+    `SELECT t.id,t."requesterJobTitle",t."requesterTier",o."resultJson" FROM tickets t
+       LEFT JOIN operations o ON o."operationId"=t."creationKey" AND o."ownerId"=t."ownerId"
+      WHERE t."ownerId"=$1 AND t."requesterMemberId"=$2 ORDER BY t.id`,
+    [main.ownerId, rosa.memberId],
+  );
+  assert.equal(hers.rows.length, 3);
+  for (const row of hers.rows) {
+    assert.equal(row.requesterJobTitle, null, `ticket ${row.id}: job title`);
+    assert.equal(row.requesterTier, null, `ticket ${row.id}: category`);
+    assert.ok(row.resultJson !== null, `ticket ${row.id}: its creation is stored`);
+    assert.ok(!row.resultJson.includes('Jefa de finanzas'), `ticket ${row.id}: operations keeps her job title`);
+    for (const key of SNAPSHOT_KEYS)
+      assert.ok(!row.resultJson.includes(key), `ticket ${row.id}: operations keeps ${key}`);
+  }
+  // The old-format row keeps the rest (the replay reads the snapshot from tickets); the new one is not rewritten, and
+  // the one in progress stays 'null'.
+  const oldStored = JSON.parse(
+    (await one('SELECT "resultJson" FROM operations WHERE "operationId"=$1', [rosaTicket.creationKey])).resultJson,
+  );
   assert.deepEqual(
-    {
-      requesterJobTitle: ticket.requesterJobTitle,
-      requesterTier: ticket.requesterTier,
-      requesterAreaId: ticket.requesterAreaId,
-      requesterAreaName: ticket.requesterAreaName,
-      priority: ticket.priority,
-      prioritySource: ticket.prioritySource,
-    },
-    {
-      requesterJobTitle: null,
-      requesterTier: 'high',
-      requesterAreaId: area,
-      requesterAreaName: 'QA Finanzas',
-      priority: 'high',
-      prioritySource: 'tier',
-    },
+    [oldStored.ticket.id, oldStored.ticket.priority, oldStored.ticket.prioritySource],
+    [ticketId, 'high', 'tier'],
+  );
+  assert.equal(
+    (await one('SELECT "resultJson" FROM operations WHERE "operationId"=$1', [newFormat.creationKey])).resultJson,
+    newFormatJson,
+  );
+  assert.equal(
+    (await one('SELECT "resultJson" FROM operations WHERE "operationId"=$1', [inProgress.creationKey])).resultJson,
+    'null',
+  );
+  // Pedro's ticket and its stored creation do not move.
+  assert.deepEqual(snapshotOf(await one('SELECT * FROM tickets WHERE id=$1', [pedroTicket.id])), {
+    requesterJobTitle: 'Analista',
+    requesterTier: 'low',
+    requesterAreaId: area,
+    requesterAreaName: 'QA Finanzas',
+    priority: 'low',
+    prioritySource: 'tier',
+  });
+  assert.equal(
+    (await one('SELECT "resultJson" FROM operations WHERE "operationId"=$1', [pedroTicket.creationKey])).resultJson,
+    pedroJson,
   );
   const message = await one('SELECT * FROM messages WHERE "ticketId"=$1', [ticketId]);
   assert.equal(message.author, ERASED_NAME);

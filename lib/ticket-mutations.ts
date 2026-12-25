@@ -2,7 +2,7 @@ import { enqueueAutomationEvent } from './automation';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { ApiError, db, ticketResponseFor } from './server';
-import { initialPriorityFrom, rederivedPriority } from './ticket-priority';
+import { initialPriorityFrom, NO_REQUESTER_SNAPSHOT, rederivedPriority } from './ticket-priority';
 import { lockRequesterSnapshot } from './ticket-requester';
 import { acquireTicketWorkLock } from './work-lock';
 import { getSettingsInTransaction } from './settings-transaction';
@@ -84,7 +84,9 @@ export async function lockTicket(
 }
 /**
  * `present` shapes what the caller answers from the stored result, with the role re-read in this transaction: a replay
- * answers with the actor's current role, not the one stored with the first answer (F2: the ticket projection).
+ * answers with the actor's current role, not the one stored with the first answer (F2: the ticket projection). On a
+ * replay it also receives the ticket row locked again in this transaction (`live`).
+ * `store` is what operations."resultJson" keeps of the result (F2 r2, I-2: never the requester snapshot of a ticket).
  */
 export async function runOperation<T, R = T>(
   access: AccessContext,
@@ -92,7 +94,9 @@ export async function runOperation<T, R = T>(
   kind: string,
   payload: unknown,
   work: (tx: PoolClient, fresh: AccessContext) => Promise<T>,
-  present: (result: T, fresh: AccessContext) => R = result => result as unknown as R,
+  present: (result: T, fresh: AccessContext, live?: Ticket & { ownerId: string }) => R = result =>
+    result as unknown as R,
+  store: (result: T) => unknown = result => result,
 ): Promise<R> {
   const hash = operationHash(payload);
   return db().transaction(async tx => {
@@ -118,28 +122,51 @@ export async function runOperation<T, R = T>(
       const ticketId =
         (result as { ticket?: Ticket; message?: { ticketId: number } }).ticket?.id ??
         (result as { message?: { ticketId: number } }).message?.ticketId;
-      if (ticketId) await lockTicket(tx, fresh, ticketId);
-      return present(result, fresh);
+      const live = ticketId ? await lockTicket(tx, fresh, ticketId) : undefined;
+      return present(result, fresh, live);
     }
     const result = await work(tx, fresh);
     await tx.query('UPDATE operations SET "resultJson"=$1 WHERE "operationId"=$2 AND "ownerId"=$3', [
-      JSON.stringify(result),
+      JSON.stringify(store(result)),
       id,
       access.ownerId,
     ]);
     return present(result, fresh);
   });
 }
+/** The requester snapshot of a ticket (migration 0024): personal data the erasure clears (lib/member-erasure.ts). */
+const REQUESTER_SNAPSHOT_KEYS = Object.keys(NO_REQUESTER_SNAPSHOT);
+function withoutRequesterSnapshot(row: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).filter(([key]) => !REQUESTER_SNAPSHOT_KEYS.includes(key)));
+}
+function requesterSnapshotIn(row: object): Record<string, unknown> {
+  const source = row as Record<string, unknown>;
+  return Object.fromEntries(REQUESTER_SNAPSHOT_KEYS.filter(key => key in source).map(key => [key, source[key]]));
+}
 /**
- * F2: the answer to a stored ticket result (a new ticket, first time or replayed) for the role re-read in the
- * transaction: a client gets the base columns, an agent adds the priority source and the requester snapshot, owner and
- * admin also the requester category. A replay after a demotion answers with the new role, not the stored row.
+ * F2 r2 (I-2): what operations."resultJson" keeps of a new ticket — the team's projection without the requester
+ * snapshot (job title, area, category), nor the internal columns (ownerId, creationKey, the policy snapshot). The
+ * table is never purged and goes into backups; the snapshot lives only in tickets, where the erasure clears it.
+ */
+export function storedTicketResult(result: { ticket: Record<string, unknown> }): { ticket: Record<string, unknown> } {
+  return {
+    ticket: withoutRequesterSnapshot(ticketResponseFor(result.ticket, 'agent') as unknown as Record<string, unknown>),
+  };
+}
+/**
+ * F2: the answer to a ticket result (a new ticket, first time or replayed) for the role re-read in the transaction: a
+ * client gets the base columns, an agent adds the priority source and the requester snapshot, owner and admin also the
+ * requester category. A replay after a demotion answers with the new role, not the stored row.
+ * F2 r2 (I-2): on a replay the snapshot comes from the ticket row locked again (`live`), never from the stored copy —
+ * so a replay answers what the first answer did, and nothing of a person erased since then (nor of an old full row).
  */
 export function presentTicketResult<T extends { ticket: Record<string, unknown> }>(
   saved: T,
   fresh: AccessContext,
+  live?: object,
 ): { ticket: Ticket } {
-  return { ticket: ticketResponseFor(saved.ticket, fresh.role) };
+  const row = { ...withoutRequesterSnapshot(saved.ticket), ...requesterSnapshotIn(live ?? saved.ticket) };
+  return { ticket: ticketResponseFor(row, fresh.role) };
 }
 export async function recordEvent(
   tx: PoolClient,

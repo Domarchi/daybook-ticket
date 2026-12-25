@@ -1,13 +1,16 @@
 /**
  * F2 (migración 0024): ciclo de vida de las columnas nuevas, sin base de datos. El esquema las declara; una copia
  * anterior a 0024 (y una posterior a 0023) se restaura; la exportación del negocio las incluye y el borrado de una
- * persona limpia su cargo en sus tickets.
+ * persona anonimiza la instantánea completa de sus tickets y la copia que guardaba operations (F2 r2, I-2).
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ADDED_BACKUP_COLUMNS, compatibleBackupColumns } from '../lib/backup-format';
 import { BUSINESS_EXPORT_TABLES, businessExportColumns } from '../lib/business-export';
+import type { PoolClient } from 'pg';
+import type { AccessContext } from '../lib/access';
+import { eraseMemberInTransaction } from '../lib/member-erasure';
 
 const TICKET_COLUMNS_0024 = [
   'prioritySource',
@@ -84,14 +87,61 @@ test('the business export carries the 0024 columns (they are read from the catal
   assert.match(route, /requireAdmin|requireOwner/);
 });
 
-test('erasing a person clears the job title snapshot in their tickets and keeps the category and the area', () => {
-  const source = readFileSync('lib/member-erasure.ts', 'utf8');
-  const update = source.match(/UPDATE tickets SET "requesterName"=\$1[^`]*/)?.[0] ?? '';
-  assert.match(update, /"requesterJobTitle"=NULL/);
-  assert.match(update, /WHERE "ownerId"=\$\d+ AND "requesterMemberId"=\$\d+/);
-  // Decided in F2: the category and the area of the snapshot are not identifying by themselves once the name and the
-  // email are gone, and they explain the priority and the SLA of a frozen record.
-  assert.doesNotMatch(update, /"requesterTier"|"requesterAreaName"|"requesterAreaId"/);
+/** eraseMemberInTransaction over a fake transaction that knows only the person's member row; it records every call. */
+async function eraseWithFakeTx() {
+  const calls: { sql: string; values: unknown[] }[] = [];
+  const tx = {
+    async query(sql: string, values: unknown[] = []) {
+      calls.push({ sql, values });
+      const rows = /^SELECT \* FROM members WHERE id=\$1/.test(sql)
+        ? [{ id: 'member-rosa', role: 'client', name: 'Rosa', email: 'rosa@example.test', userId: null }]
+        : [];
+      return { rows, rowCount: rows.length };
+    },
+  };
+  const access = {
+    organizationId: 'org-a',
+    ownerId: 'owner-a',
+    userId: 'user-owner',
+    role: 'owner',
+    member: { id: 'member-owner', name: 'Owner', email: 'owner@example.test', role: 'owner', status: 'active' },
+  } as unknown as AccessContext;
+  await eraseMemberInTransaction(
+    tx as unknown as Pick<PoolClient, 'query'>,
+    access,
+    'member-rosa',
+    '2026-12-25T12:00:00.000Z',
+  );
+  return calls;
+}
+
+test('I-2: erasing a person anonymizes the whole snapshot of their tickets; the priority and its source stay', async () => {
+  const calls = await eraseWithFakeTx();
+  const update = calls.find(call => /^UPDATE tickets SET "requesterName"=\$1/.test(call.sql));
+  assert.ok(update, 'the tickets of the person are updated');
+  for (const column of ['requesterJobTitle', 'requesterTier', 'requesterAreaId', 'requesterAreaName'])
+    assert.match(update.sql, new RegExp(`"${column}"=NULL`), column);
+  assert.doesNotMatch(update.sql, /"priority"|"prioritySource"/, 'the priority and its source are kept');
+  assert.match(update.sql, /WHERE "ownerId"=\$\d+ AND "requesterMemberId"=\$\d+/);
+  assert.deepEqual(update.values.slice(-2), ['owner-a', 'member-rosa']);
+});
+
+test('I-2: erasing a person removes the job title and the category from the stored creations of their tickets', async () => {
+  const calls = await eraseWithFakeTx();
+  const ticketsAt = calls.findIndex(call => /^UPDATE tickets SET "requesterName"=\$1/.test(call.sql));
+  const cleanAt = calls.findIndex(call => /^UPDATE operations o SET "resultJson"=/.test(call.sql));
+  assert.ok(cleanAt > ticketsAt && ticketsAt >= 0, 'operations is cleaned, after the tickets');
+  const { sql, values } = calls[cleanAt];
+  // Only the four snapshot keys of the stored ticket, only in the creations (kind 'ticket') of this person's tickets,
+  // found by primary key (operationId = the ticket's creationKey) inside this workspace: never a scan of the table.
+  for (const key of ['requesterJobTitle', 'requesterTier', 'requesterAreaId', 'requesterAreaName'])
+    assert.match(sql, new RegExp(`'\\{ticket,${key}\\}'`), key);
+  assert.match(sql, /FROM tickets t WHERE t\."ownerId"=\$1 AND t\."requesterMemberId"=\$2/);
+  assert.match(sql, /o\."operationId"=t\."creationKey" AND o\."ownerId"=\$1 AND o\.kind='ticket'/);
+  // A creation still in progress ('null') or already clean is not rewritten.
+  assert.match(sql, /o\."resultJson"<>'null'/);
+  assert.match(sql, /\?\| ARRAY\['requesterJobTitle','requesterTier','requesterAreaId','requesterAreaName'\]/);
+  assert.deepEqual(values, ['owner-a', 'member-rosa']);
 });
 
 test('the database checks cover the F2 cases the coordinator runs', () => {
@@ -147,9 +197,14 @@ test('the database checks cover the F2 cases the coordinator runs', () => {
   assert.match(inbound, /"userTier"=\\?'high/);
   assert.match(inbound, /prioritySource: 'tier'/);
   assert.match(inbound, /\{ priority: 'normal', prioritySource: 'manual', requesterTier: 'high' \}/);
-  // Erasure: the job title of the snapshot goes; the category and the area stay.
+  // Erasure (F2 r2, I-2): the whole snapshot goes, the priority and its source stay; operations keeps none of it.
   const erasure = read('check-member-erasure-database.mjs');
-  assert.match(erasure, /requesterJobTitle: null,\s*requesterTier: 'high',\s*requesterAreaId: area/);
+  assert.match(
+    erasure,
+    /requesterJobTitle: null,\s*requesterTier: null,\s*requesterAreaId: null,\s*requesterAreaName: null,\s*priority: 'high',\s*prioritySource: 'tier'/,
+  );
+  assert.match(erasure, /operations keeps her job title/);
+  assert.match(erasure, /JSON\.stringify\(\{ ticket: rosaTicket \}\)/, 'an operation in the format before F2 r2');
   // Recovery: a copy before 0024 restores with the defaults; the drill still refuses references outside the backup.
   const recovery = read('check-backup-recovery-database.mjs');
   assert.match(recovery, /'pre-0024-backup-restores-with-defaults'/);

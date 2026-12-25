@@ -66,12 +66,24 @@ export async function eraseMemberInTransaction(
   );
   await tx.query('DELETE FROM invitations WHERE "memberId"=$1 AND "ownerId"=$2', [member.id, owner]);
 
-  // F2: the job title copied into their tickets (free text that can name the person) goes too. The category and the
-  // area of that snapshot stay: without name and email they do not identify anyone, and they explain the priority and
-  // the SLA the ticket had (areas are a shared catalog; the F3/F5 reports group by them).
+  // F2 r2 (I-2, spec §3 L72, decided by the coordinator): the whole requester snapshot of their tickets is anonymized —
+  // job title, area and category — so nothing of their category is left either. The priority and its source stay:
+  // they are the ticket's, and the SLA outcome already froze the creation's priority (ticketSlaOutcomes).
   const tickets = await tx.query(
-    `UPDATE tickets SET "requesterName"=$1, "requesterEmail"=$2, "requesterJobTitle"=NULL, "updatedAt"=$3, version=version+1 WHERE "ownerId"=$4 AND "requesterMemberId"=$5`,
+    `UPDATE tickets SET "requesterName"=$1, "requesterEmail"=$2, "requesterJobTitle"=NULL, "requesterTier"=NULL, "requesterAreaId"=NULL, "requesterAreaName"=NULL, "updatedAt"=$3, version=version+1 WHERE "ownerId"=$4 AND "requesterMemberId"=$5`,
     [ERASED_NAME, email, now, owner, member.id],
+  );
+  // F2 r2 (I-2): creations stored before F2 r2 kept the full ticket row in operations."resultJson" (the table is never
+  // purged and goes into backups). The snapshot keys leave the stored creation of each of their tickets: found by
+  // primary key (operationId = the ticket's creationKey) within this workspace, so it rewrites only their rows, never
+  // the table. New creations no longer store them (lib/ticket-mutations.ts storedTicketResult). The name and the email
+  // in those rows predate F2 and are not touched here.
+  await tx.query(
+    `UPDATE operations o SET "resultJson"=(o."resultJson"::jsonb #- '{ticket,requesterJobTitle}' #- '{ticket,requesterTier}' #- '{ticket,requesterAreaId}' #- '{ticket,requesterAreaName}')::text
+      FROM tickets t WHERE t."ownerId"=$1 AND t."requesterMemberId"=$2
+      AND o."operationId"=t."creationKey" AND o."ownerId"=$1 AND o.kind='ticket' AND o."resultJson"<>'null'
+      AND (o."resultJson"::jsonb->'ticket') ?| ARRAY['requesterJobTitle','requesterTier','requesterAreaId','requesterAreaName']`,
+    [owner, member.id],
   );
   await tx.query(`UPDATE tickets SET assignee=$1, version=version+1 WHERE "ownerId"=$2 AND "assigneeMemberId"=$3`, [
     ERASED_NAME,
