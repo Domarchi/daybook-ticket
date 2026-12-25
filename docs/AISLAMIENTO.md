@@ -99,7 +99,20 @@ La migración 0023 agrega a `members` la categoría (`userTier`: low, normal o h
 - **Caso `member-attributes-import-and-requests` (m-9).** Se importan 20 usuarios con cargo, área y categoría, y la lista real de `/api/workspace` se filtra como el directorio: por área, «sin área», categoría y la combinación de ambas, y también por consulta propia. Las solicitudes de acceso aprobadas, por correo escrito o por formulario, precargan el cargo sin los espacios de los extremos.
 - **Canario.** `listWorkspaceMembers` y `listMemberAreas` se comparan por valor exacto. Para cada cliente y para el agente (m-5), ninguna de las lecturas del canario contiene la clave `userTier` en ningún nivel (`hasKeyDeep`).
 - **Confidencialidad de la categoría.** `publicMember` (el viewer, el contexto de acceso y toda respuesta que pueda llegar a un cliente o a un agente) nunca la lleva. `staffMember` la agrega solo en respuestas a la administración, owner o admin: `listWorkspaceMembers`, la invitación y el PATCH de members. Un agente recibe las personas sin la categoría, y su consulta ni siquiera la lee. El alta de ticket responde con `ticketResponse`, una lista permitida de `ticketColumns`. `scripts/mobile-member-confidentiality.test.ts` recorre las claves de esas respuestas.
-- **Hueco conocido.** El PATCH de tickets (`lib/ticket-mutations.ts`, `RETURNING *`) responde solo al personal y hoy no lleva nada de `members`; si F2 agrega una columna derivada de la categoría a `tickets`, esa respuesta debe pasar por `ticketResponse`.
+  - **Riesgo residual aceptado por el dueño el 25-dic (revisión F2 r1, I-1).** La clave `userTier` o `requesterTier`
+    no llega a un agente ni a un cliente, pero la categoría se puede **deducir** de lo que sí ven. Con F2, la prioridad
+    derivada sigue un mapa uno a uno: Baja, Normal o Alta.
+    - **Agente:** ve el origen junto a la prioridad. «Por categoría» con «Alta» equivale a que el solicitante tenga
+      categoría Alta.
+    - **Cliente:** ve la prioridad de sus tickets nuevos y su plazo. Si nace «Alta» sin que nadie la eligiera, eso
+      equivale a ver su propia categoría.
+    - **Decisión:** el dueño la aceptó el 25-dic. El cliente sigue viendo la prioridad de su ticket y el agente sigue
+      viendo el origen («Por categoría» o «Manual»). No se cambia el código.
+    - **Qué protege la regla:** la categoría no se nombra ni se entrega como dato a un agente ni a un cliente. No
+      promete que no se pueda deducir.
+    - **Si se quiere cerrar después:** quitar el origen de la vista del agente, con una decisión nueva. En el portal no
+      tiene arreglo mientras el cliente vea la prioridad.
+- **Hueco cerrado en F2.** El PATCH de tickets (`lib/ticket-mutations.ts`) respondía al personal con la fila de `RETURNING *`. Desde F2, `tickets` lleva una copia de la categoría (`requesterTier`), así que toda respuesta de ticket pasa por la lista permitida por rol (ver la sección F2).
 
 ### Volver al código anterior después de F1 (plan de reversión, m-3)
 
@@ -116,6 +129,39 @@ La 0023 es aditiva y no se revierte: si hay que volver al código anterior a F1 
 4. **Respuestas a la administración.** El PATCH de personas del código anterior responde con `RETURNING *`. Sobre la base migrada, esa respuesta incluye `userTier`, `jobTitle` y `areaId`, pero solo al admin u owner que hizo el cambio (`requireAdmin`). Ningún cliente ni agente los recibe por ahí.
 
 La reversión no necesita una migración inversa ni borrar columnas, y no conviene hacerlo: la tabla `memberAreas` y las columnas vacías no estorban al código anterior.
+
+## Prioridad derivada de la categoría (F2)
+
+La migración 0024 agrega a `tickets` el origen de la prioridad (`prioritySource`: default, tier o manual) y una instantánea del solicitante al crear el ticket: `requesterTier`, `requesterJobTitle`, `requesterAreaId` y `requesterAreaName`. A `ticketSlaOutcomes` le agrega `initialPriority` y `finalPriority`. No agrega tablas ni claves foráneas.
+
+- **Lectura del solicitante.** `lockRequesterSnapshot` (`lib/ticket-requester.ts`) lee la fila del solicitante por id y por el `ownerId` del espacio, con FOR SHARE, dentro de la transacción del ticket y después del bloqueo de trabajo. El área se une también por `ownerId`. Un id de otro espacio se lee como «sin solicitante»: prioridad normal, origen default y ninguna instantánea. La usan el correo entrante y el cambio de solicitante en el PATCH. El alta (`app/api/tickets/route.ts`) usa `lockTicketRequester`, la misma consulta, y lee al solicitante una sola vez (F2 r2, m-7): de esa lectura salen la cuenta que valida (cliente de este espacio, no revocado) y la instantánea.
+- **Proyección por rol.** Toda respuesta de ticket es una lista permitida según el rol releído en la transacción: `ticketKeysFor` y `ticketResponseFor` (`lib/server.ts`).
+  - **Cliente:** ninguna de las columnas nuevas.
+  - **Agente:** `prioritySource`, `requesterJobTitle`, `requesterAreaId` y `requesterAreaName`, pero nunca `requesterTier`.
+  - **Admin y owner:** todas.
+  - **Rutas cubiertas:** el alta (`presentTicketResult`, también al repetir una operación con un rol que cambió), el PATCH, la lista, «Prioridad alta» y `getConversationPage`. `getTicket` sin opciones sigue dando las columnas del cliente (lo usa Bita).
+- **Copias en `operations` (F2 r2, I-2; F2 r4, I-2b).** `operations.resultJson` no se purga y entra en los respaldos. Por eso ningún resultado guardado lleva una fila de ticket o de miembro con la instantánea o los atributos de una persona: `requesterTier`, `requesterJobTitle`, `requesterAreaId`, `requesterAreaName`, `userTier`, `jobTitle` ni `areaId` (`PERSONAL_SNAPSHOT_KEYS`, en `lib/ticket-mutations.ts`).
+  - **Alta de ticket:** guarda la fila ya proyectada (`storedTicketResult`): las columnas base, `prioritySource` y `slaStartedAt`, sin la instantánea ni columnas internas.
+  - **Encuesta de satisfacción (`kind='satisfaction'`):** guarda solo `{ ticket: { id }, satisfaction }` (`storedSatisfactionResult`). Hasta F2 r3 guardaba la fila completa del ticket.
+  - **Mensaje:** guarda el mensaje que responde la ruta (`storedMessageResult`): columnas explícitas, la cita y las menciones como id y nombre.
+  - **Regla:** cada llamado a `runOperation` declara su `store`. Además, `runOperation` quita esas siete claves, en cualquier nivel, de lo que guarda. `scripts/operations-personal-data.test.ts` fija la lista de rutas con su `store` y la lista cerrada de los demás escritores de `operations` (relaciones y plantillas de tareas, conocimiento, contexto de servicio, reintento de correo). Ninguno de ellos guarda filas de `members`, `tickets` ni `accessRequests`, las únicas tablas con esas columnas.
+  - **Repetición:** con el id, `runOperation` vuelve a bloquear el ticket y comprueba el ACL actual. `presentTicketResult` toma de esa fila la instantánea, el nombre y el correo del solicitante, nunca de la copia (F2 r4, m-1). Así la respuesta repetida no trae nada de una persona borrada después.
+- **Borrado de una persona (F2 r2, spec §3 L72).** `lib/member-erasure.ts` deja en NULL toda la instantánea de sus tickets: cargo, área y categoría. La prioridad y su origen se conservan. Además limpia dos tipos de filas viejas de `operations`, guardadas cuando aún traían la fila completa:
+  - **Creaciones de sus tickets (`kind='ticket'`):** les quita las cuatro claves de la instantánea. Las busca por clave primaria (`operationId` = `creationKey` del ticket) dentro del espacio.
+  - **Sus encuestas (`kind='satisfaction'`, F2 r4):** las reduce a `{ ticket: { id }, satisfaction }`, igual que las nuevas. Solo el solicitante responde la encuesta, así que son operaciones de esa persona: las busca por `ownerId`, `memberId` y `kind`, con el índice `operations_scope`. Solo reescribe filas con un id numérico y algo más que el id.
+  - **Costo:** ninguna de las dos recorre la tabla. El check del borrado lo confirma con un EXPLAIN (F2 r4, m-3).
+  - **Riesgo residual:** las creaciones viejas y nuevas guardan todavía el nombre y el correo del solicitante, y los mensajes guardan el nombre del autor (`author`, también en la cita). Ya pasaba antes de F2 y el borrado no los reescribe. La repetición de un ticket ya no los responde desde la copia. La de un mensaje sí responde su copia: solo la puede repetir quien lo escribió, pero la cita puede nombrar a otra persona borrada después. Cerrarlo del todo requiere una decisión del dueño.
+- **Canario.** Para el agente y cada cliente, ninguna lectura contiene la clave `requesterTier` en ningún nivel (`hasKeyDeep`). Para los clientes, tampoco `prioritySource`, `requesterJobTitle`, `requesterAreaId` ni `requesterAreaName`. El ticket `own1` de cada espacio lleva su marcador y su área en esas columnas. `getConversationPage` se compara por valor exacto por rol. Desde F2 r2 (m-1), la lista (`getTicketPage`, también con «Prioridad alta»), `getElevatedTickets` (sus dos listas) y el feed (`getTicketFeed`) también comparan, ticket por ticket, el valor de esas columnas según el rol contra SQL propio. `lockRequesterSnapshot` entra como lectura nueva, también por valor exacto: el solicitante de A, y vacía para el de B. La huella de B incluye la prioridad, el origen, la instantánea y las prioridades de los outcomes.
+- **Casos de base** (`check-ticket-priority-database.mjs`, solo en el CI):
+  - **Alta.** La cadena de creación de la ruta, con sus funciones y su orden: Alta nace high con el plazo de high bajo la política de su empresa; urgent enviado por un cliente no cambia nada; un cliente de B nombrado desde A no es nadie.
+  - **Empresas A1 y A2 (spec L179, F2 r2 m-5).** Cada empresa de A tiene su propia política. Un solicitante de A1 trae las horas de A1 y uno de A2, las de A2, también cuando el personal crea por ellos. La empresa sale de la fila del solicitante. Bajar un ticket de A1 no mueve el de A2, y ninguna alta ni bajada escribe en `servicePolicies`.
+  - **PATCH y categoría.** El PATCH de un cliente es 403. La bajada de un agente deja «manual», el plazo de normal y el evento con el actor, y no toca la instantánea. Un cambio de categoría no toca tickets ni outcomes.
+  - **Resolver.** Resolver después de bajar guarda `initialPriority` high y `finalPriority` normal.
+  - **Aislamiento.** Un solicitante de B en un ticket de A es 400, un ticket de B es 404 y B queda intacto.
+  - **Otros checks.** El correo entrante y el borrado se prueban en sus propios checks.
+- **Regla de datos: `ticketEvents` no se purga: `initialPriority` depende de él (F2 r2, m-4).** Al resolver, `initialPriority` se toma del `beforeValue` del primer evento `priority` del ticket (`lib/ticket-mutations.ts`, `initialPriorityOf`). No hay columna aparte. Si se borraran esos eventos mientras el ticket existe, una prioridad bajada pasaría a contar como la inicial y desaparecería de «Prioridad bajada». Ningún código de `app/`, `lib/` ni `db/` borra ni trunca `ticketEvents`: el borrado de una persona solo cambia `actorName`, y el respaldo lo copia y lo restaura con sus tickets. `scripts/ticket-priority-lifecycle.test.ts` lo comprueba. Una purga futura (por retención, por ejemplo) debe guardar antes la prioridad inicial en el ticket, con una migración revisada.
+- **Métrica.** `loweredPriority` («Prioridad bajada») es una columna más de los totales del balance mensual. Solo llega al alcance de equipo (admin y owner) y es null para una persona. El canario la compara por valor exacto: A siembra una bajada y B otra, atribuida al agente y a la empresa de A.
+- **Lo que no se prueba en la base.** El POST de tickets necesita una sesión firmada y el `after()` de Next, así que el check no puede llamarlo. `createLikeTheRoute` recorre su cadena por `runOperation`, con `presentTicketResult` y `storedTicketResult`. `scripts/ticket-priority-lifecycle.test.ts` compara sus importaciones, sus llamadas y su orden con el texto de la ruta (F2 r2, I-4). La respuesta 201 real se cubre en la e2e «F2:»: el portal; el owner, que crea para la usuaria Alta con «Según el solicitante» y sí recibe `requesterTier`; y un agente, que hace lo mismo y en cuya respuesta no aparece `requesterTier` en ningún nivel. También la cubre `scripts/mobile-ticket-priority-confidentiality.test.ts`.
 
 ## Cómo agregar un caso al manifiesto
 

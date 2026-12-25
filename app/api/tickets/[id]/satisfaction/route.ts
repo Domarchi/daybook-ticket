@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { requireAccess } from '@/lib/access';
 import { db, handle, json, parseBody, parseId, type RouteContext } from '@/lib/server';
-import { lockAccess, lockTicket, runOperation } from '@/lib/ticket-mutations';
+import { lockAccess, lockTicket, runOperation, storedSatisfactionResult } from '@/lib/ticket-mutations';
 import { acquireTicketWorkLock } from '@/lib/work-lock';
 import { getTicketSatisfaction, submitTicketSatisfaction } from '@/lib/satisfaction';
 
@@ -42,8 +42,11 @@ export async function POST(request: Request, context: RouteContext) {
         const ticket = await lockTicket(tx, fresh, id);
         return { ticket, satisfaction: await submitTicketSatisfaction(tx, fresh, ticket, input) };
       },
+      result => result,
+      // F2 r4 (I-2b): operations keeps only { ticket: { id }, satisfaction } — never the ticket row with the requester
+      // snapshot. The id is enough for a replay to lock the current ticket and re-check its ACL (runOperation).
+      storedSatisfactionResult,
     );
-    // Returning ticketId in the durable result lets operation replay re-check the current ticket ACL.
     return json({ satisfaction: result.satisfaction });
   });
 }

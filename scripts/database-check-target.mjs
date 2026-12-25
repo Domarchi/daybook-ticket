@@ -41,6 +41,8 @@ export const DATABASE_CHECKS = [
   'check-control-campaigns-database.mjs',
   'check-control-invite-database.mjs',
   'check-tenant-isolation-database.mjs',
+  // F2: the priority derived from the requester's category (0024). CI only, like the isolation check.
+  'check-ticket-priority-database.mjs',
   // Creates and drops its own database daybook_ticket on the same disposable server: the release operator for 0023.
   'check-evolution-0023-database.mjs',
   // Same, for 0024 (short version: 3,000 tickets; the local rehearsal seeds 40,000).

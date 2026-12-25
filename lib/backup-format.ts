@@ -173,7 +173,22 @@ export const ADDED_BACKUP_COLUMNS: Readonly<Record<string, readonly string[]>> =
   // 0023 (F1): a copy taken before has none of the three; the restore leaves the default «normal» and NULLs.
   members: ['isTest', 'phone', 'phoneConfirmedAt', 'userTier', 'jobTitle', 'areaId'],
   securityAudit: ['detailJson'],
-  tickets: ['isTest', 'faultGroup', 'faultElement', 'requirement', 'categorySource', 'categoryConfidence'],
+  // 0024 (F2): a copy taken before has none of the five; the restore leaves prioritySource 'default' and NULLs.
+  tickets: [
+    'isTest',
+    'faultGroup',
+    'faultElement',
+    'requirement',
+    'categorySource',
+    'categoryConfidence',
+    'prioritySource',
+    'requesterTier',
+    'requesterJobTitle',
+    'requesterAreaId',
+    'requesterAreaName',
+  ],
+  // 0024 (F2): outcomes copied before carry no priorities; they restore with NULL (never invented).
+  ticketSlaOutcomes: ['initialPriority', 'finalPriority'],
   messages: ['replyToMessageId'],
   mailOutbox: ['sourceMessageId', 'serviceReminderId'],
   attachments: ['contractId'],

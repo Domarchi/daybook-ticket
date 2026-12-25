@@ -14,6 +14,7 @@ import { type Member, type Settings } from '../../lib/types';
 import { equipmentLabel } from '../../lib/client-equipment-model';
 import { companyFieldsAfterRequesterChange } from '../../lib/new-ticket-requester';
 import { REQUIREMENTS } from '../../lib/ticket-category-model';
+import { creationPriorityHint } from '../../lib/ticket-priority';
 import { useClientEquipment } from '../own-equipment';
 import { AttachmentComposer } from '../attachments';
 import { Combobox } from '../combobox';
@@ -44,6 +45,8 @@ export function TicketForm({
   const [initialDraft] = useState(() => readNewTicketDraft(scope));
   const [requesterId, setRequesterId] = useState(initialDraft.requesterMemberId || '');
   const [knowledgeQuery, setKnowledgeQuery] = useState(initialDraft.subject || '');
+  // F2: only to word the hint; the select stays uncontrolled and the draft keeps its value.
+  const [priorityChoice, setPriorityChoice] = useState(initialDraft.priority ?? '');
   const [organizationRequest, setOrganizationRequest] = useState<OrganizationRequestValue>(() =>
     readNewTicketOrganization(scope),
   );
@@ -88,6 +91,7 @@ export function TicketForm({
         if (requesterId) body.requesterMemberId = requesterId;
         else delete body.requesterMemberId;
         if (!body.requirement) delete body.requirement;
+        if (!body.priority) delete body.priority;
         if (requester && assetId && clientEquipment.some(item => item.id === assetId)) body.assetId = assetId;
         Object.assign(body, attachments.payload());
         if (organizationRequest.requestTypeId || Object.keys(organizationRequest.fieldValues || {}).length)
@@ -192,16 +196,30 @@ export function TicketForm({
             ))}
           </select>
         </label>
-        <label>
-          Prioridad
-          <select name="priority" defaultValue={initialDraft.priority || 'normal'} disabled={busy}>
-            {Object.entries(PRIORITY).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="priority-choice">
+          <label>
+            Prioridad
+            {/* F2: left on «Según el solicitante» the server derives it from the requester category (none is sent). */}
+            <select
+              name="priority"
+              defaultValue={initialDraft.priority ?? ''}
+              disabled={busy}
+              aria-describedby="new-ticket-priority-hint"
+              onChange={event => setPriorityChoice(event.target.value)}
+            >
+              <option value="">Según el solicitante</option>
+              {Object.entries(PRIORITY).map(([key, label]) => (
+                <option key={key} value={key}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {/* Outside the label, so the select keeps the name «Prioridad»; announced when the requester changes. */}
+          <p id="new-ticket-priority-hint" className="field-hint" role="status">
+            {creationPriorityHint({ viewerRole: viewer.role, requester: requester ?? null, chosen: priorityChoice })}
+          </p>
+        </div>
         <label className={requester && clientEquipment.length ? '' : 'full'}>
           Tipo de solicitud
           <select name="requirement" defaultValue={initialDraft.requirement || ''} disabled={busy}>

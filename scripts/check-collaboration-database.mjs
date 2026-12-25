@@ -17,7 +17,7 @@ import {
   followerRecipients,
   collaborationDeliveryValid,
 } from '../lib/ticket-collaboration.ts';
-import { runOperation } from '../lib/ticket-mutations.ts';
+import { runOperation, storedMessageResult } from '../lib/ticket-mutations.ts';
 import { notificationStatements } from '../lib/mail.ts';
 import { getAlertsPage } from '../lib/alerts.ts';
 import { getUserPreferences, saveUserPreferences } from '../lib/user-preferences.ts';
@@ -187,23 +187,32 @@ try {
   const operationId = randomUUID(),
     payload = { body: 'QA mention once', kind: 'note', replyToMessageId: privateId, mentionMemberIds: [ids.peer] };
   let executions = 0;
+  // F2 r4: runOperation requires its present and store; these are the ones of app/api/tickets/[id]/messages/route.ts.
   const send = () =>
-    runOperation(contexts.staff, operationId, 'message', { ticketId: ticketA, ...payload }, async tx => {
-      executions++;
-      const data = await validateMessageCollaboration(tx, contexts.staff, ticketA, payload),
-        id = await message(ticketA, 'note', payload.body);
-      await attachMessageCollaboration(tx, contexts.staff, id, data);
-      for (const statement of notificationStatements(database, {
-        ownerId,
-        event: 'member_mentioned',
-        eventKey: operationId,
-        recipientMemberId: ids.peer,
-        ticketId: ticketA,
-        sourceMessageId: id,
-      }))
-        await database.execute(statement, tx);
-      return { message: { id, ticketId: ticketA, kind: 'note', ...data } };
-    });
+    runOperation(
+      contexts.staff,
+      operationId,
+      'message',
+      { ticketId: ticketA, ...payload },
+      async tx => {
+        executions++;
+        const data = await validateMessageCollaboration(tx, contexts.staff, ticketA, payload),
+          id = await message(ticketA, 'note', payload.body);
+        await attachMessageCollaboration(tx, contexts.staff, id, data);
+        for (const statement of notificationStatements(database, {
+          ownerId,
+          event: 'member_mentioned',
+          eventKey: operationId,
+          recipientMemberId: ids.peer,
+          ticketId: ticketA,
+          sourceMessageId: id,
+        }))
+          await database.execute(statement, tx);
+        return { message: { id, ticketId: ticketA, kind: 'note', ...data } };
+      },
+      result => result,
+      storedMessageResult,
+    );
   const result = await send();
   assert.deepEqual(await send(), result);
   assert.equal(executions, 1);
@@ -218,6 +227,8 @@ try {
       'message',
       { ticketId: ticketA, ...payload, body: 'changed' },
       async () => ({}),
+      result => result,
+      storedMessageResult,
     ),
     409,
   );

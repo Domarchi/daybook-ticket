@@ -191,14 +191,23 @@ async function seed(space) {
 async function write(writer, ticketId) {
   const started = process.hrtime.bigint();
   const payload = { ticketId, run };
-  await runOperation(writer, randomUUID(), 'measure-monthly-write', payload, async (tx, fresh) => {
-    await lockTicket(tx, fresh, ticketId);
-    const at = new Date().toISOString();
-    const values = [at, ticketId, fresh.ownerId];
-    await tx.query('UPDATE tickets SET "updatedAt"=$1,version=version+1 WHERE id=$2 AND "ownerId"=$3', values);
-    await recordEvent(tx, fresh, ticketId, 'measure', null, at);
-    return { ticket: { id: ticketId } };
-  });
+  await runOperation(
+    writer,
+    randomUUID(),
+    'measure-monthly-write',
+    payload,
+    async (tx, fresh) => {
+      await lockTicket(tx, fresh, ticketId);
+      const at = new Date().toISOString();
+      const values = [at, ticketId, fresh.ownerId];
+      await tx.query('UPDATE tickets SET "updatedAt"=$1,version=version+1 WHERE id=$2 AND "ownerId"=$3', values);
+      await recordEvent(tx, fresh, ticketId, 'measure', null, at);
+      return { ticket: { id: ticketId } };
+    },
+    result => result,
+    // F2 r4: runOperation requires its store; this write stores only the ticket id.
+    result => result,
+  );
   return elapsed(started);
 }
 

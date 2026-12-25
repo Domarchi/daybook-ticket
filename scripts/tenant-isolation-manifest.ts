@@ -82,6 +82,8 @@ export const CANARY_READS: readonly string[] = [
   'getMember',
   'listWorkspaceMembers',
   'listMemberAreas',
+  // F2: la instantánea del solicitante con la que nace un ticket.
+  'lockRequesterSnapshot',
   'notificationRecipients',
   'listAssignmentRules',
   'listAgentAvailability',
@@ -178,14 +180,14 @@ export const CANARY_READS: readonly string[] = [
  */
 export const CANARY_EXACT_READS: Record<string, string> = {
   getTicketPage:
-    'total e ids: tickets con "ownerId" de A filtrados por canAccessTicket del actor; y lo mismo con queue=open&priority=elevated (activos con prioridad actual high o urgent), el enlace de «Prioridad alta».',
+    'total e ids: tickets con "ownerId" de A filtrados por canAccessTicket del actor; y lo mismo con queue=open&priority=elevated (activos con prioridad actual high o urgent), el enlace de «Prioridad alta». F2 r2 (m-1): además, por ticket, el valor de prioritySource y de la instantánea del solicitante según el rol (SQL propio).',
   getTicketCounts:
     'Los trece contadores (all, active, unassigned, inProgress, resolved, closed, mine, overdue, elevated y los cuatro «míos»: mineInProgress, mineResolved, mineOverdue, mineElevated) sobre los tickets de A visibles para el actor. Además, cada tarjeta del Resumen es igual al total de su lista (getTicketPage) para cada actor, con y sin agent=<actor>.',
   getElevatedTickets:
-    'ids en orden, en sus dos lecturas: sin opciones (todo el alcance) y con { mine: true } (solo los asignados al actor). Lo esperado: los tickets de A visibles para el actor (y, en mine, con assigneeMemberId del actor), activos, con prioridad high o urgent, por dueAt ascendente (sin plazo al final) e id, máximo cinco. Los clientes reciben 403.',
+    'ids en orden, en sus dos lecturas: sin opciones (todo el alcance) y con { mine: true } (solo los asignados al actor). Lo esperado: los tickets de A visibles para el actor (y, en mine, con assigneeMemberId del actor), activos, con prioridad high o urgent, por dueAt ascendente (sin plazo al final) e id, máximo cinco. Los clientes reciben 403. F2 r2 (m-1): además, por ticket de cada lista, el valor de prioritySource y de la instantánea del solicitante según el rol.',
   getTicketDepartments: 'Departamento y total por departamento de los tickets de A visibles para el actor.',
   getTicketFeed:
-    'ids, total, contadores y departamentos como arriba, las alertas (ids y unreadCount) como getAlertsPage y elevatedTickets con sus dos listas (all y mine, ids en orden) como getElevatedTickets; el feed de un cliente no trae elevatedTickets.',
+    'ids, total, contadores y departamentos como arriba, las alertas (ids y unreadCount) como getAlertsPage y elevatedTickets con sus dos listas (all y mine, ids en orden) como getElevatedTickets; el feed de un cliente no trae elevatedTickets. F2 r2 (m-1): además, por ticket del feed y de sus dos listas, el valor de prioritySource y de la instantánea del solicitante según el rol.',
   getContactPage:
     'total de solicitantes y, por correo, cuántos tickets y cuántos activos tiene entre los tickets de A visibles para el equipo.',
   getAlertsPage:
@@ -193,7 +195,7 @@ export const CANARY_EXACT_READS: Record<string, string> = {
   getAgentMetrics:
     'Por integrante del equipo de A: currentOpen, publicReplies, resolutions, slaMet y slaBreached; y unattributedResolutions e historicalResolvedWithoutMeasurement, con SQL sobre tickets, messages y ticketSlaOutcomes de A en el período.',
   getMonthlyMetrics:
-    'F6, por cada mes del rango (el anterior y el actual): created, resolutions, slaMet, slaBreached y unattributedResolutions con SQL sobre tickets y ticketSlaOutcomes de A, y por integrante del equipo de A publicReplies, resolutions, slaMet, slaBreached y activeDays (días de Santiago distintos con respuesta o nota en messages y cambio de estado en ticketEvents de A, agrupados en TypeScript con metricsDate); y historicalResolvedWithoutMeasurement. El agente de A recibe solo su propia fila (scope self): sus resoluciones y su SLA, sin created ni unattributedResolutions, y la cobertura de los tickets asignados a él. B siembra una resolución, una respuesta y un cambio de estado atribuidos al agente de A, los dos últimos sobre un ticket de A y en otro día.',
+    'F6, por cada mes del rango (el anterior y el actual): created, resolutions, slaMet, slaBreached y unattributedResolutions con SQL sobre tickets y ticketSlaOutcomes de A, y por integrante del equipo de A publicReplies, resolutions, slaMet, slaBreached y activeDays (días de Santiago distintos con respuesta o nota en messages y cambio de estado en ticketEvents de A, agrupados en TypeScript con metricsDate); y historicalResolvedWithoutMeasurement. El agente de A recibe solo su propia fila (scope self): sus resoluciones y su SLA, sin created ni unattributedResolutions, y la cobertura de los tickets asignados a él. B siembra una resolución, una respuesta y un cambio de estado atribuidos al agente de A, los dos últimos sobre un ticket de A y en otro día. F2: además loweredPriority por mes (resoluciones de A con initialPriority mayor que finalPriority; null para una persona): A siembra una bajada high → normal y B una urgent → low atribuida al agente y a la empresa de A.',
   getCompanyOperationalReport:
     'created, currentUnassigned, currentInProgress, currentOverdue, unknownResolved, resolutions y publicReplies de los tickets de A de su empresa 1 en el período.',
   listMonthlyReports: 'ids de companyMonthlyReports de A en su empresa 1.',
@@ -237,6 +239,11 @@ export const CANARY_EXACT_READS: Record<string, string> = {
     'F1: ids en orden y, por persona, userTier, jobTitle y areaId de los members de A (SQL propio por el "ownerId" de A) para el equipo; [] para los clientes, sin la clave userTier en ningún nivel. B tiene una persona con su marcador en el cargo y su área.',
   listMemberAreas:
     'F1: ids en orden (archivadas al final) de memberAreas de A para el equipo; para un cliente solo su propia área como { id, name } (own1 tiene la de A; manager1 ninguna, []). B tiene un área con su marcador.',
+  // F2: la proyección por rol del detalle y la lectura nueva de la creación.
+  getConversationPage:
+    'F2: las columnas de 0024 del ticket own1 de A (prioritySource, requesterTier, requesterJobTitle, requesterAreaId y requesterAreaName, con el marcador y el área de A sembrados por plant), leídas con SQL propio por el "ownerId" de A: las cinco para owner y admin, todas menos requesterTier para el agente y ninguna para un cliente (la clave ausente, no null). El ticket own1 de B lleva su marcador y su área en esas columnas.',
+  lockRequesterSnapshot:
+    'F2: la categoría, el cargo, el área y el nombre del área de own1 de A (members unido a memberAreas por el "ownerId" de A, SQL propio) y, para own1 de B pedido con el ownerId de A, la instantánea vacía (todo null): un id de otro workspace se lee como «sin solicitante». Solo owner y admin: es interna y lleva la categoría.',
 };
 
 const TICKET_RECORD =
@@ -253,7 +260,6 @@ const textOnly = (reason: string, names: string[]) => names.map(name => [name, r
 export const CANARY_TEXT_ONLY_READS: Record<string, string> = Object.fromEntries([
   ...textOnly(TICKET_RECORD, [
     'getTicket',
-    'getConversationPage',
     'getMessageContext',
     'searchTicketMessages',
     'getTicketFiles',

@@ -1,7 +1,9 @@
 import { enqueueAutomationEvent } from './automation';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { ApiError, db } from './server';
+import { ApiError, db, ticketResponseFor } from './server';
+import { initialPriorityFrom, NO_REQUESTER_SNAPSHOT, rederivedPriority } from './ticket-priority';
+import { lockRequesterSnapshot } from './ticket-requester';
 import { acquireTicketWorkLock } from './work-lock';
 import { getSettingsInTransaction } from './settings-transaction';
 import { getEffectiveServicePolicy } from './service-policies';
@@ -80,13 +82,24 @@ export async function lockTicket(
   if (!ticket || !canAccessTicket(access, ticket)) throw new ApiError(404, 'El ticket no existe o no tienes acceso.');
   return ticket;
 }
-export async function runOperation<T>(
+/**
+ * `present` shapes what the caller answers from the stored result, with the role re-read in this transaction: a replay
+ * answers with the actor's current role, not the one stored with the first answer (F2: the ticket projection). On a
+ * replay it also receives the ticket row locked again in this transaction (`live`).
+ * `store` is what operations."resultJson" keeps of the result, and every caller declares it (F2 r4, I-2b: never the
+ * row of a ticket or a member — the table is never purged and goes into backups). As a last net, whatever `store`
+ * returns is written without the PERSONAL_SNAPSHOT_KEYS, at any level; the answer of the first time is not touched.
+ * The reviewed stores and the routes that use them: scripts/operations-personal-data.test.ts.
+ */
+export async function runOperation<T, R = T>(
   access: AccessContext,
   id: string,
   kind: string,
   payload: unknown,
   work: (tx: PoolClient, fresh: AccessContext) => Promise<T>,
-): Promise<T> {
+  present: (result: T, fresh: AccessContext, live?: Ticket & { ownerId: string }) => R,
+  store: (result: T) => unknown,
+): Promise<R> {
   const hash = operationHash(payload);
   return db().transaction(async tx => {
     await acquireTicketWorkLock(tx, access.ownerId);
@@ -111,17 +124,93 @@ export async function runOperation<T>(
       const ticketId =
         (result as { ticket?: Ticket; message?: { ticketId: number } }).ticket?.id ??
         (result as { message?: { ticketId: number } }).message?.ticketId;
-      if (ticketId) await lockTicket(tx, fresh, ticketId);
-      return result;
+      const live = ticketId ? await lockTicket(tx, fresh, ticketId) : undefined;
+      return present(result, fresh, live);
     }
     const result = await work(tx, fresh);
     await tx.query('UPDATE operations SET "resultJson"=$1 WHERE "operationId"=$2 AND "ownerId"=$3', [
-      JSON.stringify(result),
+      JSON.stringify(store(result), withoutPersonalSnapshotKeys),
       id,
       access.ownerId,
     ]);
-    return result;
+    return present(result, fresh);
   });
+}
+/** The requester snapshot of a ticket (migration 0024): personal data the erasure clears (lib/member-erasure.ts). */
+const REQUESTER_SNAPSHOT_KEYS = Object.keys(NO_REQUESTER_SNAPSHOT);
+/**
+ * F2 r4 (I-2b): the keys operations."resultJson" never keeps, at any level — the requester snapshot of a ticket and the
+ * category, job title and area of a member (migrations 0023/0024), all of them cleared by the erasure.
+ */
+export const PERSONAL_SNAPSHOT_KEYS: readonly string[] = Object.freeze([
+  ...REQUESTER_SNAPSHOT_KEYS,
+  'userTier',
+  'jobTitle',
+  'areaId',
+]);
+/** A JSON.stringify replacer that drops the PERSONAL_SNAPSHOT_KEYS at every level (runOperation's last net). */
+function withoutPersonalSnapshotKeys(key: string, value: unknown): unknown {
+  return PERSONAL_SNAPSHOT_KEYS.includes(key) ? undefined : value;
+}
+/** The columns of a replayed ticket taken from the row locked again (`live`), never from the stored copy. */
+const LIVE_TICKET_KEYS = [...REQUESTER_SNAPSHOT_KEYS, 'requesterName', 'requesterEmail'];
+function withoutKeys(row: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).filter(([key]) => !keys.includes(key)));
+}
+function onlyKeys(row: object, keys: readonly string[]): Record<string, unknown> {
+  const source = row as Record<string, unknown>;
+  return Object.fromEntries(keys.filter(key => key in source).map(key => [key, source[key]]));
+}
+/**
+ * F2 r2 (I-2): what operations."resultJson" keeps of a new ticket — the team's projection without the requester
+ * snapshot (job title, area, category), nor the internal columns (ownerId, creationKey, the policy snapshot). The
+ * table is never purged and goes into backups. It still keeps the requester's name and email (as before F2); a replay
+ * answers them from the live ticket, and the erasure does not rewrite them (docs/AISLAMIENTO.md, residual risk).
+ */
+export function storedTicketResult(result: { ticket: Record<string, unknown> }): { ticket: Record<string, unknown> } {
+  return {
+    ticket: withoutKeys(ticketResponseFor(result.ticket, 'agent') as unknown as Record<string, unknown>, [
+      ...REQUESTER_SNAPSHOT_KEYS,
+    ]),
+  };
+}
+/**
+ * F2 r4 (I-2b): what operations."resultJson" keeps of a survey answer — the ticket id, so a replay locks the current
+ * ticket and re-checks its ACL (runOperation), and the survey the route answers. Never the ticket row.
+ */
+export function storedSatisfactionResult<S>(result: { ticket: { id: number }; satisfaction: S }): {
+  ticket: { id: number };
+  satisfaction: S;
+} {
+  return JSON.parse(
+    JSON.stringify(
+      { ticket: { id: result.ticket.id }, satisfaction: result.satisfaction },
+      withoutPersonalSnapshotKeys,
+    ),
+  );
+}
+/**
+ * F2 r4: what operations."resultJson" keeps of a new message — the message the route answers (explicit columns, the
+ * quote and the mentions as id and name), which a replay answers as is. The snapshot keys are dropped at any level,
+ * should a future field bring a member or ticket row.
+ */
+export function storedMessageResult<M>(result: { message: M }): { message: M } {
+  return JSON.parse(JSON.stringify({ message: result.message }, withoutPersonalSnapshotKeys));
+}
+/**
+ * F2: the answer to a ticket result (a new ticket, first time or replayed) for the role re-read in the transaction: a
+ * client gets the base columns, an agent adds the priority source and the requester snapshot, owner and admin also the
+ * requester category. A replay after a demotion answers with the new role, not the stored row.
+ * F2 r2 (I-2): on a replay the snapshot comes from the ticket row locked again (`live`), never from the stored copy.
+ * F2 r4 (m-1): so do the requester's name and email — a replay answers nothing of a person erased since then.
+ */
+export function presentTicketResult<T extends { ticket: Record<string, unknown> }>(
+  saved: T,
+  fresh: AccessContext,
+  live?: object,
+): { ticket: Ticket } {
+  const row = { ...withoutKeys(saved.ticket, LIVE_TICKET_KEYS), ...onlyKeys(live ?? saved.ticket, LIVE_TICKET_KEYS) };
+  return { ticket: ticketResponseFor(row, fresh.role) };
 }
 export async function recordEvent(
   tx: PoolClient,
@@ -257,6 +346,9 @@ export async function patchTicketInTransaction(
   }
   for (const key of ['subject', 'department', 'priority', 'status'])
     if (data[key] !== undefined && data[key] !== old[key as keyof Ticket]) changes[key] = data[key];
+  // F2 (rule 4): a person of the team raising or lowering the priority makes it «Manual»; the deadline is recomputed
+  // below from the frozen snapshot and a `priority` event with the actor is recorded. A client never gets here (403).
+  if (changes.priority !== undefined && old.prioritySource !== 'manual') changes.prioritySource = 'manual';
   if (changes.status) {
     const problem = statusChangeProblem(old.status, String(changes.status));
     if (problem) throw new ApiError(409, problem);
@@ -307,7 +399,7 @@ export async function patchTicketInTransaction(
   if (data.requesterMemberId !== undefined && data.requesterMemberId !== old.requesterMemberId) {
     if (data.requesterMemberId) {
       const { rows } = await tx.query(
-        "SELECT id,name,email FROM members WHERE id=$1 AND \"ownerId\"=$2 AND role='client' AND status<>'revoked'",
+        "SELECT id,name,email FROM members WHERE id=$1 AND \"ownerId\"=$2 AND role='client' AND status<>'revoked' FOR SHARE",
         [data.requesterMemberId, access.ownerId],
       );
       if (!rows[0]) throw new ApiError(400, 'Selecciona una cuenta de cliente habilitada.');
@@ -317,6 +409,19 @@ export async function patchTicketInTransaction(
         requesterEmail: rows[0].email,
       });
     } else changes.requesterMemberId = null;
+    // F2 (rule 6): the snapshot follows the new requester (read in this workspace, locked). Only a priority that came
+    // from the category is derived again (recorded as a `priority` event below); a manual or default one stays.
+    const snapshot = await lockRequesterSnapshot(tx, access.ownerId, changes.requesterMemberId as string | null);
+    Object.assign(changes, snapshot);
+    const derived =
+      data.priority === undefined
+        ? rederivedPriority(
+            { priority: old.priority, prioritySource: old.prioritySource ?? 'default' },
+            snapshot.requesterTier,
+          )
+        : null;
+    if (derived && derived.priority !== old.priority) changes.priority = derived.priority;
+    if (derived && derived.prioritySource !== old.prioritySource) changes.prioritySource = derived.prioritySource;
   }
   if (data.customerCompanyId !== undefined && data.customerCompanyId !== old.customerCompanyId) {
     if (!['owner', 'admin'].includes(fresh.role))
@@ -330,7 +435,8 @@ export async function patchTicketInTransaction(
     }
     changes.customerCompanyId = data.customerCompanyId || null;
   }
-  if (!Object.keys(changes).length) return { ticket: old };
+  // F2: every answer is an allowlist by the role re-read in this transaction, never the locked row (SELECT *) itself.
+  if (!Object.keys(changes).length) return { ticket: ticketResponseFor(old, fresh.role) };
   const now = new Date().toISOString();
   if (changes.priority) {
     const snapshot = storedTicketPolicy(old);
@@ -364,6 +470,10 @@ export async function patchTicketInTransaction(
             ? old.customerCompanyId
             : changes.customerCompanyId) as string | null,
           policySnapshot: old.slaPolicySnapshot || null,
+          // F2 («SLA manipulable»): the priority of the creation next to the one in force now, so a priority lowered
+          // before resolving stays visible beside its «met» deadline.
+          initialPriority: await initialPriorityOf(tx, access.ownerId, id, old.priority),
+          finalPriority: (changes.priority || old.priority) as Ticket['priority'],
         })
       : null;
   changes.updatedAt = now;
@@ -407,7 +517,26 @@ export async function patchTicketInTransaction(
     }))
       await db().execute(stmt, tx);
   await enqueueAutomationEvent(tx, fresh, id, `ticket:${id}:version:${rows[0].version}`, 'ticket_updated');
-  return { ticket: rows[0] as Ticket };
+  return { ticket: ticketResponseFor(rows[0], fresh.role) };
+}
+/**
+ * F2: the priority a ticket was created with. Every priority change (manual, or re-derived when the requester changes)
+ * records a `priority` event in its own transaction, so the value before the first one is the initial priority; with
+ * none, the priority never changed. No extra column: ticketEvents already holds it, by ticket, in this workspace.
+ * Rule (F2 r2, m-4; docs/AISLAMIENTO.md): ticketEvents is never purged while its ticket exists — a purge would turn a
+ * lowered priority into the initial one and hide it from «Prioridad bajada».
+ */
+async function initialPriorityOf(
+  tx: PoolClient,
+  ownerId: string,
+  ticketId: number,
+  current: Ticket['priority'],
+): Promise<Ticket['priority']> {
+  const { rows } = await tx.query(
+    'SELECT "beforeValue" FROM "ticketEvents" WHERE "ownerId"=$1 AND "ticketId"=$2 AND action=\'priority\' ORDER BY "createdAt",id LIMIT 1',
+    [ownerId, ticketId],
+  );
+  return initialPriorityFrom(rows[0]?.beforeValue, current);
 }
 export async function ticketEvents(tx: PoolClient, ownerId: string, id: number): Promise<TicketEvent[]> {
   return (

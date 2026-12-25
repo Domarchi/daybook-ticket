@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { Database } from '../db/database.ts';
 import { ingestInboundEmail } from '../lib/inbound-email.ts';
+import { calculateTicketDueAt, readServicePolicySnapshot } from '../lib/sla-policy.ts';
 import {
   inboundConfiguration,
   makeInboundAddress,
@@ -111,6 +112,11 @@ try {
       [id, orgId, ownerId, randomUUID(), `QA ${role}`, `${id}@example.test`, role, companyId, now.toISOString()],
     );
   }
+  // F2: the sender has category Alta (F1, 0023), so the ticket the e-mail opens is born high, by category.
+  await pool.query('UPDATE members SET "userTier"=\'high\',"jobTitle"=\'QA jefa\' WHERE id=$1 AND "ownerId"=$2', [
+    clientId,
+    ownerId,
+  ]);
   source = (await pool.query('SELECT * FROM members WHERE id=$1', [clientId])).rows[0];
   await pool.query('INSERT INTO settings ("ownerId",data) VALUES ($1,$2)', [
     ownerId,
@@ -135,6 +141,34 @@ try {
   assert.equal(ticket.customerCompanyId, companyA);
   assert.ok(ticket.slaPolicySnapshot);
   checks++;
+  // F2: high by category, with the snapshot of the sender and the deadline of high under the frozen policy.
+  assert.deepEqual(
+    {
+      priority: ticket.priority,
+      prioritySource: ticket.prioritySource,
+      requesterTier: ticket.requesterTier,
+      requesterJobTitle: ticket.requesterJobTitle,
+      requesterAreaId: ticket.requesterAreaId,
+      requesterAreaName: ticket.requesterAreaName,
+    },
+    {
+      priority: 'high',
+      prioritySource: 'tier',
+      requesterTier: 'high',
+      requesterJobTitle: 'QA jefa',
+      requesterAreaId: null,
+      requesterAreaName: null,
+    },
+  );
+  assert.equal(
+    new Date(ticket.dueAt).toISOString(),
+    calculateTicketDueAt(
+      new Date(ticket.slaStartedAt).toISOString(),
+      'high',
+      readServicePolicySnapshot(ticket.slaPolicySnapshot),
+    ),
+  );
+  checks++;
 
   await assert.rejects(
     run({ ...request, email: { ...request.email, text: 'Contenido cambiado' } }),
@@ -157,13 +191,26 @@ try {
   );
   checks++;
 
-  await pool.query('UPDATE tickets SET status=\'resolved\' WHERE id=$1 AND "ownerId"=$2', [ticket.id, ownerId]);
+  // F2: the team lowered it to Normal by hand before solving; a reply by e-mail that reopens keeps the priority in
+  // force (and its source), never derives it again, and the new deadline is the one of Normal.
+  await pool.query(
+    "UPDATE tickets SET status='resolved',priority='normal',\"prioritySource\"='manual' WHERE id=$1 AND \"ownerId\"=$2",
+    [ticket.id, ownerId],
+  );
   const later = new Date(now.getTime() + 3600000);
   const reopened = await run(input('reply'), replySource, later);
   ticket = (await pool.query('SELECT * FROM tickets WHERE id=$1', [ticket.id])).rows[0];
   assert.equal(ticket.status, 'open');
   assert.equal(ticket.slaStartedAt, later.toISOString());
   assert.ok(reopened.messageId);
+  assert.deepEqual(
+    { priority: ticket.priority, prioritySource: ticket.prioritySource, requesterTier: ticket.requesterTier },
+    { priority: 'normal', prioritySource: 'manual', requesterTier: 'high' },
+  );
+  assert.equal(
+    new Date(ticket.dueAt).toISOString(),
+    calculateTicketDueAt(later.toISOString(), 'normal', readServicePolicySnapshot(ticket.slaPolicySnapshot)),
+  );
   checks++;
 
   const before = await count('messages');

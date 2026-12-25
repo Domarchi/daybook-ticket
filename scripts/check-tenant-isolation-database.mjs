@@ -25,6 +25,8 @@ import {
   validateMemberCompany,
 } from '../lib/access.ts';
 import { getSettings, getTicket } from '../lib/server.ts';
+import { lockRequesterSnapshot } from '../lib/ticket-requester.ts';
+import { NO_REQUESTER_SNAPSHOT } from '../lib/ticket-priority.ts';
 import { listWorkspaceMembers, updateMember } from '../lib/members.ts';
 import { createMemberArea, listMemberAreas, updateMemberArea } from '../lib/member-areas.ts';
 import { applyMemberImport, previewMemberImport } from '../lib/member-import.ts';
@@ -313,10 +315,17 @@ const monthlyActual = report => ({
     slaMet: month.slaMet,
     slaBreached: month.slaBreached,
     unattributedResolutions: month.unattributedResolutions,
+    loweredPriority: month.loweredPriority,
     agents: month.agents.map(monthlyAgentFields).sort(byMemberId),
   })),
   coverage: report.coverage,
 });
+/** F2: «Prioridad bajada»: an outcome solved with a lower priority than it was created with (both recorded). */
+const PRIORITY_ORDER = ['low', 'normal', 'high', 'urgent'];
+const loweredOutcome = row =>
+  row.initialPriority !== null &&
+  row.finalPriority !== null &&
+  PRIORITY_ORDER.indexOf(row.initialPriority) > PRIORITY_ORDER.indexOf(row.finalPriority);
 /**
  * F6: the monthly balance of workspace `s`, from SQL filtered by s's "ownerId" only (and the ticket of each row in the
  * same workspace), never from lib/monthly-metrics.ts. Months and Santiago days are grouped here in TypeScript with
@@ -331,7 +340,7 @@ async function monthlyExpected(run, s, query, { person = null, scope = person ? 
     'SELECT "createdAt" FROM tickets WHERE "ownerId"=$1 AND "createdAt">=$2 AND "createdAt"<$3',
   );
   const outcomes = await rows(
-    `SELECT o."actorMemberId" AS id,o."resolvedAt",o."dueAt" FROM "ticketSlaOutcomes" o JOIN tickets t ON t.id=o."ticketId" AND t."ownerId"=o."ownerId"
+    `SELECT o."actorMemberId" AS id,o."resolvedAt",o."dueAt",o."initialPriority",o."finalPriority" FROM "ticketSlaOutcomes" o JOIN tickets t ON t.id=o."ticketId" AND t."ownerId"=o."ownerId"
      WHERE o."ownerId"=$1 AND o."resolvedAt">=$2 AND o."resolvedAt"<$3`,
   );
   const messages = await rows(
@@ -377,6 +386,7 @@ async function monthlyExpected(run, s, query, { person = null, scope = person ? 
         slaMet: own.slaMet,
         slaBreached: own.slaBreached,
         unattributedResolutions: null,
+        loweredPriority: null,
         agents: staff.some(row => row.id === person) ? [own] : [],
       };
     }
@@ -387,6 +397,7 @@ async function monthlyExpected(run, s, query, { person = null, scope = person ? 
       slaMet: solved.filter(met).length,
       slaBreached: solved.filter(row => !met(row)).length,
       unattributedResolutions: solved.filter(row => row.id === null).length,
+      loweredPriority: solved.filter(loweredOutcome).length,
       agents: staff.map(row => agentOf(row.id)).sort(byMemberId),
     };
   });
@@ -591,8 +602,12 @@ async function seedDecoy() {
 async function fingerprint(s) {
   const read = async (sql, values = [s.ownerId]) => (await pool.query(sql, values)).rows;
   return {
+    // F2 (0024): the priority, its source and the requester snapshot are part of what A must never change in B.
     tickets: await read(
-      'SELECT id,subject,status,"assigneeMemberId","updatedAt",version FROM tickets WHERE "ownerId"=$1 ORDER BY id',
+      'SELECT id,subject,status,"assigneeMemberId","updatedAt",version,priority,"prioritySource","requesterTier","requesterJobTitle","requesterAreaId","requesterAreaName" FROM tickets WHERE "ownerId"=$1 ORDER BY id',
+    ),
+    slaOutcomes: await read(
+      'SELECT id,"ticketId","initialPriority","finalPriority" FROM "ticketSlaOutcomes" WHERE "ownerId"=$1 ORDER BY id',
     ),
     messages: await read('SELECT id,body,kind FROM messages WHERE "ownerId"=$1 ORDER BY id'),
     attachments: await read('SELECT id,status,"ticketId" FROM attachments WHERE "ownerId"=$1 ORDER BY id'),
@@ -1877,6 +1892,13 @@ try {
       if (B.canary?.crossReply)
         await pool.query('DELETE FROM messages WHERE id=$1 AND "ownerId"=$2', [B.canary.crossReply, B.ownerId]);
       if (B.cross) await pool.query('DELETE FROM tickets WHERE id=$1 AND "ownerId"=$2', [B.cross, B.ownerId]);
+      // F2: own1's ticket back to the columns of the base seed (the defaults of 0024).
+      for (const s of [A, B])
+        await pool.query(
+          `UPDATE tickets SET "prioritySource"='default',"requesterTier"=NULL,"requesterJobTitle"=NULL,"requesterAreaId"=NULL,"requesterAreaName"=NULL
+            WHERE id=$1 AND "ownerId"=$2`,
+          [s.tickets.own1, s.ownerId],
+        );
       for (const row of A.shapedFrom ?? [])
         await pool.query(
           'UPDATE tickets SET department=$1,status=$2,"assigneeMemberId"=$3,assignee=$4,"dueAt"=$5,priority=$6 WHERE id=$7 AND "ownerId"=$8',
@@ -1927,9 +1949,12 @@ try {
     const resolveOwn2 = async (s, { actor, company, dueAt, score }) => {
       const outcome = randomUUID(),
         survey = randomUUID();
+      // F2: both solved with a lower priority than they were created with («Prioridad bajada»): A's high → normal is
+      // the positive control; B's urgent → low, attributed to A's agent and company, would add one to A if it leaked.
+      const [initialPriority, finalPriority] = s === B ? ['urgent', 'low'] : ['high', 'normal'];
       await pool.query(
-        'INSERT INTO "ticketSlaOutcomes"(id,"ownerId","ticketId","actorMemberId","startedAt","dueAt","resolvedAt","customerCompanyId","policySnapshot") VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL)',
-        [outcome, s.ownerId, s.tickets.own2, actor, hours(-2), dueAt, now, company],
+        'INSERT INTO "ticketSlaOutcomes"(id,"ownerId","ticketId","actorMemberId","startedAt","dueAt","resolvedAt","customerCompanyId","policySnapshot","initialPriority","finalPriority") VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULL,$9,$10)',
+        [outcome, s.ownerId, s.tickets.own2, actor, hours(-2), dueAt, now, company, initialPriority, finalPriority],
       );
       await pool.query(
         'INSERT INTO "ticketSatisfaction"(id,"ownerId","ticketId","resolutionKey","resolvedAt","requesterMemberId","resolverMemberId","customerCompanyId",score,comment,"submittedAt","createdAt") VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$5,$5)',
@@ -2059,6 +2084,13 @@ try {
       await pool.query(
         'INSERT INTO "ticketEvents"(id,"ownerId","ticketId","actorMemberId","actorName",action,"beforeValue","afterValue","createdAt") VALUES($1,$2,$3,$4,$5,\'organization\',NULL,$6,$7)',
         [s.canary.event, s.ownerId, ticket, agent, `${s.marker} evento`, `${s.marker} cambio`, now],
+      );
+      // F2 (0024): own1's ticket with the source of its priority and the snapshot of its requester (category, job
+      // title and area of own1), with the marker and the area id of each workspace. removeCanary puts the defaults back.
+      await pool.query(
+        `UPDATE tickets SET "prioritySource"='tier',"requesterTier"='high',"requesterJobTitle"=$1,"requesterAreaId"=$2,"requesterAreaName"=$3
+          WHERE id=$4 AND "ownerId"=$5`,
+        [`${s.marker} cargo`, s.area, `${s.marker} área`, ticket, s.ownerId],
       );
       await pool.query(
         'INSERT INTO "ticketRelations"(id,"ownerId","sourceTicketId","targetTicketId",kind,"createdByMemberId","operationId","requestHash","createdAt","updatedAt") VALUES($1,$2,$3,$4,\'related\',$5,$6,\'qa-canary\',$7,$7)',
@@ -2401,6 +2433,13 @@ try {
           // the administration's.
           if (clients.includes(key) || key === 'agent')
             assert.ok(!hasKeyDeep(result, 'userTier'), `${name} como A.${key} devuelve la categoría (userTier)`);
+          // F2: nor its snapshot on a ticket (requesterTier); and a client never the source of the priority nor the
+          // requester's job title and area, the team's (lib/server.ts ticketKeysFor).
+          if (clients.includes(key) || key === 'agent')
+            assert.ok(!hasKeyDeep(result, 'requesterTier'), `${name} como A.${key} devuelve requesterTier`);
+          if (clients.includes(key))
+            for (const field of ['prioritySource', 'requesterJobTitle', 'requesterAreaId', 'requesterAreaName'])
+              assert.ok(!hasKeyDeep(result, field), `${name} como A.${key} devuelve ${field}`);
           if (sees.includes(key)) assert.ok(text.includes(A.marker), `${name} como A.${key} no devuelve lo de A`);
           if (exact)
             assert.deepEqual(
@@ -2422,10 +2461,37 @@ try {
       const idsOf = async (sql, values) => (await rowsOf(sql, values)).map(row => row.id).sort();
       const visibleTickets = async actor => {
         const rows = await rowsOf(
-          'SELECT id,"ownerId","requesterMemberId","requesterEmail","customerCompanyId",department,status,priority,"assigneeMemberId","dueAt","categorySource" FROM tickets WHERE "ownerId"=$1 ORDER BY id',
+          'SELECT id,"ownerId","requesterMemberId","requesterEmail","customerCompanyId",department,status,priority,"assigneeMemberId","dueAt","categorySource","prioritySource","requesterTier","requesterJobTitle","requesterAreaId","requesterAreaName" FROM tickets WHERE "ownerId"=$1 ORDER BY id',
         );
         return rows.filter(row => canAccessTicket(actor, row));
       };
+      // F2: the priority source and the requester snapshot by role — owner and admin all five, the agent all but the
+      // category (requesterTier), a client none. Written here from the decision, never read from lib/server.ts.
+      const PRIORITY_KEYS = [
+        'prioritySource',
+        'requesterTier',
+        'requesterJobTitle',
+        'requesterAreaId',
+        'requesterAreaName',
+      ];
+      const priorityKeysFor = actor =>
+        actor.role === 'client'
+          ? []
+          : PRIORITY_KEYS.filter(field => actor.role !== 'agent' || field !== 'requesterTier');
+      /** F2 r2 (m-1): the expected F2 values of each ticket of `rows`, by id, for the actor's role (from SQL). */
+      const priorityFieldsOf = (actor, rows) =>
+        Object.fromEntries(rows.map(row => [row.id, pick(row, priorityKeysFor(actor))]));
+      /** The F2 values a read answered for each of its tickets, by id: only the keys it carries. */
+      const priorityFieldsIn = tickets =>
+        Object.fromEntries(
+          tickets.map(ticket => [
+            ticket.id,
+            Object.fromEntries(
+              PRIORITY_KEYS.filter(field => Object.hasOwn(ticket, field)).map(field => [field, ticket[field]]),
+            ),
+          ]),
+        );
+      const rowsWithIds = (rows, wanted) => rows.filter(row => wanted.includes(row.id));
       // «Prioridad alta»: the CURRENT priority, high or urgent, of a ticket still open (Dashboard 1).
       const elevatedOf = rows => active(rows).filter(row => ['high', 'urgent'].includes(row.priority));
       /** «Mis tickets»: the visible tickets assigned to the actor. */
@@ -2556,16 +2622,27 @@ try {
           expected: async actor => {
             const rows = await visibleTickets(actor);
             const elevated = elevatedOf(rows).map(row => row.id);
+            // Positive control: the team's list reaches own1's ticket, whose snapshot was planted.
+            if (actor.role !== 'client')
+              assert.ok(
+                rows.some(row => row.requesterJobTitle === `${A.marker} cargo` && row.requesterTier === 'high'),
+                'el canario siembra la instantánea de own1',
+              );
             return {
               total: rows.length,
               ids: sorted(rows.map(row => row.id)),
               elevated: { total: elevated.length, ids: sorted(elevated) },
+              // F2 r2 (m-1): the source and the snapshot of every ticket, by value, by role.
+              priority: priorityFieldsOf(actor, rows),
+              elevatedPriority: priorityFieldsOf(actor, elevatedOf(rows)),
             };
           },
           actual: read => ({
             total: read.page.total,
             ids: ids(read.page.items),
             elevated: { total: read.elevated.total, ids: ids(read.elevated.items) },
+            priority: priorityFieldsIn(read.page.items),
+            elevatedPriority: priorityFieldsIn(read.elevated.items),
           }),
         },
       });
@@ -2625,10 +2702,21 @@ try {
         sees: staff,
         refused: clients,
         exact: {
-          expected: async actor => elevatedListsOf(actor, await visibleTickets(actor)),
+          expected: async actor => {
+            const rows = await visibleTickets(actor);
+            const lists = elevatedListsOf(actor, rows);
+            return {
+              ...lists,
+              // F2 r2 (m-1): the source and the snapshot of each ticket of «Prioridad alta», by value, by role.
+              allPriority: priorityFieldsOf(actor, rowsWithIds(rows, lists.all)),
+              minePriority: priorityFieldsOf(actor, rowsWithIds(rows, lists.mine)),
+            };
+          },
           actual: read => ({
             all: read.all.map(ticket => ticket.id),
             mine: read.mine.map(ticket => ticket.id),
+            allPriority: priorityFieldsIn(read.all),
+            minePriority: priorityFieldsIn(read.mine),
           }),
         },
       });
@@ -2652,6 +2740,15 @@ try {
               alerts: await alertsOf(actor),
               // A client's feed carries no «Prioridad alta» at all.
               elevated: actor.role === 'client' ? null : elevatedListsOf(actor, rows),
+              // F2 r2 (m-1): the source and the snapshot of every ticket of the feed and of its «Prioridad alta».
+              priority: priorityFieldsOf(actor, rows),
+              elevatedPriority:
+                actor.role === 'client'
+                  ? null
+                  : {
+                      all: priorityFieldsOf(actor, rowsWithIds(rows, elevatedListsOf(actor, rows).all)),
+                      mine: priorityFieldsOf(actor, rowsWithIds(rows, elevatedListsOf(actor, rows).mine)),
+                    },
             };
           },
           actual: feed => ({
@@ -2666,6 +2763,14 @@ try {
                 : {
                     all: feed.elevatedTickets.all.map(ticket => ticket.id),
                     mine: feed.elevatedTickets.mine.map(ticket => ticket.id),
+                  },
+            priority: priorityFieldsIn(feed.tickets),
+            elevatedPriority:
+              feed.elevatedTickets === undefined
+                ? null
+                : {
+                    all: priorityFieldsIn(feed.elevatedTickets.all),
+                    mine: priorityFieldsIn(feed.elevatedTickets.mine),
                   },
           }),
         },
@@ -2692,7 +2797,40 @@ try {
         },
       });
       await canary('getTicket', everyone, actor => getTicket(actor, ticket), { sees: everyone });
-      await canary('getConversationPage', everyone, actor => getConversationPage(actor, ticket), { sees: everyone });
+      // F2: the detail answers the new columns of own1's ticket by role: all five to owner and admin, the agent all but
+      // the category (requesterTier), a client none. Expected from SQL by A's "ownerId", never from lib/server.ts
+      // (PRIORITY_KEYS, above).
+      await canary('getConversationPage', everyone, actor => getConversationPage(actor, ticket), {
+        sees: everyone,
+        exact: {
+          expected: async actor => {
+            const [row] = await rowsOf(
+              'SELECT "prioritySource","requesterTier","requesterJobTitle","requesterAreaId","requesterAreaName" FROM tickets WHERE id=$1 AND "ownerId"=$2',
+              [ticket, A.ownerId],
+            );
+            // Positive control: plant gave the ticket a source and a snapshot of its own.
+            assert.deepEqual(row, {
+              prioritySource: 'tier',
+              requesterTier: 'high',
+              requesterJobTitle: `${A.marker} cargo`,
+              requesterAreaId: A.area,
+              requesterAreaName: `${A.marker} área`,
+            });
+            const keys =
+              actor.role === 'client'
+                ? []
+                : PRIORITY_KEYS.filter(field => actor.role !== 'agent' || field !== 'requesterTier');
+            return Object.fromEntries(keys.map(field => [field, row[field]]));
+          },
+          actual: page =>
+            Object.fromEntries(
+              PRIORITY_KEYS.filter(field => Object.hasOwn(page.ticket, field)).map(field => [
+                field,
+                page.ticket[field],
+              ]),
+            ),
+        },
+      });
       await canary('getMessageContext', everyone, actor => getMessageContext(actor, ticket, A.messages.own1), {
         sees: everyone,
       });
@@ -2802,6 +2940,34 @@ try {
           actual: result => result.map(area => area.id),
         },
       });
+      // F2: the requester snapshot a new ticket is born with (lib/ticket-requester.ts), read in the transaction of the
+      // creation by the workspace's "ownerId". Internal: it never reaches an answer, so only owner and admin run it (the
+      // category is theirs). A's own1, exactly from SQL; B's own1 through A, nothing (the defaults, no category).
+      await canary(
+        'lockRequesterSnapshot',
+        admins,
+        actor =>
+          inTransaction(actor, async (tx, fresh) => ({
+            own: await lockRequesterSnapshot(tx, fresh.ownerId, A.actors.own1.member.id),
+            foreign: await lockRequesterSnapshot(tx, fresh.ownerId, B.actors.own1.member.id),
+          })),
+        {
+          sees: admins,
+          exact: {
+            expected: async () => {
+              const [row] = await rowsOf(
+                `SELECT m."userTier" AS "requesterTier",m."jobTitle" AS "requesterJobTitle",m."areaId" AS "requesterAreaId",a.name AS "requesterAreaName"
+                   FROM members m LEFT JOIN "memberAreas" a ON a.id=m."areaId" AND a."ownerId"=$2
+                  WHERE m.id=$1 AND m."ownerId"=$2`,
+                [A.actors.own1.member.id, A.ownerId],
+              );
+              assert.equal(row.requesterTier, 'high', 'own1 de A tiene la categoría Alta (seed).');
+              return { own: row, foreign: { ...NO_REQUESTER_SNAPSHOT } };
+            },
+            actual: result => ({ own: { ...result.own }, foreign: { ...result.foreign } }),
+          },
+        },
+      );
       await canary('notificationRecipients', staff, actor => notificationRecipients(actor, null));
       await canary('listAssignmentRules', admins, actor => listAssignmentRules(actor), {
         sees: admins,

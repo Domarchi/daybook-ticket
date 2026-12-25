@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { getDaybookUser } from './daybook-auth';
 import { normalizeBrand } from './brand-theme';
 import { LOGO_MAX_BASE64 } from './brand-logo';
-import { DEFAULT_SETTINGS, type Settings, type Ticket, type Article } from './types';
+import { DEFAULT_SETTINGS, type Settings, type Ticket, type Article, type MemberRole } from './types';
 import { ticketAccessSql, type AccessContext } from './access';
 import { mutationOriginAllowed } from './request-origin';
 import { describeError, logEvent, newRequestId } from './log';
@@ -63,7 +63,11 @@ export const createTicketSchema = z
     department: shortText,
     assignee: z.string().trim().max(160).default(''),
     assigneeMemberId: memberId.optional(),
-    priority: ticketPriority.default('normal'),
+    /**
+     * F2: optional on purpose. Omitted («Según el solicitante») the server derives it from the requester's category; a
+     * client's value is always ignored (lib/ticket-priority.ts creationPriority).
+     */
+    priority: ticketPriority.optional(),
     body: messageBody,
     bodyFormat: z.enum(['plain', 'markdown']).optional(),
     /** The requester's equipment the ticket is about (F6-A2b). */
@@ -317,7 +321,12 @@ export async function getSettings(ownerId: string): Promise<Settings> {
   }
   return settings;
 }
-export async function getTicket(access: AccessContext, id: number): Promise<Ticket> {
+/**
+ * One ticket the actor may read. By default only the columns any role may receive (ticketColumns): internal readers
+ * and Bita (whose text goes to the model provider) never get the team's F2 columns. `byRole` is for answers shown to
+ * the actor (the ticket detail): ticketColumnsFor(role), checked again against the live role below.
+ */
+export async function getTicket(access: AccessContext, id: number, { byRole = false } = {}): Promise<Ticket> {
   const scope = ticketAccessSql(access, 't', 2);
   const values = [id, ...scope.values];
   const bind = (value: string | null) => {
@@ -332,7 +341,7 @@ export async function getTicket(access: AccessContext, id: number): Promise<Tick
     organization = bind(access.organizationId);
   const ticket = await db()
     .prepare(
-      `SELECT ${ticketColumns} FROM tickets t WHERE t.id = $1 AND ${scope.sql}
+      `SELECT ${byRole ? ticketColumnsFor(access.role) : ticketColumns} FROM tickets t WHERE t.id = $1 AND ${scope.sql}
     AND EXISTS (SELECT 1 FROM members live WHERE live.id=${member} AND live."ownerId"=t."ownerId" AND live."organizationId"=${organization}
       AND live."userId"=${user} AND live.status='active' AND live.role=${role} AND live."customerCompanyId" IS NOT DISTINCT FROM ${company}::text AND live."companyAccess"=${permission})`,
     )
@@ -361,8 +370,43 @@ export const TICKET_RESPONSE_KEYS: readonly string[] = ticketColumns
  * internal column (ownerId, creationKey, the policy snapshot, or one a later phase adds) never reaches a client.
  */
 export function ticketResponse(row: Record<string, unknown>): Ticket {
+  return ticketResponseFor(row, 'client');
+}
+/**
+ * F2 (migration 0024): what the team (owner, admin, agent) also receives of a ticket — where the priority came from and
+ * the requester's job title and area when it was created. Never a client.
+ */
+export const STAFF_TICKET_KEYS = [
+  'prioritySource',
+  'requesterJobTitle',
+  'requesterAreaId',
+  'requesterAreaName',
+  // When the SLA clock started (a reopen restarts it). The desk draws the deadline bar from it (lib/ticket-plazo.ts);
+  // it used to arrive only in the PATCH answer (RETURNING *), now in every answer to the team.
+  'slaStartedAt',
+] as const;
+/** F2: the requester's category when the ticket was created. Owner and admin only, as the category itself (F1). */
+export const ADMIN_TICKET_KEYS = ['requesterTier'] as const;
+const STAFF_RESPONSE_KEYS: readonly string[] = [...TICKET_RESPONSE_KEYS, ...STAFF_TICKET_KEYS];
+const ADMIN_RESPONSE_KEYS: readonly string[] = [...STAFF_RESPONSE_KEYS, ...ADMIN_TICKET_KEYS];
+/** The ticket keys a role may receive. Deny by default: any other value gets what a client gets. */
+export function ticketKeysFor(role: MemberRole): readonly string[] {
+  if (role === 'owner' || role === 'admin') return ADMIN_RESPONSE_KEYS;
+  if (role === 'agent') return STAFF_RESPONSE_KEYS;
+  return TICKET_RESPONSE_KEYS;
+}
+/** ticketColumns for a role: the SQL list of ticketKeysFor (unqualified, for `FROM tickets t`). */
+export function ticketColumnsFor(role: MemberRole): string {
+  const extra = ticketKeysFor(role).slice(TICKET_RESPONSE_KEYS.length);
+  return extra.length ? `${ticketColumns}, ${extra.map(key => `"${key}"`).join(', ')}` : ticketColumns;
+}
+/** A ticket row (RETURNING *, SELECT *) as the answer for a role: an allowlist, never the row itself. */
+export function ticketResponseFor(row: object, role: MemberRole): Ticket {
+  const source = row as Record<string, unknown>;
   return Object.fromEntries(
-    TICKET_RESPONSE_KEYS.filter(key => key in row).map(key => [key, row[key]]),
+    ticketKeysFor(role)
+      .filter(key => key in source)
+      .map(key => [key, source[key]]),
   ) as unknown as Ticket;
 }
 export const messageColumns =

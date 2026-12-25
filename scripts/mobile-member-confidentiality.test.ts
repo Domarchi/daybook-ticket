@@ -190,8 +190,12 @@ test('the answer to a new ticket is an allowlist of the ticket columns, not the 
     columns.split(',').map(column => column.trim().replace(/"/g, '')),
     [...TICKET_RESPONSE_KEYS],
   );
+  // F2: the route answers with the allowlist of the role re-read in its transaction (ticketResponseFor); the F2 test
+  // scripts/mobile-ticket-priority-confidentiality.test.ts walks those answers by role. F2 r2 (I-2): what operations
+  // keeps of it is storedTicketResult, the projection without the requester snapshot.
   const route = readFileSync('app/api/tickets/route.ts', 'utf8');
-  assert.match(route, /json\(\{ ticket: ticketResponse\(result\.ticket\) \}, 201\)/);
+  assert.match(route, /\n\s+presentTicketResult,\n(?:\s+\/\/[^\n]*\n)*\s+storedTicketResult,\n\s+\);/);
+  assert.match(route, /json\(\{ ticket: result\.ticket \}, 201\)/);
   assert.doesNotMatch(route, /\.\.\.publicTicket/);
 });
 

@@ -77,7 +77,53 @@ const bearerCredentials = {
 const schema = `daybook_restore_qa_${randomBytes(8).toString('hex')}`,
   failedSchema = `daybook_restore_qa_${randomBytes(8).toString('hex')}`,
   // F1: a copy taken before migration 0023 (no memberAreas, no category, job title or area) restores here.
-  preAreasSchema = `daybook_restore_qa_${randomBytes(8).toString('hex')}`;
+  preAreasSchema = `daybook_restore_qa_${randomBytes(8).toString('hex')}`,
+  // F2: a copy taken after 0023 and before 0024 (no priority source, requester snapshot or outcome priorities).
+  prePrioritySchema = `daybook_restore_qa_${randomBytes(8).toString('hex')}`;
+/** F2 (0024): the columns of a ticket that migration 0024 added, as the source fixture sets them. */
+const PRIORITY_COLUMNS = [
+  'prioritySource',
+  'requesterTier',
+  'requesterJobTitle',
+  'requesterAreaId',
+  'requesterAreaName',
+];
+const pickPriority = row => Object.fromEntries(['priority', ...PRIORITY_COLUMNS].map(column => [column, row[column]]));
+const PRIORITY_FIXTURE = areaId => ({
+  priority: 'normal',
+  prioritySource: 'manual',
+  requesterTier: 'high',
+  requesterJobTitle: 'Cargo ficticio QA',
+  requesterAreaId: areaId,
+  requesterAreaName: 'Área ficticia QA',
+});
+/** What a ticket restored from a copy without those columns has: the defaults of 0024, the priority it had. */
+const PRIORITY_DEFAULTS = {
+  priority: 'normal',
+  prioritySource: 'default',
+  requesterTier: null,
+  requesterJobTitle: null,
+  requesterAreaId: null,
+  requesterAreaName: null,
+};
+/** A copy of `backup` as written before 0024: without those columns in tickets and ticketSlaOutcomes. */
+function withoutPriorityColumns(backup) {
+  for (const [name, omitted] of [
+    ['tickets', PRIORITY_COLUMNS],
+    ['ticketSlaOutcomes', ['initialPriority', 'finalPriority']],
+  ]) {
+    const table = backup.tables.find(item => item.name === name);
+    assert.ok(table, name);
+    assert.ok(
+      omitted.every(column => (ADDED_BACKUP_COLUMNS[name] ?? []).includes(column)),
+      `${name}: ${omitted.join(', ')} figuran en ADDED_BACKUP_COLUMNS`,
+    );
+    table.columns = table.columns.filter(column => !omitted.includes(column));
+    table.rows = table.rows.map(row => Object.fromEntries(table.columns.map(column => [column, row[column]])));
+    table.sha256 = sha256(canonicalBackupRows(table.rows));
+  }
+  return backup;
+}
 const fileMap = new Map(),
   restoredFiles = new Map();
 let knowledgeFixture;
@@ -312,6 +358,18 @@ try {
       [ownerId, randomUUID(), `${client}@example.test`, client, company, owner, now],
     )
   ).rows[0].id;
+  // F2 (0024): the source of the priority and the snapshot of the requester on the ticket, and a measured resolution
+  // with the priority of the creation and the one in force when it was solved.
+  await pool.query(
+    `UPDATE tickets SET priority='normal',"prioritySource"='manual',"requesterTier"='high',"requesterJobTitle"='Cargo ficticio QA',
+       "requesterAreaId"=$1,"requesterAreaName"='Área ficticia QA' WHERE id=$2 AND "ownerId"=$3`,
+    [area, ticket, ownerId],
+  );
+  await pool.query(
+    `INSERT INTO "ticketSlaOutcomes" (id,"ownerId","ticketId","actorMemberId","startedAt","dueAt","resolvedAt","customerCompanyId","policySnapshot","initialPriority","finalPriority")
+     VALUES ($1,$2,$3,$4,$5,$5,$5,$6,NULL,'high','normal')`,
+    [randomUUID(), ownerId, ticket, owner, now, company],
+  );
   for (const [kind, authorId, role] of [
     ['request', client, 'client'],
     ['note', owner, 'owner'],
@@ -658,6 +716,20 @@ try {
     ),
     { userTier: 'high', jobTitle: 'Cargo ficticio QA', areaId: area },
   );
+  // F2: and each ticket's priority source and requester snapshot, and the priorities of each measured resolution.
+  assert.deepEqual(
+    archive.tables
+      .find(table => table.name === 'tickets')
+      .rows.filter(row => row.subject === 'QA recuperación')
+      .map(row => pickPriority(row)),
+    [PRIORITY_FIXTURE(area)],
+  );
+  assert.deepEqual(
+    archive.tables
+      .find(table => table.name === 'ticketSlaOutcomes')
+      .rows.map(row => [row.initialPriority, row.finalPriority]),
+    [['high', 'normal']],
+  );
   assert.equal(archive.tables.find(table => table.name === 'ticketFollowers').rows.length, 1);
   if (knowledgeFixture) {
     assert.equal(archive.tables.find(table => table.name === 'knowledgeArticleRevisions').rows.length, 2);
@@ -823,6 +895,21 @@ try {
     (await pool.query(`SELECT "userTier","jobTitle","areaId" FROM "${schema}".members WHERE id=$1`, [client])).rows[0],
     { userTier: 'high', jobTitle: 'Cargo ficticio QA', areaId: area },
     'The category, job title and area come back with the area they point at.',
+  );
+  assert.deepEqual(
+    pickPriority(
+      (
+        await pool.query(`SELECT * FROM "${schema}".tickets WHERE subject='QA recuperación' AND "ownerId"=$1`, [
+          ownerId,
+        ])
+      ).rows[0],
+    ),
+    PRIORITY_FIXTURE(area),
+    'F2: the priority source and the requester snapshot come back as they were.',
+  );
+  assert.deepEqual(
+    (await pool.query(`SELECT "initialPriority","finalPriority" FROM "${schema}"."ticketSlaOutcomes"`)).rows,
+    [{ initialPriority: 'high', finalPriority: 'normal' }],
   );
   assert.equal(result.files, expectedFiles);
   assert.equal(result.temporaryCredentialsRestored, false);
@@ -1084,7 +1171,9 @@ try {
   // F1 (0023): a copy taken before the migration has no memberAreas table and no category, job title or area in
   // members (nor the audit's detailJson). It still validates and restores into the migrated schema, every person
   // comes back «normal» without job title or area, and every table keeps its original fingerprint.
-  const preAreas = structuredClone(recovered);
+  // F2: a copy older than 0023 is older than 0024 too: neither the priority source, the snapshot nor the outcome
+  // priorities are in it.
+  const preAreas = withoutPriorityColumns(structuredClone(recovered));
   preAreas.tables = preAreas.tables.filter(table => table.name !== 'memberAreas');
   for (const [name, omitted] of [
     ['members', ['userTier', 'jobTitle', 'areaId']],
@@ -1127,6 +1216,41 @@ try {
     (await pool.query(`SELECT count(*)::int AS n FROM "${preAreasSchema}".tickets`)).rows[0].n,
     expectedTickets,
   );
+  for (const row of (await pool.query(`SELECT * FROM "${preAreasSchema}".tickets`)).rows)
+    assert.deepEqual(pickPriority(row), PRIORITY_DEFAULTS);
+  // F2 (0024): a copy taken after 0023 and before 0024 has every table (0024 adds none) but not the priority source,
+  // the requester snapshot nor the outcome priorities. It validates and restores into the migrated schema: each ticket
+  // keeps its priority with the source «default» and no snapshot (nothing is invented), each resolution keeps its
+  // deadline with no priorities, the people keep their F1 attributes, and every table keeps its fingerprint.
+  const prePriority = withoutPriorityColumns(structuredClone(recovered));
+  assert.deepEqual(
+    prePriority.tables.map(table => table.name),
+    [...BACKUP_TABLES],
+  );
+  validateBackup(prePriority);
+  await cloneEmpty(prePrioritySchema);
+  const prePriorityResult = await restoreWorkspaceBackup(prePriority, database, fakeStorage(new Map()), {
+    environment: 'qa',
+    schema: prePrioritySchema,
+    authSecret: fixtureAuthSecret,
+  });
+  assert.equal(prePriorityResult.restored, true);
+  assert.equal(prePriorityResult.fingerprints.length, BACKUP_TABLES.length);
+  const prePriorityTickets = (await pool.query(`SELECT * FROM "${prePrioritySchema}".tickets`)).rows;
+  assert.equal(prePriorityTickets.length, expectedTickets);
+  for (const row of prePriorityTickets) assert.deepEqual(pickPriority(row), PRIORITY_DEFAULTS);
+  assert.deepEqual(
+    (await pool.query(`SELECT "initialPriority","finalPriority" FROM "${prePrioritySchema}"."ticketSlaOutcomes"`)).rows,
+    [{ initialPriority: null, finalPriority: null }],
+  );
+  assert.deepEqual(
+    (
+      await pool.query(`SELECT "userTier","jobTitle","areaId" FROM "${prePrioritySchema}".members WHERE id=$1`, [
+        client,
+      ])
+    ).rows[0],
+    { userTier: 'high', jobTitle: 'Cargo ficticio QA', areaId: area },
+  );
   console.log(
     JSON.stringify({
       result: 'PASS',
@@ -1166,6 +1290,8 @@ try {
         'uncertain-commit-keeps-files',
         'areas-restored-before-members',
         'pre-0023-backup-restores-with-defaults',
+        'priority-source-and-snapshot-roundtrip',
+        'pre-0024-backup-restores-with-defaults',
       ],
       externalEmailRequests: 0,
     }),
@@ -1181,7 +1307,7 @@ try {
     }
   }
   // Test-owned isolated schemas only. No existing schema/table is dropped.
-  for (const destination of [schema, failedSchema, preAreasSchema])
+  for (const destination of [schema, failedSchema, preAreasSchema, prePrioritySchema])
     await pool.query(`DROP SCHEMA IF EXISTS "${destination}" CASCADE`);
   if (BACKUP_TABLES.includes('securityAudit'))
     assert.equal(
@@ -1211,7 +1337,7 @@ try {
   assert.equal(
     (
       await pool.query('SELECT count(*)::int AS n FROM pg_namespace WHERE nspname=ANY($1::text[])', [
-        [schema, failedSchema, preAreasSchema],
+        [schema, failedSchema, preAreasSchema, prePrioritySchema],
       ])
     ).rows[0].n,
     0,

@@ -356,8 +356,8 @@ test('F0b canary: every listed lib read runs as each actor of A, never returns B
   const declared = [...body.matchAll(/canary\(\s*'([A-Za-z]+)'/g)].map(match => match[1]);
   assert.deepEqual(declared, [...CANARY_READS]);
   // m-3 (revisión F0b r1): the exact number, not a floor. Removing a read means editing this line in the same PR.
-  // F1: + listWorkspaceMembers and listMemberAreas.
-  assert.equal(CANARY_READS.length, 87, `Lecturas del canario: ${CANARY_READS.length}`);
+  // F1: + listWorkspaceMembers and listMemberAreas. F2: + lockRequesterSnapshot.
+  assert.equal(CANARY_READS.length, 88, `Lecturas del canario: ${CANARY_READS.length}`);
   for (const name of CANARY_READS) assert.match(body, new RegExp(`\\b${name}\\(`), `El canario no llama ${name}`);
   // What stays out is explicit, reasoned and not also claimed as covered.
   for (const [name, reason] of Object.entries(CANARY_EXCLUDED)) {
@@ -442,6 +442,47 @@ test('F1 member-areas: the area catalog and the user attributes are refused acro
   assert.match(canaryBody, /B\.area,\s*B\.archivedArea,/);
   // A client's answers never carry the category, at any depth.
   assert.match(canaryBody, /hasKeyDeep\(result, 'userTier'\)/);
+});
+
+test('F2 canary: the new ticket columns by role, the new read by exact value, and B untouched in them', () => {
+  const canaryBody = caseBody('canary-reads');
+  // Every read: no requesterTier for an agent or a client; no source, job title or area for a client.
+  assert.match(canaryBody, /hasKeyDeep\(result, 'requesterTier'\)/);
+  assert.match(
+    canaryBody,
+    /for \(const field of \['prioritySource', 'requesterJobTitle', 'requesterAreaId', 'requesterAreaName'\]\)/,
+  );
+  // own1's ticket carries a source and a snapshot with each workspace's marker and area, put back by removeCanary.
+  assert.match(canaryBody, /"prioritySource"='tier',"requesterTier"='high',"requesterJobTitle"=\$1/);
+  assert.match(canaryBody, /"prioritySource"='default',"requesterTier"=NULL/);
+  // The two exact reads.
+  assert.ok(CANARY_EXACT_READS.getConversationPage.startsWith('F2:'));
+  assert.ok(CANARY_EXACT_READS.lockRequesterSnapshot.startsWith('F2:'));
+  assert.match(canaryBody, /lockRequesterSnapshot\(tx, fresh\.ownerId, B\.actors\.own1\.member\.id\)/);
+  assert.match(canaryBody, /foreign: \{ \.\.\.NO_REQUESTER_SNAPSHOT \}/);
+  // F2 r2 (m-1): the list, «Prioridad alta» and the feed compare the F2 values by ticket too, from SQL by role.
+  for (const name of ['getTicketPage', 'getElevatedTickets', 'getTicketFeed']) {
+    assert.match(CANARY_EXACT_READS[name], /F2 r2 \(m-1\)/, name);
+    const start = canaryBody.indexOf(`await canary('${name}'`);
+    const block = canaryBody.slice(start, canaryBody.indexOf('await canary(', start + 1));
+    assert.ok(start >= 0, name);
+    assert.match(block, /priorityFieldsOf\(actor, /, `${name}: lo esperado por valor`);
+    assert.match(block, /priorityFieldsIn\(/, `${name}: lo leído por valor`);
+  }
+  assert.match(
+    canaryBody,
+    /"requesterTier","requesterJobTitle","requesterAreaId","requesterAreaName" FROM tickets WHERE "ownerId"=\$1/,
+  );
+  assert.match(
+    canaryBody,
+    /actor\.role === 'client'\s*\?\s*\[\]\s*:\s*PRIORITY_KEYS\.filter\(field => actor\.role !== 'agent' \|\| field !== 'requesterTier'\)/,
+  );
+  // What A must never change in B includes the priority, its source, the snapshot and the outcome priorities.
+  assert.match(
+    databaseSource,
+    /version,priority,"prioritySource","requesterTier","requesterJobTitle","requesterAreaId"/,
+  );
+  assert.match(databaseSource, /slaOutcomes: await read\(/);
 });
 
 test('F0b canary: aggregates are compared by exact value, not only by text', () => {
@@ -965,6 +1006,33 @@ test('F1: the areas, the user attributes and the confidentiality of the category
   const manifest = readFileSync(join(root, 'scripts', 'tenant-isolation-manifest.ts'), 'utf8');
   for (const entry of ["areas: workspace(['member-areas'])", "'areas/[id]': workspace(['member-areas'])"])
     assert.ok(manifest.includes(entry), `el manifiesto ya no dice ${entry}; corrige docs/AISLAMIENTO.md`);
+});
+
+test('F2: the priority from the category, its projection by role and its checks are written down', () => {
+  const doc = readFileSync(join(root, 'docs', 'AISLAMIENTO.md'), 'utf8');
+  const section = doc.split(/^## Prioridad derivada de la categoría \(F2\)$/m)[1]?.split(/^## /m)[0] ?? '';
+  assert.ok(section, 'Falta la sección «## Prioridad derivada de la categoría (F2)» en docs/AISLAMIENTO.md');
+  for (const item of [
+    '`prioritySource`',
+    '`requesterTier`',
+    '`requesterJobTitle`',
+    '`ticketKeysFor`',
+    '`ticketResponseFor`',
+    '`presentTicketResult`',
+    '`storedTicketResult`',
+    '`ticketEvents` no se purga',
+    '`lockRequesterSnapshot`',
+    'FOR SHARE',
+    '`getConversationPage`',
+    '`hasKeyDeep`',
+    '`check-ticket-priority-database.mjs`',
+    '`loweredPriority`',
+    '`initialPriority`',
+  ])
+    assert.ok(section.includes(item), `La sección F2 no registra: ${item}`);
+  // The known gap of F1 (the ticket PATCH answering RETURNING *) is closed by F2, not left as pending.
+  const f1 = doc.split(/^## Áreas, cargo y categoría de los usuarios \(F1\)$/m)[1]?.split(/^## /m)[0] ?? '';
+  assert.doesNotMatch(f1, /si F2 agrega una columna derivada de la categoría/);
 });
 
 test('F0c: what F0b leaves pending is written down, with an owner (I-6, revisión F0b r1)', () => {

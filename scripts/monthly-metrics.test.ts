@@ -533,3 +533,52 @@ test('/api/metrics/agents usa la misma instantánea, sin bloqueo, y conserva la 
   );
   assert.equal(demoted.calls.filter(isAgentRows).length, 0);
 });
+
+test('F2: «Prioridad bajada» cuenta las resoluciones con prioridad final menor que la inicial, solo para el equipo', async () => {
+  const totalsRow = {
+    n: 1,
+    created: 9,
+    resolutions: 6,
+    slaMet: 4,
+    slaBreached: 2,
+    unattributedResolutions: 1,
+    loweredPriority: 2,
+  };
+  const team = fakeTx(call => (isTotals(call) ? [totalsRow] : isAgentRows(call) ? perMonth(call, []) : []));
+  const report = await getMonthlyMetrics(
+    team.tx,
+    access('admin'),
+    parseMonthlyMetricsQuery(params('from=2026-10&months=1'), now),
+    now,
+  );
+  assert.equal(report.balance[0].loweredPriority, 2);
+  // In the same statement as the other totals (the outcomes of the month, with the test filter), by the order of the
+  // four priorities; an outcome without priorities (before 0024) is not counted (array_position of NULL is NULL).
+  const totals = team.calls.filter(isTotals);
+  assert.equal(totals.length, 1);
+  const sql = totals[0].sql.replace(/\s+/g, ' ');
+  assert.match(
+    sql,
+    /count\(\*\) FILTER \(WHERE array_position\(ARRAY\['low','normal','high','urgent'\],o\."initialPriority"\) > array_position\(ARRAY\['low','normal','high','urgent'\],o\."finalPriority"\)\)::int AS lowered/,
+  );
+  assert.match(sql, /COALESCE\(o\.lowered,0\)::int AS "loweredPriority"/);
+  // A month without outcomes: zero, not null.
+  const empty = fakeTx(call => (isAgentRows(call) ? perMonth(call, []) : []));
+  const quiet = await getMonthlyMetrics(
+    empty.tx,
+    access('owner'),
+    parseMonthlyMetricsQuery(params('from=2026-10&months=1'), now),
+    now,
+  );
+  assert.equal(quiet.balance[0].loweredPriority, 0);
+  // One person (an agent, or a person an admin picks): a team figure, so null, and the totals are not read.
+  for (const [actor, query] of [
+    [access('agent', 'agent-1'), 'from=2026-10&months=1'],
+    [access('admin', 'admin-1'), 'from=2026-10&months=1&memberId=agent-2'],
+  ] as const) {
+    const person = fakeTx(selfAnswer);
+    const own = await getMonthlyMetrics(person.tx, actor, parseMonthlyMetricsQuery(params(query), now), now);
+    assert.equal(own.balance[0].loweredPriority, null);
+    assert.equal(person.calls.filter(isTotals).length, 0);
+  }
+});

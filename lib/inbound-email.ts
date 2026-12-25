@@ -10,6 +10,8 @@ import { acquireTicketWorkLock } from './work-lock';
 import { getSettingsInTransaction } from './settings-transaction';
 import { getEffectiveServicePolicy } from './service-policies';
 import { resolutionDeadline } from './ticket-sla';
+import { creationPriority } from './ticket-priority';
+import { lockRequesterSnapshot } from './ticket-requester';
 import { chooseAutomaticAssignee } from './automatic-assignment';
 import {
   eligibleRecipients,
@@ -296,10 +298,14 @@ export async function ingestInboundEmail(
       );
       const policy = await getEffectiveServicePolicy(tx, access.ownerId, row.customerCompanyId, settings.slaHours);
       const subject = email.subject.trim().slice(0, 160) || 'Solicitud recibida por correo';
+      // F2: the sender is a client: the priority is the map of their category (their row is locked above, in this
+      // workspace), never something the e-mail says. The SLA follows it.
+      const snapshot = await lockRequesterSnapshot(tx, access.ownerId, row.id);
+      const { priority, prioritySource } = creationPriority('client', undefined, snapshot.requesterTier);
       ticket = (
         await tx.query(
-          `INSERT INTO tickets ("ownerId","creationKey",subject,"requesterName","requesterEmail","requesterMemberId","customerCompanyId",department,assignee,"assigneeMemberId",status,priority,"createdAt","updatedAt","dueAt","slaPolicySnapshot","slaStartedAt","isTest",${CATEGORY_INSERT_COLUMNS})
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'open','normal',$11,$11,$12,$13,$11,$14,$15,$16,$17,$18,$19) RETURNING *`,
+          `INSERT INTO tickets ("ownerId","creationKey",subject,"requesterName","requesterEmail","requesterMemberId","customerCompanyId",department,assignee,"assigneeMemberId",status,priority,"createdAt","updatedAt","dueAt","slaPolicySnapshot","slaStartedAt","isTest","prioritySource","requesterTier","requesterJobTitle","requesterAreaId","requesterAreaName",${CATEGORY_INSERT_COLUMNS})
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'open',$20,$11,$11,$12,$13,$11,$14,$21,$22,$23,$24,$25,$15,$16,$17,$18,$19) RETURNING *`,
           [
             access.ownerId,
             `inbound:${config.environment}:${envelope.providerId}`,
@@ -312,10 +318,16 @@ export async function ingestInboundEmail(
             assignment?.name || '',
             assignment?.id || null,
             timestamp,
-            resolutionDeadline(timestamp, 'normal', policy),
+            resolutionDeadline(timestamp, priority, policy),
             JSON.stringify(policy),
             Boolean(row.isTest),
             ...suggestedCategoryValues({ subject, body: email.text }),
+            priority,
+            prioritySource,
+            snapshot.requesterTier,
+            snapshot.requesterJobTitle,
+            snapshot.requesterAreaId,
+            snapshot.requesterAreaName,
           ],
         )
       ).rows[0];

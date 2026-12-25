@@ -11,7 +11,7 @@ import { publicMember } from '../lib/access.ts';
 import { getTicket } from '../lib/server.ts';
 import { getConversationPage } from '../lib/ticket-search.ts';
 import { getAlertsPage, markAlertsRead } from '../lib/alerts.ts';
-import { lockTicket, runOperation } from '../lib/ticket-mutations.ts';
+import { lockTicket, runOperation, storedMessageResult } from '../lib/ticket-mutations.ts';
 import { recordSlaOutcome } from '../lib/agent-metrics.ts';
 import { createSatisfactionForResolution, isSatisfactionEligibleForDelivery } from '../lib/satisfaction.ts';
 import { databaseCheckCi } from './database-check-target.mjs';
@@ -253,6 +253,8 @@ try {
       ]);
       return { message };
     },
+    result => result,
+    storedMessageResult,
   );
   await Promise.race([
     held.promise,

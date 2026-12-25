@@ -69,6 +69,8 @@ test.describe('the support desk', () => {
   let luciaSession: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
   // Rosa signed in on a phone, shared by the two portal tests on a phone that follow each other.
   let rosaPhoneSession: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
+  // Fernanda (category Alta), activated in the F1 test; the F2 test creates a ticket from her portal with it.
+  let fernandaSession: Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
   test('an empty inbox is accessible and invites the first ticket', async ({ page }) => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Bandeja de entrada' })).toBeVisible();
@@ -2687,6 +2689,9 @@ test.describe('the support desk', () => {
       await expect(chart).toHaveAccessibleDescription(/^Creados y resueltos por mes, con el cumplimiento del SLA\./);
       const months = page.getByRole('region', { name: 'Balance por mes' });
       await expect(months.locator('tbody tr')).toHaveCount(6);
+      // F2: the administration's balance counts the resolutions solved with a lower priority than at creation. This
+      // test runs before the F2 one, so it reads 0 here; the capture with 1 is taken in the F2 test (m-2).
+      await expect(months.getByRole('columnheader', { name: 'Prioridad bajada', exact: true })).toBeVisible();
       // The table per person, by name: the owner replied and changed states earlier in this run.
       const people = page.getByRole('region', { name: 'Desempeño por persona' });
       await expect(people.getByRole('columnheader', { name: 'Días con actividad' })).toBeVisible();
@@ -2857,7 +2862,10 @@ test.describe('the support desk', () => {
         expect(month.agents.map((row: { memberId: string }) => row.memberId)).toEqual([agentId]);
         expect(month.created).toBeNull();
         expect(month.unattributedResolutions).toBeNull();
+        // F2: «Prioridad bajada» is the administration's figure.
+        expect(month.loweredPriority).toBeNull();
       }
+      await expect(months.getByRole('columnheader', { name: 'Prioridad bajada', exact: true })).toHaveCount(0);
       expect(JSON.stringify(report)).not.toContain(owner.id);
       // m-4: exactly the seeded activity is theirs; the owner's replies on that same ticket are not in it.
       const total = (field: 'publicReplies' | 'resolutions' | 'slaMet' | 'slaBreached') =>
@@ -3109,8 +3117,397 @@ test.describe('the support desk', () => {
       await expect(user.locator('main').getByRole('button', { name: 'Nuevo ticket', exact: true })).toBeEnabled();
       await portalAtRest(user);
       await capture(user, 'portal-sin-categoria-telefono.png', true);
+      fernandaSession = await userContext.storageState();
     } finally {
       await userContext.close();
+    }
+  });
+
+  test('F2: a user with category Alta creates from the portal, the owner and an agent create for her from the form, the team sees «Por categoría», an agent lowers it to Normal and it reads «Manual»', async ({
+    page,
+    browser,
+  }, testInfo) => {
+    test.slow();
+    expect(fernandaSession, 'la sesión de Fernanda (prueba F1)').toBeDefined();
+    const AREA = 'Finanzas F1',
+      JOB = 'Jefa de finanzas',
+      SUBJECT_F2 = 'La planilla de cierre mensual no abre',
+      token = 'ef'.repeat(32),
+      tokenHash = createHash('sha256').update(token).digest('hex'),
+      agentId = randomUUID(),
+      agentName = 'Ramiro Prioridad',
+      now = new Date().toISOString();
+    const capture = (target: Page, name: string, fullPage = false) =>
+      target.screenshot({ path: testInfo.outputPath(name), fullPage });
+    const SUBJECT_OWNER = 'Revisar accesos de cierre (owner)',
+      SUBJECT_AGENT = 'Revisar accesos de cierre (agente)';
+    const isTicketPost = (response: { request(): { method(): string }; url(): string }) =>
+      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/api/tickets');
+    /** Every key of a JSON answer, at any depth (I-4: requesterTier must not appear at any level for an agent). */
+    const keysDeep = (value: unknown): string[] =>
+      Array.isArray(value)
+        ? value.flatMap(keysDeep)
+        : value !== null && typeof value === 'object'
+          ? Object.entries(value).flatMap(([key, item]) => [key, ...keysDeep(item)])
+          : [];
+    const pool = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
+    /** The saved ticket and what operations kept of its creation (I-2: never the requester snapshot). */
+    const savedWithOperation = async (ticketId: number) =>
+      (
+        await pool.query<{
+          priority: string;
+          prioritySource: string;
+          requesterTier: string | null;
+          resultJson: string;
+        }>(
+          `SELECT t.priority,t."prioritySource",t."requesterTier",o."resultJson" FROM tickets t
+             JOIN operations o ON o."operationId"=t."creationKey" AND o."ownerId"=t."ownerId" WHERE t.id=$1`,
+          [ticketId],
+        )
+      ).rows[0];
+    const SNAPSHOT_KEYS = ['requesterTier', 'requesterJobTitle', 'requesterAreaId', 'requesterAreaName'];
+    const saved = async () =>
+      (
+        await pool.query<{
+          id: number;
+          priority: string;
+          prioritySource: string;
+          requesterTier: string | null;
+          requesterJobTitle: string | null;
+          requesterAreaName: string | null;
+          dueAt: string;
+          slaStartedAt: string;
+          slaPolicySnapshot: unknown;
+        }>(
+          `SELECT id,priority,"prioritySource","requesterTier","requesterJobTitle","requesterAreaName","dueAt","slaStartedAt","slaPolicySnapshot"
+             FROM tickets WHERE subject=$1`,
+          [SUBJECT_F2],
+        )
+      ).rows;
+    // The SLA deadline is the one of the saved priority, with the policy frozen on the ticket (its company's).
+    const expectDeadlineOf = (row: Awaited<ReturnType<typeof saved>>[number], priority: 'high' | 'normal') => {
+      const policy = readServicePolicySnapshot(row.slaPolicySnapshot);
+      expect(policy).not.toBeNull();
+      expect(new Date(row.dueAt).toISOString()).toBe(
+        calculateTicketDueAt(new Date(row.slaStartedAt).toISOString(), priority, policy!),
+      );
+    };
+    const fernandaContext = await browser.newContext({
+      storageState: fernandaSession,
+      viewport: { width: 1280, height: 800 },
+    });
+    const agentContext = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      storageState: { cookies: [], origins: [] },
+    });
+    try {
+      // Fernanda creates a ticket from her portal: no priority is asked, and none of the new fields reaches her.
+      const fernanda = await fernandaContext.newPage();
+      await fernanda.goto('/');
+      await fernanda.locator('main').getByRole('button', { name: 'Nuevo ticket', exact: true }).click();
+      const form = fernanda.locator('form.client-new-ticket');
+      await expect(form.getByRole('combobox', { name: 'Prioridad' })).toHaveCount(0);
+      await form.getByRole('textbox', { name: 'Asunto' }).fill(SUBJECT_F2);
+      await form.getByRole('textbox', { name: 'Descripción' }).fill('Al abrirla aparece un error de permisos.');
+      const answered = fernanda.waitForResponse(
+        response => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/api/tickets'),
+      );
+      await form.getByRole('button', { name: 'Crear ticket' }).click();
+      const created = await answered;
+      expect(created.status()).toBe(201);
+      const createdText = await created.text();
+      for (const key of ['prioritySource', 'requesterTier', 'requesterJobTitle', 'requesterArea'])
+        expect(createdText).not.toContain(key);
+      expect(JSON.parse(createdText).ticket.priority).toBe('high');
+      await expect(fernanda.getByRole('status').filter({ hasText: /Ticket #\d{4} creado/ })).toBeVisible();
+
+      // Saved Alta by her category, with the Alta deadline, and the snapshot of her job title and area.
+      const [row] = await saved();
+      expect(row).toMatchObject({
+        priority: 'high',
+        prioritySource: 'tier',
+        requesterTier: 'high',
+        requesterJobTitle: JOB,
+        requesterAreaName: AREA,
+      });
+      expectDeadlineOf(row, 'high');
+      const id = row.id;
+
+      // Her portal shows the priority, never its origin.
+      const portalPriority = fernanda.locator('dt', { hasText: 'Prioridad' }).locator('xpath=following-sibling::dd[1]');
+      await expect(portalPriority).toHaveText('Alta');
+      await expect(fernanda.locator('.priority-origin')).toHaveCount(0);
+      await expect(fernanda.locator('main')).not.toContainText('Por categoría');
+      const clientDetail = await fernanda.request.get(`/api/tickets/${id}/conversation`);
+      expect(clientDetail.ok()).toBe(true);
+      const clientText = await clientDetail.text();
+      for (const key of ['prioritySource', 'requesterTier', 'requesterJobTitle', 'requesterArea'])
+        expect(clientText).not.toContain(key);
+      await expectNoSeriousViolations(fernanda, 'Ticket Alta en el portal, sin insignia');
+      await capture(fernanda, 'portal-prioridad-sin-insignia-claro.png');
+
+      // The owner sees «Por categoría» next to the priority, and the category in the answer (administration only).
+      await page.goto(`/?ticket=${id}`);
+      await expect(page.getByRole('heading', { name: SUBJECT_F2, level: 1 })).toBeVisible();
+      const ownerPriority = page.getByRole('combobox', { name: 'Prioridad', exact: true });
+      await expect(ownerPriority).toHaveValue('high');
+      const ownerBadge = page.locator(`#priority-origin-${id}`);
+      await expect(ownerBadge).toHaveText('Por categoría');
+      await expect(ownerBadge).toHaveAttribute('data-source', 'tier');
+      await expect(ownerPriority).toHaveAccessibleDescription('Por categoría');
+      const ownerDetail = await (await page.request.get(`/api/tickets/${id}/conversation`)).json();
+      expect(ownerDetail.ticket).toMatchObject({
+        prioritySource: 'tier',
+        requesterTier: 'high',
+        requesterJobTitle: JOB,
+        requesterAreaName: AREA,
+      });
+      await expectNoSeriousViolations(page, 'Prioridad por categoría en el ticket');
+      await ownerBadge.scrollIntoViewIfNeeded();
+      await capture(page, 'prioridad-por-categoria-claro.png');
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await expectNoSeriousViolations(page, 'Prioridad por categoría en el ticket, oscuro');
+      await capture(page, 'prioridad-por-categoria-oscuro.png');
+      await page.emulateMedia({ colorScheme: 'light' });
+      // The new ticket form: «Según el solicitante» by default; the owner reads the resulting priority and why.
+      await page.goto('/');
+      await page.getByRole('button', { name: 'Nuevo ticket' }).click();
+      const ownerForm = page.locator('form.form');
+      const ownerChoice = ownerForm.getByRole('combobox', { name: 'Prioridad', exact: true });
+      await expect(ownerChoice).toHaveValue('');
+      await expect(ownerChoice.locator('option:checked')).toHaveText('Según el solicitante');
+      await expect(ownerChoice).toHaveAccessibleDescription('Sin cuenta vinculada: nacerá con prioridad Normal.');
+      const ownerAccounts = page.getByRole('listbox', { name: 'Cuenta del cliente' });
+      await ownerForm.getByRole('combobox', { name: 'Cuenta del cliente' }).pressSequentially('fernanda.area@');
+      await ownerAccounts.getByRole('option', { name: /Fernanda Área/ }).click();
+      await expect(ownerChoice).toHaveAccessibleDescription(
+        'Nacerá con prioridad Alta, por la categoría Alta del solicitante.',
+      );
+      // m-2: the owner's form, with the hint that names the category (compare with the agent's, below).
+      await page.mouse.move(0, 0);
+      await page
+        .getByRole('dialog', { name: 'Nuevo ticket' })
+        .screenshot({ path: testInfo.outputPath('nuevo-ticket-pista-propietaria.png') });
+      // I-4: the owner really creates it with «Según el solicitante»: high by category, and the 201 MAY carry the
+      // category (the administration's).
+      await ownerForm.getByLabel('Asunto').fill(SUBJECT_OWNER);
+      await ownerForm.getByLabel('Descripción').fill('Pedir al equipo que revise los permisos del cierre.');
+      const ownerAnswered = page.waitForResponse(isTicketPost);
+      await ownerForm.getByRole('button', { name: 'Crear ticket' }).click();
+      const ownerCreated = await ownerAnswered;
+      expect(ownerCreated.status()).toBe(201);
+      const ownerBody = await ownerCreated.json();
+      expect(ownerBody.ticket).toMatchObject({
+        priority: 'high',
+        prioritySource: 'tier',
+        requesterTier: 'high',
+        requesterJobTitle: JOB,
+        requesterAreaName: AREA,
+      });
+      await expect(page.getByRole('heading', { name: SUBJECT_OWNER, level: 1 })).toBeVisible();
+      await expect(page.getByRole('combobox', { name: 'Prioridad', exact: true })).toHaveValue('high');
+      await expect(page.locator(`#priority-origin-${ownerBody.ticket.id}`)).toHaveText('Por categoría');
+      const ownerSaved = await savedWithOperation(ownerBody.ticket.id);
+      expect(ownerSaved).toMatchObject({ priority: 'high', prioritySource: 'tier', requesterTier: 'high' });
+      for (const key of SNAPSHOT_KEYS) expect(ownerSaved.resultJson).not.toContain(key);
+
+      // An agent, in their own browser.
+      const owner = (
+        await pool.query(`SELECT id, "ownerId", "organizationId" FROM members WHERE email=$1`, [OWNER_EMAIL])
+      ).rows[0];
+      await pool.query(
+        `INSERT INTO members (id,"organizationId","ownerId",email,name,role,status,"createdAt","updatedAt")
+         VALUES ($1,$2,$3,'agente.prioridad@example.test',$4,'agent','invited',$5,$5)`,
+        [agentId, owner.organizationId, owner.ownerId, agentName, now],
+      );
+      await pool.query(
+        `INSERT INTO invitations ("memberId","ownerId","tokenHash","expiresAt","createdAt") VALUES ($1,$2,$3,$4,$5)`,
+        [agentId, owner.ownerId, tokenHash, new Date(Date.now() + 3_600_000).toISOString(), now],
+      );
+      const agent = await agentContext.newPage();
+      await agent.goto(`/login?invite=${token}`);
+      const password = `Agente-e2e-${randomUUID()}`;
+      await agent.getByLabel('Contraseña', { exact: true }).fill(password);
+      await agent.getByLabel('Repite tu contraseña').fill(password);
+      await agent.getByRole('button', { name: 'Activar mi cuenta' }).click();
+      await agent.waitForURL(url => url.pathname === '/', { timeout: 30_000 });
+
+      // The agent's form never names the category, not even in the hint.
+      await agent.getByRole('button', { name: 'Nuevo ticket' }).click();
+      const agentForm = agent.locator('form.form');
+      const agentChoice = agentForm.getByRole('combobox', { name: 'Prioridad', exact: true });
+      await expect(agentChoice).toHaveValue('');
+      const agentAccounts = agent.getByRole('listbox', { name: 'Cuenta del cliente' });
+      await agentForm.getByRole('combobox', { name: 'Cuenta del cliente' }).pressSequentially('fernanda.area@');
+      await agentAccounts.getByRole('option', { name: /Fernanda Área/ }).click();
+      await expect(agentChoice).toHaveAccessibleDescription(
+        'Se calcula con la categoría del solicitante al crear el ticket.',
+      );
+      await expect(agentForm).not.toContainText('categoría Alta');
+      // m-2: the agent's form, whose hint never names the category.
+      await agent.mouse.move(0, 0);
+      await agent
+        .getByRole('dialog', { name: 'Nuevo ticket' })
+        .screenshot({ path: testInfo.outputPath('nuevo-ticket-pista-agente.png') });
+      // I-4: the agent really creates it with «Según el solicitante»: high by category, «Por categoría», and no
+      // requesterTier at any level of the 201.
+      await agentForm.getByLabel('Asunto').fill(SUBJECT_AGENT);
+      await agentForm.getByLabel('Descripción').fill('Pedir al equipo que revise los permisos del cierre.');
+      const agentAnswered = agent.waitForResponse(isTicketPost);
+      await agentForm.getByRole('button', { name: 'Crear ticket' }).click();
+      const agentCreated = await agentAnswered;
+      expect(agentCreated.status()).toBe(201);
+      const agentBody = await agentCreated.json();
+      const agentKeys = keysDeep(agentBody);
+      expect(agentKeys).not.toContain('requesterTier');
+      // Positive control: the walk does see the team's keys.
+      expect(agentKeys).toEqual(expect.arrayContaining(['ticket', 'priority', 'prioritySource', 'requesterJobTitle']));
+      expect(agentBody.ticket).toMatchObject({
+        priority: 'high',
+        prioritySource: 'tier',
+        requesterJobTitle: JOB,
+        requesterAreaName: AREA,
+      });
+      await expect(agent.getByRole('heading', { name: SUBJECT_AGENT, level: 1 })).toBeVisible();
+      await expect(agent.getByRole('combobox', { name: 'Prioridad', exact: true })).toHaveValue('high');
+      await expect(agent.locator(`#priority-origin-${agentBody.ticket.id}`)).toHaveText('Por categoría');
+      // Saved with the category; operations keeps none of the snapshot.
+      const agentSaved = await savedWithOperation(agentBody.ticket.id);
+      expect(agentSaved).toMatchObject({ priority: 'high', prioritySource: 'tier', requesterTier: 'high' });
+      for (const key of SNAPSHOT_KEYS) expect(agentSaved.resultJson).not.toContain(key);
+
+      // The agent sees «Por categoría» too, the job title and area, never the category.
+      await agent.goto(`/?ticket=${id}`);
+      await expect(agent.getByRole('heading', { name: SUBJECT_F2, level: 1 })).toBeVisible();
+      const priority = agent.getByRole('combobox', { name: 'Prioridad', exact: true });
+      const badge = agent.locator(`#priority-origin-${id}`);
+      await expect(priority).toHaveValue('high');
+      await expect(badge).toHaveText('Por categoría');
+      const agentText = await (await agent.request.get(`/api/tickets/${id}/conversation`)).text();
+      expect(agentText).not.toContain('requesterTier');
+      expect(JSON.parse(agentText).ticket).toMatchObject({
+        prioritySource: 'tier',
+        requesterJobTitle: JOB,
+        requesterAreaName: AREA,
+      });
+
+      // The agent lowers it to Normal: «Manual», the Normal deadline, and the change in the ticket's activity.
+      await priority.selectOption({ label: 'Normal' });
+      await expect(agent.getByRole('status').filter({ hasText: 'Prioridad actualizada' })).toBeVisible();
+      await expect(priority).toHaveValue('normal');
+      await expect(badge).toHaveText('Manual');
+      await expect(badge).toHaveAttribute('data-source', 'manual');
+      await expect(priority).toHaveAccessibleDescription('Manual');
+      const change = agent
+        .locator('section.ticket-activity')
+        .getByRole('listitem')
+        .filter({ hasText: 'Prioridad actualizada' });
+      await expect(change).toHaveCount(1);
+      await expect(change.locator('p')).toHaveText(`${agentName} · Alta → Normal`);
+      // m-2: the ticket's history with «Prioridad actualizada».
+      await change.scrollIntoViewIfNeeded();
+      await agent.mouse.move(0, 0);
+      await agent
+        .locator('section.ticket-activity')
+        .screenshot({ path: testInfo.outputPath('historial-prioridad-actualizada.png') });
+      const [lowered] = await saved();
+      // The snapshot of the requester stays as it was at creation.
+      expect(lowered).toMatchObject({
+        priority: 'normal',
+        prioritySource: 'manual',
+        requesterTier: 'high',
+        requesterJobTitle: JOB,
+        requesterAreaName: AREA,
+      });
+      expectDeadlineOf(lowered, 'normal');
+      expect(
+        (
+          await pool.query(
+            `SELECT "actorMemberId","beforeValue","afterValue" FROM "ticketEvents" WHERE "ticketId"=$1 AND action='priority'`,
+            [id],
+          )
+        ).rows,
+      ).toEqual([{ actorMemberId: agentId, beforeValue: 'high', afterValue: 'normal' }]);
+      // A reload keeps it (the server agrees with the screen).
+      await agent.reload();
+      await expect(agent.locator(`#priority-origin-${id}`)).toHaveText('Manual');
+      await expectNoSeriousViolations(agent, 'Prioridad manual en el ticket');
+      await agent.locator(`#priority-origin-${id}`).scrollIntoViewIfNeeded();
+      await agent.mouse.move(0, 0);
+      await capture(agent, 'prioridad-manual-claro.png');
+      await agent.emulateMedia({ colorScheme: 'dark' });
+      await expect(agent.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await expectNoSeriousViolations(agent, 'Prioridad manual en el ticket, oscuro');
+      await capture(agent, 'prioridad-manual-oscuro.png');
+      await agent.emulateMedia({ colorScheme: 'light' });
+      await agent.setViewportSize({ width: 390, height: 844 });
+      // On a phone «Detalles del ticket» starts collapsed; the badge lives inside it.
+      await agent.locator('summary', { hasText: 'Detalles del ticket' }).click();
+      const phoneBadge = agent.locator(`#priority-origin-${id}`);
+      await phoneBadge.scrollIntoViewIfNeeded();
+      await expect(phoneBadge).toBeVisible();
+      const box = (await phoneBadge.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+      await expectNoSeriousViolations(agent, 'Prioridad manual en el ticket, teléfono');
+      await capture(agent, 'prioridad-manual-telefono.png');
+
+      // Fernanda's portal: Normal now, still without a badge.
+      await fernanda.reload();
+      await expect(portalPriority).toHaveText('Normal');
+      await expect(fernanda.locator('.priority-origin')).toHaveCount(0);
+      await fernanda.setViewportSize({ width: 390, height: 844 });
+      await expect(portalPriority).toHaveText('Normal');
+      await capture(fernanda, 'portal-prioridad-sin-insignia-telefono.png', true);
+
+      // m-2: «Prioridad bajada» after F2's lowering. The agent solves the lowered ticket: its outcome freezes high at
+      // creation and normal at the end, and the administration's monthly balance counts it this month.
+      await agent.setViewportSize({ width: 1280, height: 800 });
+      await agent.goto(`/?ticket=${id}`);
+      await expect(agent.getByRole('heading', { name: SUBJECT_F2, level: 1 })).toBeVisible();
+      await agent.getByRole('button', { name: 'Marcar solucionado' }).click();
+      await expect(agent.locator('.ticket-meta .status')).toHaveText('Solucionado');
+      expect(
+        (
+          await pool.query(`SELECT "initialPriority","finalPriority" FROM "ticketSlaOutcomes" WHERE "ticketId"=$1`, [
+            id,
+          ])
+        ).rows,
+      ).toEqual([{ initialPriority: 'high', finalPriority: 'normal' }]);
+      // The only resolution of this run with a lower priority than at creation (the earlier change of priority in
+      // this file goes up and is undone, so its outcome keeps the same priority).
+      const loweredResolutions = (
+        await pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM "ticketSlaOutcomes" WHERE "ownerId"=$1
+             AND array_position(ARRAY['low','normal','high','urgent'],"initialPriority") > array_position(ARRAY['low','normal','high','urgent'],"finalPriority")`,
+          [owner.ownerId],
+        )
+      ).rows[0].n;
+      expect(loweredResolutions).toBe(1);
+      await page.goto('/?view=metrics');
+      await expect(page.getByRole('heading', { name: 'Métricas del equipo', level: 1 })).toBeVisible();
+      await page
+        .getByRole('group', { name: 'Vista de las métricas' })
+        .getByRole('button', { name: 'Mensual', exact: true })
+        .click();
+      const months = page.getByRole('region', { name: 'Balance por mes' });
+      await expect(months.getByRole('columnheader', { name: 'Prioridad bajada', exact: true })).toBeVisible();
+      // The months go up; the last row is the current one, and «Prioridad bajada» is its sixth figure.
+      await expect(months.locator('tbody tr').last().locator('td').nth(5)).toHaveText('1');
+      await page.mouse.move(0, 0);
+      await capture(page, 'metricas-prioridad-bajada.png', true);
+    } finally {
+      await fernandaContext.close();
+      await agentContext.close();
+      // The agent's activity goes and the agent is revoked, so the tests after this one see the team as before.
+      await pool.query(
+        `DELETE FROM "ticketEvents" WHERE "actorMemberId"=$1 AND "ownerId"=(SELECT "ownerId" FROM members WHERE id=$1)`,
+        [agentId],
+      );
+      await pool.query(`DELETE FROM invitations WHERE "memberId"=$1`, [agentId]);
+      await pool.query(`UPDATE members SET status='revoked' WHERE id=$1`, [agentId]);
+      await pool.end();
     }
   });
 

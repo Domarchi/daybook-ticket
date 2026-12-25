@@ -13,7 +13,9 @@ import {
 import { FAULT_GROUPS, REQUIREMENTS } from '../lib/ticket-category-model';
 import { ACCESS_REQUEST_LABELS, DECIDABLE_STATUSES } from '../lib/access-request-model';
 import { COMPANY_MANAGER_LABEL, ROLE_LABELS, memberRoleLabel } from '../lib/role-labels';
+import { creationPriorityHint } from '../lib/ticket-priority';
 import * as mobile from '../mobile/src/data/labels';
+import { memberSchema } from '../mobile/src/data/schemas';
 import * as mobilePeople from '../mobile/src/features/people/model';
 
 /**
@@ -145,4 +147,36 @@ test('every mobile screen that names a profile uses the shared labels, and none 
 test('mobile form-registration words match the web', () => {
   assert.deepEqual(mobile.ACCESS_REQUEST_LABELS, ACCESS_REQUEST_LABELS);
   assert.deepEqual([...mobile.DECIDABLE_STATUSES], [...DECIDABLE_STATUSES]);
+});
+
+test('F2 r3 (I-3): the app offers «Según el solicitante» with the web words and the web hint, never a category', () => {
+  const form = readFileSync(new URL('../app/desk-parts/ticket-form.tsx', import.meta.url), 'utf8');
+  assert.equal(mobile.PRIORITY_BY_REQUESTER, 'Según el solicitante');
+  assert.ok(form.includes(`<option value="">${mobile.PRIORITY_BY_REQUESTER}</option>`), 'the web option');
+  // The app keeps no category (memberSchema drops "userTier"), so for every role it reads the hint the web gives an
+  // agent: the resulting priority only when it is known without the category. The manual branch names each priority
+  // with the web word.
+  const parsed = memberSchema.parse({
+    id: 'rosa',
+    name: 'Rosa',
+    email: 'rosa@example.test',
+    role: 'client',
+    status: 'active',
+    userTier: 'high',
+  });
+  assert.equal('userTier' in parsed, false);
+  for (const requester of [null, parsed])
+    for (const chosen of [undefined, null, '', 'low', 'normal', 'high', 'urgent', 'junk', 'toString'])
+      for (const viewerRole of ['owner', 'admin', 'agent'] as const)
+        assert.equal(
+          mobile.creationPriorityHint({ requester, chosen }),
+          creationPriorityHint({ viewerRole, requester, chosen: chosen ?? undefined }),
+          `${viewerRole} ${requester ? 'with' : 'without'} account, ${chosen}`,
+        );
+  // The staff form uses them: the choice starts empty and only a chosen priority goes in the body.
+  const screen = readFileSync(new URL('../mobile/src/features/staff-new-ticket.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /useState<Ticket\['priority'\] \| null>\(null\)/);
+  assert.match(screen, /\.\.\.\(priority \? \{ priority \} : \{\}\)/);
+  assert.match(screen, /label=\{PRIORITY_BY_REQUESTER\}/);
+  assert.match(screen, /creationPriorityHint\(\{ requester, chosen: priority \}\)/);
 });

@@ -7,6 +7,8 @@ export type MemberStatus = 'invited' | 'active' | 'revoked';
 export type CompanyAccess = 'own' | 'manager';
 /** F1 (migration 0023): a user's category. Staff only: never part of `Member`, see `StaffMember`. */
 export type UserTier = 'low' | 'normal' | 'high';
+/** F2 (migration 0024): where a ticket's priority came from. Team only: never sent to a client. */
+export type PrioritySource = 'default' | 'tier' | 'manual';
 export interface Member {
   isTest?: boolean;
   id: string;
@@ -78,6 +80,16 @@ export interface Ticket {
   requirement?: string | null;
   categorySource?: string | null;
   categoryConfidence?: string | null;
+  /**
+   * F2 (migration 0024), in the team's answers only (lib/server.ts ticketKeysFor): where the priority came from, and the
+   * requester's job title and area when the ticket was created. A client never receives them.
+   */
+  prioritySource?: PrioritySource;
+  requesterJobTitle?: string | null;
+  requesterAreaId?: string | null;
+  requesterAreaName?: string | null;
+  /** F2: the requester's category when the ticket was created. Owner and admin only: never an agent nor a client. */
+  requesterTier?: UserTier | null;
 }
 export interface MessageQuote {
   id: number;
