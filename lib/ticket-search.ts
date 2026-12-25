@@ -1,5 +1,5 @@
 import { type AccessContext } from './access';
-import { ApiError, db, getTicket, ticketColumns } from './server';
+import { ApiError, db, getTicket, ticketColumnsFor } from './server';
 import { ticketReadScope as scopeFor } from './ticket-read-scope';
 import { hydrateMessageReferences } from './ticket-collaboration';
 import type { Message, Ticket } from './types';
@@ -127,7 +127,7 @@ export async function getElevatedTickets(
   return (
     await db()
       .prepare(
-        `SELECT ${ticketColumns} FROM tickets t WHERE ${scope.sql} AND t.status NOT IN ${FINISHED_SQL} AND t.priority IN ${ELEVATED_PRIORITY_SQL}${assigned} ORDER BY t."dueAt" ASC NULLS LAST,t.id ASC LIMIT ${size}`,
+        `SELECT ${ticketColumnsFor(access.role)} FROM tickets t WHERE ${scope.sql} AND t.status NOT IN ${FINISHED_SQL} AND t.priority IN ${ELEVATED_PRIORITY_SQL}${assigned} ORDER BY t."dueAt" ASC NULLS LAST,t.id ASC LIMIT ${size}`,
       )
       .bind(...scope.values)
       .all<Ticket>()
@@ -189,7 +189,9 @@ export async function getTicketPage(access: AccessContext, query: TicketSearchQu
   const [page, count] = await Promise.all([
     db()
       .prepare(
-        `SELECT ${ticketColumns} FROM tickets t WHERE ${where}${boundary} ORDER BY t."updatedAt" DESC,t.id DESC LIMIT ${size}`,
+        // F2: the columns of the actor's role (scopeFor checks that role is the live one): a client never gets the
+        // priority source nor the requester snapshot; an agent never the category.
+        `SELECT ${ticketColumnsFor(access.role)} FROM tickets t WHERE ${where}${boundary} ORDER BY t."updatedAt" DESC,t.id DESC LIMIT ${size}`,
       )
       .bind(...scope.values)
       .all<Ticket>(),
@@ -214,7 +216,7 @@ export async function getConversationPage(
   limit = 50,
   cursorValue: string | null = null,
 ): Promise<ConversationPage> {
-  const ticket = await getTicket(access, ticketId);
+  const ticket = await getTicket(access, ticketId, { byRole: true });
   const scope = scopeFor(access);
   const id = scope.bind(ticketId),
     cursor = decodeTicketCursor(cursorValue);

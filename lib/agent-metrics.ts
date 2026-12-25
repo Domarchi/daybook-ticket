@@ -6,6 +6,7 @@ import { ApiError } from './server';
 import { METRICS_TIME_ZONE, type AgentMetric, type AgentMetricsReport, type MetricsQuery } from './agent-metrics-model';
 import { productionTicketSql } from './test-data';
 import { activeSql } from './ticket-status';
+import type { TicketPriority } from './types';
 
 export interface SlaOutcomeInput {
   ownerId: string;
@@ -16,7 +17,11 @@ export interface SlaOutcomeInput {
   resolvedAt: string;
   customerCompanyId: string | null;
   policySnapshot: string | null;
+  /** F2 (0024): the priority at creation and the one in force when resolved. Optional: NULL when unknown. */
+  initialPriority?: TicketPriority | null;
+  finalPriority?: TicketPriority | null;
 }
+const OUTCOME_PRIORITIES: readonly (string | null)[] = ['low', 'normal', 'high', 'urgent', null];
 
 /** Call once inside the same transaction as an actual transition to resolved.
  * The deadline is frozen here; a later priority, company or calendar edit cannot
@@ -29,13 +34,15 @@ export async function recordSlaOutcome(tx: PoolClient, input: SlaOutcomeInput): 
   if (
     !Number.isFinite(resolved) ||
     !Number.isFinite(due) ||
-    (start !== null && (!Number.isFinite(start) || start > resolved))
+    (start !== null && (!Number.isFinite(start) || start > resolved)) ||
+    !OUTCOME_PRIORITIES.includes(input.initialPriority ?? null) ||
+    !OUTCOME_PRIORITIES.includes(input.finalPriority ?? null)
   )
     throw new ApiError(400, 'La medición del plazo no es válida.');
   const saved = await tx.query(
     `INSERT INTO "ticketSlaOutcomes"
-    (id,"ownerId","ticketId","actorMemberId","startedAt","dueAt","resolvedAt","customerCompanyId","policySnapshot")
-    SELECT $1,$2,t.id,$4,$5,$6,$7,$8,$9 FROM tickets t WHERE t.id=$3 AND t."ownerId"=$2
+    (id,"ownerId","ticketId","actorMemberId","startedAt","dueAt","resolvedAt","customerCompanyId","policySnapshot","initialPriority","finalPriority")
+    SELECT $1,$2,t.id,$4,$5,$6,$7,$8,$9,$10,$11 FROM tickets t WHERE t.id=$3 AND t."ownerId"=$2
       AND ($4::text IS NULL OR EXISTS (SELECT 1 FROM members m WHERE m.id=$4 AND m."ownerId"=$2 AND m.status='active' AND m.role IN ('owner','admin','agent')))
       AND ($8::text IS NULL OR EXISTS (SELECT 1 FROM "customerCompanies" c WHERE c.id=$8 AND c."ownerId"=$2))
     RETURNING id`,
@@ -49,6 +56,8 @@ export async function recordSlaOutcome(tx: PoolClient, input: SlaOutcomeInput): 
       input.resolvedAt,
       input.customerCompanyId,
       input.policySnapshot,
+      input.initialPriority ?? null,
+      input.finalPriority ?? null,
     ],
   );
   if (saved.rowCount !== 1) throw new ApiError(400, 'No se pudo vincular la medición al ticket y al equipo correctos.');

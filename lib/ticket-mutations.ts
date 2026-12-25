@@ -1,7 +1,9 @@
 import { enqueueAutomationEvent } from './automation';
 import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { ApiError, db } from './server';
+import { ApiError, db, ticketResponseFor } from './server';
+import { initialPriorityFrom, rederivedPriority } from './ticket-priority';
+import { lockRequesterSnapshot } from './ticket-requester';
 import { acquireTicketWorkLock } from './work-lock';
 import { getSettingsInTransaction } from './settings-transaction';
 import { getEffectiveServicePolicy } from './service-policies';
@@ -80,13 +82,18 @@ export async function lockTicket(
   if (!ticket || !canAccessTicket(access, ticket)) throw new ApiError(404, 'El ticket no existe o no tienes acceso.');
   return ticket;
 }
-export async function runOperation<T>(
+/**
+ * `present` shapes what the caller answers from the stored result, with the role re-read in this transaction: a replay
+ * answers with the actor's current role, not the one stored with the first answer (F2: the ticket projection).
+ */
+export async function runOperation<T, R = T>(
   access: AccessContext,
   id: string,
   kind: string,
   payload: unknown,
   work: (tx: PoolClient, fresh: AccessContext) => Promise<T>,
-): Promise<T> {
+  present: (result: T, fresh: AccessContext) => R = result => result as unknown as R,
+): Promise<R> {
   const hash = operationHash(payload);
   return db().transaction(async tx => {
     await acquireTicketWorkLock(tx, access.ownerId);
@@ -112,7 +119,7 @@ export async function runOperation<T>(
         (result as { ticket?: Ticket; message?: { ticketId: number } }).ticket?.id ??
         (result as { message?: { ticketId: number } }).message?.ticketId;
       if (ticketId) await lockTicket(tx, fresh, ticketId);
-      return result;
+      return present(result, fresh);
     }
     const result = await work(tx, fresh);
     await tx.query('UPDATE operations SET "resultJson"=$1 WHERE "operationId"=$2 AND "ownerId"=$3', [
@@ -120,8 +127,19 @@ export async function runOperation<T>(
       id,
       access.ownerId,
     ]);
-    return result;
+    return present(result, fresh);
   });
+}
+/**
+ * F2: the answer to a stored ticket result (a new ticket, first time or replayed) for the role re-read in the
+ * transaction: a client gets the base columns, an agent adds the priority source and the requester snapshot, owner and
+ * admin also the requester category. A replay after a demotion answers with the new role, not the stored row.
+ */
+export function presentTicketResult<T extends { ticket: Record<string, unknown> }>(
+  saved: T,
+  fresh: AccessContext,
+): { ticket: Ticket } {
+  return { ticket: ticketResponseFor(saved.ticket, fresh.role) };
 }
 export async function recordEvent(
   tx: PoolClient,
@@ -257,6 +275,9 @@ export async function patchTicketInTransaction(
   }
   for (const key of ['subject', 'department', 'priority', 'status'])
     if (data[key] !== undefined && data[key] !== old[key as keyof Ticket]) changes[key] = data[key];
+  // F2 (rule 4): a person of the team raising or lowering the priority makes it «Manual»; the deadline is recomputed
+  // below from the frozen snapshot and a `priority` event with the actor is recorded. A client never gets here (403).
+  if (changes.priority !== undefined && old.prioritySource !== 'manual') changes.prioritySource = 'manual';
   if (changes.status) {
     const problem = statusChangeProblem(old.status, String(changes.status));
     if (problem) throw new ApiError(409, problem);
@@ -307,7 +328,7 @@ export async function patchTicketInTransaction(
   if (data.requesterMemberId !== undefined && data.requesterMemberId !== old.requesterMemberId) {
     if (data.requesterMemberId) {
       const { rows } = await tx.query(
-        "SELECT id,name,email FROM members WHERE id=$1 AND \"ownerId\"=$2 AND role='client' AND status<>'revoked'",
+        "SELECT id,name,email FROM members WHERE id=$1 AND \"ownerId\"=$2 AND role='client' AND status<>'revoked' FOR SHARE",
         [data.requesterMemberId, access.ownerId],
       );
       if (!rows[0]) throw new ApiError(400, 'Selecciona una cuenta de cliente habilitada.');
@@ -317,6 +338,19 @@ export async function patchTicketInTransaction(
         requesterEmail: rows[0].email,
       });
     } else changes.requesterMemberId = null;
+    // F2 (rule 6): the snapshot follows the new requester (read in this workspace, locked). Only a priority that came
+    // from the category is derived again (recorded as a `priority` event below); a manual or default one stays.
+    const snapshot = await lockRequesterSnapshot(tx, access.ownerId, changes.requesterMemberId as string | null);
+    Object.assign(changes, snapshot);
+    const derived =
+      data.priority === undefined
+        ? rederivedPriority(
+            { priority: old.priority, prioritySource: old.prioritySource ?? 'default' },
+            snapshot.requesterTier,
+          )
+        : null;
+    if (derived && derived.priority !== old.priority) changes.priority = derived.priority;
+    if (derived && derived.prioritySource !== old.prioritySource) changes.prioritySource = derived.prioritySource;
   }
   if (data.customerCompanyId !== undefined && data.customerCompanyId !== old.customerCompanyId) {
     if (!['owner', 'admin'].includes(fresh.role))
@@ -330,7 +364,8 @@ export async function patchTicketInTransaction(
     }
     changes.customerCompanyId = data.customerCompanyId || null;
   }
-  if (!Object.keys(changes).length) return { ticket: old };
+  // F2: every answer is an allowlist by the role re-read in this transaction, never the locked row (SELECT *) itself.
+  if (!Object.keys(changes).length) return { ticket: ticketResponseFor(old, fresh.role) };
   const now = new Date().toISOString();
   if (changes.priority) {
     const snapshot = storedTicketPolicy(old);
@@ -364,6 +399,10 @@ export async function patchTicketInTransaction(
             ? old.customerCompanyId
             : changes.customerCompanyId) as string | null,
           policySnapshot: old.slaPolicySnapshot || null,
+          // F2 («SLA manipulable»): the priority of the creation next to the one in force now, so a priority lowered
+          // before resolving stays visible beside its «met» deadline.
+          initialPriority: await initialPriorityOf(tx, access.ownerId, id, old.priority),
+          finalPriority: (changes.priority || old.priority) as Ticket['priority'],
         })
       : null;
   changes.updatedAt = now;
@@ -407,7 +446,24 @@ export async function patchTicketInTransaction(
     }))
       await db().execute(stmt, tx);
   await enqueueAutomationEvent(tx, fresh, id, `ticket:${id}:version:${rows[0].version}`, 'ticket_updated');
-  return { ticket: rows[0] as Ticket };
+  return { ticket: ticketResponseFor(rows[0], fresh.role) };
+}
+/**
+ * F2: the priority a ticket was created with. Every priority change (manual, or re-derived when the requester changes)
+ * records a `priority` event in its own transaction, so the value before the first one is the initial priority; with
+ * none, the priority never changed. No extra column: ticketEvents already holds it, by ticket, in this workspace.
+ */
+async function initialPriorityOf(
+  tx: PoolClient,
+  ownerId: string,
+  ticketId: number,
+  current: Ticket['priority'],
+): Promise<Ticket['priority']> {
+  const { rows } = await tx.query(
+    'SELECT "beforeValue" FROM "ticketEvents" WHERE "ownerId"=$1 AND "ticketId"=$2 AND action=\'priority\' ORDER BY "createdAt",id LIMIT 1',
+    [ownerId, ticketId],
+  );
+  return initialPriorityFrom(rows[0]?.beforeValue, current);
 }
 export async function ticketEvents(tx: PoolClient, ownerId: string, id: number): Promise<TicketEvent[]> {
   return (
