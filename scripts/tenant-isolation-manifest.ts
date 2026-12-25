@@ -82,6 +82,8 @@ export const CANARY_READS: readonly string[] = [
   'getMember',
   'listWorkspaceMembers',
   'listMemberAreas',
+  // F2: la instantánea del solicitante con la que nace un ticket.
+  'lockRequesterSnapshot',
   'notificationRecipients',
   'listAssignmentRules',
   'listAgentAvailability',
@@ -237,6 +239,11 @@ export const CANARY_EXACT_READS: Record<string, string> = {
     'F1: ids en orden y, por persona, userTier, jobTitle y areaId de los members de A (SQL propio por el "ownerId" de A) para el equipo; [] para los clientes, sin la clave userTier en ningún nivel. B tiene una persona con su marcador en el cargo y su área.',
   listMemberAreas:
     'F1: ids en orden (archivadas al final) de memberAreas de A para el equipo; para un cliente solo su propia área como { id, name } (own1 tiene la de A; manager1 ninguna, []). B tiene un área con su marcador.',
+  // F2: la proyección por rol del detalle y la lectura nueva de la creación.
+  getConversationPage:
+    'F2: las columnas de 0024 del ticket own1 de A (prioritySource, requesterTier, requesterJobTitle, requesterAreaId y requesterAreaName, con el marcador y el área de A sembrados por plant), leídas con SQL propio por el "ownerId" de A: las cinco para owner y admin, todas menos requesterTier para el agente y ninguna para un cliente (la clave ausente, no null). El ticket own1 de B lleva su marcador y su área en esas columnas.',
+  lockRequesterSnapshot:
+    'F2: la categoría, el cargo, el área y el nombre del área de own1 de A (members unido a memberAreas por el "ownerId" de A, SQL propio) y, para own1 de B pedido con el ownerId de A, la instantánea vacía (todo null): un id de otro workspace se lee como «sin solicitante». Solo owner y admin: es interna y lleva la categoría.',
 };
 
 const TICKET_RECORD =
@@ -253,7 +260,6 @@ const textOnly = (reason: string, names: string[]) => names.map(name => [name, r
 export const CANARY_TEXT_ONLY_READS: Record<string, string> = Object.fromEntries([
   ...textOnly(TICKET_RECORD, [
     'getTicket',
-    'getConversationPage',
     'getMessageContext',
     'searchTicketMessages',
     'getTicketFiles',

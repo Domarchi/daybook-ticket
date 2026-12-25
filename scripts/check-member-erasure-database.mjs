@@ -137,6 +137,12 @@ try {
     'UPDATE members SET "userTier"=\'high\',"jobTitle"=\'Jefa de finanzas\',"areaId"=$1 WHERE id=$2 AND "ownerId"=$3',
     [area, rosa.memberId, main.ownerId],
   );
+  // F2 (0024): the ticket keeps a snapshot of her category, job title and area from when it was created.
+  await client.query(
+    `UPDATE tickets SET "prioritySource"='tier',priority='high',"requesterTier"='high',"requesterJobTitle"='Jefa de finanzas',
+       "requesterAreaId"=$1,"requesterAreaName"='QA Finanzas' WHERE id=$2 AND "ownerId"=$3`,
+    [area, ticketId, main.ownerId],
+  );
 
   // Somebody else's data must not move.
   const pedro = await person(main, 'client', 'pedro');
@@ -173,6 +179,26 @@ try {
   assert.equal(ticket.requesterName, ERASED_NAME);
   assert.equal(ticket.requesterEmail, erasedEmail(rosa.memberId));
   assert.equal(ticket.subject, 'QA borrar', 'the ticket itself is kept');
+  // F2: her job title leaves the snapshot; the category and the area stay (they explain the priority and the SLA and,
+  // without name or e-mail, do not point at her); the priority and its source do not move.
+  assert.deepEqual(
+    {
+      requesterJobTitle: ticket.requesterJobTitle,
+      requesterTier: ticket.requesterTier,
+      requesterAreaId: ticket.requesterAreaId,
+      requesterAreaName: ticket.requesterAreaName,
+      priority: ticket.priority,
+      prioritySource: ticket.prioritySource,
+    },
+    {
+      requesterJobTitle: null,
+      requesterTier: 'high',
+      requesterAreaId: area,
+      requesterAreaName: 'QA Finanzas',
+      priority: 'high',
+      prioritySource: 'tier',
+    },
+  );
   const message = await one('SELECT * FROM messages WHERE "ticketId"=$1', [ticketId]);
   assert.equal(message.author, ERASED_NAME);
   assert.equal(message.body, 'Mi notebook no enciende', 'what she wrote stays as the company record');

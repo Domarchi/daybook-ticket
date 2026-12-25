@@ -93,3 +93,67 @@ test('erasing a person clears the job title snapshot in their tickets and keeps 
   // email are gone, and they explain the priority and the SLA of a frozen record.
   assert.doesNotMatch(update, /"requesterTier"|"requesterAreaName"|"requesterAreaId"/);
 });
+
+test('the database checks cover the F2 cases the coordinator runs', () => {
+  const read = (name: string) => readFileSync(`scripts/${name}`, 'utf8');
+  const priority = read('check-ticket-priority-database.mjs');
+  // CI only (the category change writes the append-only audit), with the shared guard.
+  assert.match(priority, /assert\.ok\(databaseCi,/);
+  for (const name of [
+    'portal-high-with-company-policy',
+    'client-urgent-in-the-post-changes-nothing',
+    'staff-omits-or-chooses',
+    'isolation-at-creation',
+    'client-patch-is-403',
+    'agent-lowers-it',
+    'category-change-touches-no-ticket',
+    'resolve-after-lowering-keeps-high-normal',
+    'requester-change-rederives-only-tier',
+    'isolation-between-a-and-b',
+  ])
+    assert.match(priority, new RegExp(`check\\('${name}'`), name);
+  // The creation chain is the route's, in its order, with its library functions.
+  const chain = priority.slice(priority.indexOf('async function createLikeTheRoute'));
+  const order = [
+    'acquireTicketWorkLock(',
+    'lockAccess(',
+    'getSettingsInTransaction(',
+    'getEffectiveServicePolicy(',
+    'lockRequesterSnapshot(',
+    'creationPriority(',
+    'resolutionDeadline(',
+  ].map(call => chain.indexOf(call));
+  assert.ok(
+    order.every(index => index > 0),
+    'createLikeTheRoute llama todas las funciones de la ruta',
+  );
+  assert.deepEqual(
+    order,
+    [...order].sort((a, b) => a - b),
+  );
+  const route = readFileSync('app/api/tickets/route.ts', 'utf8');
+  const routeOrder = [
+    'getEffectiveServicePolicy(',
+    'lockRequesterSnapshot(',
+    'creationPriority(',
+    'resolutionDeadline(',
+  ].map(call => route.indexOf(call));
+  assert.deepEqual(
+    routeOrder,
+    [...routeOrder].sort((a, b) => a - b),
+  );
+  // E-mail: a sender with category Alta is born high by category; a reopening reply keeps the priority in force.
+  const inbound = read('check-inbound-email-database.mjs');
+  assert.match(inbound, /"userTier"=\\?'high/);
+  assert.match(inbound, /prioritySource: 'tier'/);
+  assert.match(inbound, /\{ priority: 'normal', prioritySource: 'manual', requesterTier: 'high' \}/);
+  // Erasure: the job title of the snapshot goes; the category and the area stay.
+  const erasure = read('check-member-erasure-database.mjs');
+  assert.match(erasure, /requesterJobTitle: null,\s*requesterTier: 'high',\s*requesterAreaId: area/);
+  // Recovery: a copy before 0024 restores with the defaults; the drill still refuses references outside the backup.
+  const recovery = read('check-backup-recovery-database.mjs');
+  assert.match(recovery, /'pre-0024-backup-restores-with-defaults'/);
+  assert.match(recovery, /const prePriority = withoutPriorityColumns\(structuredClone\(recovered\)\)/);
+  assert.match(recovery, /const preAreas = withoutPriorityColumns\(structuredClone\(recovered\)\)/);
+  assert.match(recovery, /Backup tables reference tables outside the backup format/);
+});

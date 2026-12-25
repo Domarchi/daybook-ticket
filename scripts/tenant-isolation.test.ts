@@ -356,8 +356,8 @@ test('F0b canary: every listed lib read runs as each actor of A, never returns B
   const declared = [...body.matchAll(/canary\(\s*'([A-Za-z]+)'/g)].map(match => match[1]);
   assert.deepEqual(declared, [...CANARY_READS]);
   // m-3 (revisión F0b r1): the exact number, not a floor. Removing a read means editing this line in the same PR.
-  // F1: + listWorkspaceMembers and listMemberAreas.
-  assert.equal(CANARY_READS.length, 87, `Lecturas del canario: ${CANARY_READS.length}`);
+  // F1: + listWorkspaceMembers and listMemberAreas. F2: + lockRequesterSnapshot.
+  assert.equal(CANARY_READS.length, 88, `Lecturas del canario: ${CANARY_READS.length}`);
   for (const name of CANARY_READS) assert.match(body, new RegExp(`\\b${name}\\(`), `El canario no llama ${name}`);
   // What stays out is explicit, reasoned and not also claimed as covered.
   for (const [name, reason] of Object.entries(CANARY_EXCLUDED)) {
@@ -442,6 +442,30 @@ test('F1 member-areas: the area catalog and the user attributes are refused acro
   assert.match(canaryBody, /B\.area,\s*B\.archivedArea,/);
   // A client's answers never carry the category, at any depth.
   assert.match(canaryBody, /hasKeyDeep\(result, 'userTier'\)/);
+});
+
+test('F2 canary: the new ticket columns by role, the new read by exact value, and B untouched in them', () => {
+  const canaryBody = caseBody('canary-reads');
+  // Every read: no requesterTier for an agent or a client; no source, job title or area for a client.
+  assert.match(canaryBody, /hasKeyDeep\(result, 'requesterTier'\)/);
+  assert.match(
+    canaryBody,
+    /for \(const field of \['prioritySource', 'requesterJobTitle', 'requesterAreaId', 'requesterAreaName'\]\)/,
+  );
+  // own1's ticket carries a source and a snapshot with each workspace's marker and area, put back by removeCanary.
+  assert.match(canaryBody, /"prioritySource"='tier',"requesterTier"='high',"requesterJobTitle"=\$1/);
+  assert.match(canaryBody, /"prioritySource"='default',"requesterTier"=NULL/);
+  // The two exact reads.
+  assert.ok(CANARY_EXACT_READS.getConversationPage.startsWith('F2:'));
+  assert.ok(CANARY_EXACT_READS.lockRequesterSnapshot.startsWith('F2:'));
+  assert.match(canaryBody, /lockRequesterSnapshot\(tx, fresh\.ownerId, B\.actors\.own1\.member\.id\)/);
+  assert.match(canaryBody, /foreign: \{ \.\.\.NO_REQUESTER_SNAPSHOT \}/);
+  // What A must never change in B includes the priority, its source, the snapshot and the outcome priorities.
+  assert.match(
+    databaseSource,
+    /version,priority,"prioritySource","requesterTier","requesterJobTitle","requesterAreaId"/,
+  );
+  assert.match(databaseSource, /slaOutcomes: await read\(/);
 });
 
 test('F0b canary: aggregates are compared by exact value, not only by text', () => {
