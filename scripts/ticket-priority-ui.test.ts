@@ -137,3 +137,34 @@ test('the history names the priority change, and the client portal shows neither
     /prioritySource|requesterTier|requesterJobTitle|requesterAreaName|priority-origin|Por categoría/,
   );
 });
+
+test('m-2 and I-4: the F2 e2e creates from the form as owner and agent, and takes its captures after the steps they show', () => {
+  const spec = readFileSync('e2e/tests/desk.spec.ts', 'utf8');
+  const start = spec.indexOf("test('F2: ");
+  assert.ok(start > 0, 'the F2 e2e');
+  const body = spec.slice(start, spec.indexOf("test.describe('dark mode'", start));
+  const at = (text: string) => {
+    const index = body.indexOf(text);
+    assert.ok(index > 0, `the F2 e2e lacks: ${text}`);
+    return index;
+  };
+  // The forms of the owner and the agent, each with its hint, captured before each one submits (I-4).
+  const ownerHint = at("'Nacerá con prioridad Alta, por la categoría Alta del solicitante.'");
+  const ownerShot = at("'nuevo-ticket-pista-propietaria.png'");
+  const ownerSubmit = at('const ownerAnswered = page.waitForResponse(isTicketPost);');
+  const agentHint = at("'Se calcula con la categoría del solicitante al crear el ticket.'");
+  const agentShot = at("'nuevo-ticket-pista-agente.png'");
+  const agentSubmit = at('const agentAnswered = agent.waitForResponse(isTicketPost);');
+  assert.ok(ownerHint < ownerShot && ownerShot < ownerSubmit && ownerSubmit < agentHint);
+  assert.ok(agentHint < agentShot && agentShot < agentSubmit);
+  // The agent's 201 is walked at every depth for requesterTier; the owner's carries it.
+  assert.ok(at("expect(agentKeys).not.toContain('requesterTier');") > agentSubmit);
+  assert.match(body.slice(ownerSubmit, agentHint), /requesterTier: 'high'/);
+  // The history after the lowering; «Prioridad bajada» after the lowered ticket is solved, and it reads 1.
+  const lowering = at("await priority.selectOption({ label: 'Normal' });");
+  const history = at("'historial-prioridad-actualizada.png'");
+  const solved = at("getByRole('button', { name: 'Marcar solucionado' }).click();");
+  const metrics = at("'metricas-prioridad-bajada.png'");
+  assert.ok(lowering < history && history < solved && solved < metrics);
+  assert.ok(at("locator('td').nth(5)).toHaveText('1');") < metrics);
+});

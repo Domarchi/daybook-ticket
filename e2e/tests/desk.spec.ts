@@ -2689,7 +2689,8 @@ test.describe('the support desk', () => {
       await expect(chart).toHaveAccessibleDescription(/^Creados y resueltos por mes, con el cumplimiento del SLA\./);
       const months = page.getByRole('region', { name: 'Balance por mes' });
       await expect(months.locator('tbody tr')).toHaveCount(6);
-      // F2: the administration's balance counts the resolutions solved with a lower priority than at creation.
+      // F2: the administration's balance counts the resolutions solved with a lower priority than at creation. This
+      // test runs before the F2 one, so it reads 0 here; the capture with 1 is taken in the F2 test (m-2).
       await expect(months.getByRole('columnheader', { name: 'Prioridad bajada', exact: true })).toBeVisible();
       // The table per person, by name: the owner replied and changed states earlier in this run.
       const people = page.getByRole('region', { name: 'Desempeño por persona' });
@@ -3283,6 +3284,11 @@ test.describe('the support desk', () => {
       await expect(ownerChoice).toHaveAccessibleDescription(
         'Nacerá con prioridad Alta, por la categoría Alta del solicitante.',
       );
+      // m-2: the owner's form, with the hint that names the category (compare with the agent's, below).
+      await page.mouse.move(0, 0);
+      await page
+        .getByRole('dialog', { name: 'Nuevo ticket' })
+        .screenshot({ path: testInfo.outputPath('nuevo-ticket-pista-propietaria.png') });
       // I-4: the owner really creates it with «Según el solicitante»: high by category, and the 201 MAY carry the
       // category (the administration's).
       await ownerForm.getByLabel('Asunto').fill(SUBJECT_OWNER);
@@ -3339,6 +3345,11 @@ test.describe('the support desk', () => {
         'Se calcula con la categoría del solicitante al crear el ticket.',
       );
       await expect(agentForm).not.toContainText('categoría Alta');
+      // m-2: the agent's form, whose hint never names the category.
+      await agent.mouse.move(0, 0);
+      await agent
+        .getByRole('dialog', { name: 'Nuevo ticket' })
+        .screenshot({ path: testInfo.outputPath('nuevo-ticket-pista-agente.png') });
       // I-4: the agent really creates it with «Según el solicitante»: high by category, «Por categoría», and no
       // requesterTier at any level of the 201.
       await agentForm.getByLabel('Asunto').fill(SUBJECT_AGENT);
@@ -3394,6 +3405,12 @@ test.describe('the support desk', () => {
         .filter({ hasText: 'Prioridad actualizada' });
       await expect(change).toHaveCount(1);
       await expect(change.locator('p')).toHaveText(`${agentName} · Alta → Normal`);
+      // m-2: the ticket's history with «Prioridad actualizada».
+      await change.scrollIntoViewIfNeeded();
+      await agent.mouse.move(0, 0);
+      await agent
+        .locator('section.ticket-activity')
+        .screenshot({ path: testInfo.outputPath('historial-prioridad-actualizada.png') });
       const [lowered] = await saved();
       // The snapshot of the requester stays as it was at creation.
       expect(lowered).toMatchObject({
@@ -3443,6 +3460,43 @@ test.describe('the support desk', () => {
       await fernanda.setViewportSize({ width: 390, height: 844 });
       await expect(portalPriority).toHaveText('Normal');
       await capture(fernanda, 'portal-prioridad-sin-insignia-telefono.png', true);
+
+      // m-2: «Prioridad bajada» after F2's lowering. The agent solves the lowered ticket: its outcome freezes high at
+      // creation and normal at the end, and the administration's monthly balance counts it this month.
+      await agent.setViewportSize({ width: 1280, height: 800 });
+      await agent.goto(`/?ticket=${id}`);
+      await expect(agent.getByRole('heading', { name: SUBJECT_F2, level: 1 })).toBeVisible();
+      await agent.getByRole('button', { name: 'Marcar solucionado' }).click();
+      await expect(agent.locator('.ticket-meta .status')).toHaveText('Solucionado');
+      expect(
+        (
+          await pool.query(`SELECT "initialPriority","finalPriority" FROM "ticketSlaOutcomes" WHERE "ticketId"=$1`, [
+            id,
+          ])
+        ).rows,
+      ).toEqual([{ initialPriority: 'high', finalPriority: 'normal' }]);
+      // The only resolution of this run with a lower priority than at creation (the earlier change of priority in
+      // this file goes up and is undone, so its outcome keeps the same priority).
+      const loweredResolutions = (
+        await pool.query<{ n: number }>(
+          `SELECT count(*)::int AS n FROM "ticketSlaOutcomes" WHERE "ownerId"=$1
+             AND array_position(ARRAY['low','normal','high','urgent'],"initialPriority") > array_position(ARRAY['low','normal','high','urgent'],"finalPriority")`,
+          [owner.ownerId],
+        )
+      ).rows[0].n;
+      expect(loweredResolutions).toBe(1);
+      await page.goto('/?view=metrics');
+      await expect(page.getByRole('heading', { name: 'Métricas del equipo', level: 1 })).toBeVisible();
+      await page
+        .getByRole('group', { name: 'Vista de las métricas' })
+        .getByRole('button', { name: 'Mensual', exact: true })
+        .click();
+      const months = page.getByRole('region', { name: 'Balance por mes' });
+      await expect(months.getByRole('columnheader', { name: 'Prioridad bajada', exact: true })).toBeVisible();
+      // The months go up; the last row is the current one, and «Prioridad bajada» is its sixth figure.
+      await expect(months.locator('tbody tr').last().locator('td').nth(5)).toHaveText('1');
+      await page.mouse.move(0, 0);
+      await capture(page, 'metricas-prioridad-bajada.png', true);
     } finally {
       await fernandaContext.close();
       await agentContext.close();
